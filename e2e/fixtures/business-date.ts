@@ -13,3 +13,10 @@ export const BUSINESS_MONTH = BUSINESS_DATE.slice(0, 7);
 
 /** 勤務可否カレンダーの日付のアクセシブル名。 */
 export const BUSINESS_DATE_LABEL = `${BUSINESS_DATE.slice(0, 4)}年${Number(BUSINESS_DATE.slice(5, 7))}月20日`;
+
+/** 業務フローの対象日から指定日数ずらした日付（YYYY-MM-DD）。 */
+export function businessDateOffset(days: number): string {
+  const date = new Date(`${BUSINESS_DATE}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}

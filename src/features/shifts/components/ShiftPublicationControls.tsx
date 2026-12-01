@@ -6,12 +6,16 @@ import { IconEye } from '@tabler/icons-react';
 
 import { ErrorAlert } from '@/components/AppAlert';
 import { AppButton } from '@/components/AppButton';
+import { PublicationConflictWarning } from '@/features/availability-requests/components/PublicationConflictWarning';
+import { findPublicationConflict } from '@/features/availability-requests/publication-warning';
+import { useAvailabilityRequest } from '@/features/availability-requests/queries';
 import { DEPARTMENT_LABELS, type DepartmentCode } from '@/features/departments/schema';
 
 import { usePublishShifts } from '../queries';
 import type { PublishShiftsInput, ShiftViewItem } from '../schema';
 import {
   formatPublicationDate,
+  listNewlyPublishedDates,
   planPublicationWindow,
   summarizePublicationChanges,
 } from './publication-plan';
@@ -57,6 +61,7 @@ function MonthlyPublicationControl({
 }: Props) {
   const [draft, setDraft] = useState<MonthDraft | null>(null);
   const publication = usePublishShifts();
+  const availabilityRequest = useAvailabilityRequest(departmentCode);
   const input = draft
     ? planPublicationWindow(
         { month, departmentCode, shiftTypeId },
@@ -66,6 +71,13 @@ function MonthlyPublicationControl({
       )
     : null;
   const changes = input && draft ? summarizePublicationChanges(input, draft.saved) : null;
+  const conflict =
+    input && draft
+      ? findPublicationConflict(
+          availabilityRequest.data?.request,
+          listNewlyPublishedDates(input, draft.saved),
+        )
+      : null;
   const hasUnsaved = days.some(
     (date) =>
       stagedCells.has(cellKey(date, shiftTypeId)) ||
@@ -127,6 +139,7 @@ function MonthlyPublicationControl({
                 zeroCount={changes.zeroCount}
                 shortCount={changes.shortCount}
               />
+              {conflict && <PublicationConflictWarning request={conflict} />}
               {hasUnsaved && (
                 <Text size="sm" c="yellow.8">
                   この月・種別に未保存の変更があります。先に保存するか、変更を破棄してください。
@@ -328,6 +341,7 @@ function SinglePublicationControl({
 }: Props & { date: string }) {
   const [confirmation, setConfirmation] = useState<PublishShiftsInput | null>(null);
   const publication = usePublishShifts();
+  const availabilityRequest = useAvailabilityRequest(departmentCode);
   const shift = shiftByCell.get(cellKey(date, shiftTypeId));
   const published = shift?.status === 'PUBLISHED';
   const hasUnsaved =
@@ -349,6 +363,12 @@ function SinglePublicationControl({
     if (!publication.isPending) setConfirmation(null);
   };
   const changes = confirmation ? summarizePublicationChanges(confirmation, shiftByCell) : null;
+  const conflict = confirmation
+    ? findPublicationConflict(
+        availabilityRequest.data?.request,
+        listNewlyPublishedDates(confirmation, shiftByCell),
+      )
+    : null;
   return (
     <>
       <Group justify="space-between" wrap="nowrap" gap="xs">
@@ -388,6 +408,7 @@ function SinglePublicationControl({
               {formatPublicationDate(date)} / {DEPARTMENT_LABELS[departmentCode]} / {shiftTypeName}
             </Text>
             <PublicationSummary {...changes} />
+            {conflict && <PublicationConflictWarning request={conflict} />}
             {publication.isError && <ErrorAlert>{publication.error.message}</ErrorAlert>}
             <Group justify="flex-end">
               <AppButton intent="secondary" disabled={publication.isPending} onClick={close}>

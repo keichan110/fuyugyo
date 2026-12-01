@@ -1,6 +1,5 @@
 import { z } from 'zod';
 
-import { AVAILABILITY_STATUS_MAX_DAYS } from '@/features/availabilities/schema';
 import { departmentCodeSchema } from '@/features/departments/schema';
 import { dateStringSchema } from '@/features/shifts/schema';
 
@@ -16,17 +15,7 @@ const calendarDateSchema = dateStringSchema.refine(
   '実在する日付を指定してください',
 );
 
-/** 開始日から終了日まで（両端を含む）の日数。 */
-function countDays(startDate: string, endDate: string): number {
-  return (
-    (new Date(`${endDate}T00:00:00.000Z`).getTime() -
-      new Date(`${startDate}T00:00:00.000Z`).getTime()) /
-      (24 * 60 * 60 * 1000) +
-    1
-  );
-}
-
-/** 回答依頼の期間と締切。締切日 < 対象開始日 ≤ 対象終了日で、回答状況の集計上限日数に収める。 */
+/** 回答依頼の期間と締切。締切日 < 対象開始日 ≤ 対象終了日。期間の長さに上限は設けない。 */
 const requestPeriodSchema = z
   .object({
     startDate: calendarDateSchema,
@@ -46,12 +35,6 @@ const requestPeriodSchema = z
         code: 'custom',
         path: ['endDate'],
         message: '対象終了日は対象開始日以降の日付を指定してください',
-      });
-    } else if (countDays(value.startDate, value.endDate) > AVAILABILITY_STATUS_MAX_DAYS) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['endDate'],
-        message: `対象期間は ${AVAILABILITY_STATUS_MAX_DAYS} 日以内で指定してください`,
       });
     }
   });

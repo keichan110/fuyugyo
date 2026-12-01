@@ -2,7 +2,10 @@ import { env } from 'cloudflare:test';
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { runAvailabilityReminders } from '../src/features/availability-requests/reminders/api';
+import {
+  buildReminderInserts,
+  runAvailabilityReminders,
+} from '../src/features/availability-requests/reminders/api';
 import { availabilityRequestResponseSchema } from '../src/features/availability-requests/schema';
 import type { DepartmentCode } from '../src/features/departments/schema';
 import app from '../src/index';
@@ -154,11 +157,17 @@ describe('/api/availability-requests', () => {
     ['締切日が開始日より後', { ...PERIOD, deadlineDate: '2027-01-11' }],
     ['終了日が開始日より前', { ...PERIOD, endDate: '2027-01-09' }],
     ['存在しない日付', { ...PERIOD, startDate: '2027-02-30' }],
-    ['期間が62日を超える', { ...PERIOD, endDate: '2027-03-13' }],
   ])('不正な入力は400で保存しない: %s', async (_name, period) => {
     const token = await seedToken('MANAGER');
     expect((await put(token, 'ski', period)).status).toBe(400);
     expect(await db.select().from(availabilityRequests)).toHaveLength(0);
+  });
+
+  it('62日を超える長期間の依頼も受け付ける', async () => {
+    const token = await seedToken('MANAGER');
+    const period = { ...PERIOD, endDate: '2099-12-31' };
+    expect((await put(token, 'ski', period)).status).toBe(200);
+    expect((await getRequest(token, 'ski'))?.endDate).toBe('2099-12-31');
   });
 
   it('対象開始日と終了日が同じ日の依頼は受け付ける', async () => {
@@ -232,13 +241,16 @@ async function seedMember(options: {
 }
 
 async function declareAvailable(instructorId: string, dates: string[]) {
-  await db.insert(instructorAvailabilities).values(
-    dates.map((date) => ({
-      instructorId,
-      date: new Date(`${date}T00:00:00.000Z`),
-      type: 'AVAILABLE' as const,
-    })),
-  );
+  // D1 の変数上限に収まるよう小分けに保存する
+  for (let index = 0; index < dates.length; index += 10) {
+    await db.insert(instructorAvailabilities).values(
+      dates.slice(index, index + 10).map((date) => ({
+        instructorId,
+        date: new Date(`${date}T00:00:00.000Z`),
+        type: 'AVAILABLE' as const,
+      })),
+    );
+  }
 }
 
 /** 日本時間の指定日 10 時の実行日時。 */
@@ -251,6 +263,12 @@ async function setRequest(department: DepartmentCode = 'ski') {
   const token = await seedToken('MANAGER');
   expect((await put(token, department)).status).toBe(200);
   return token;
+}
+
+/** 組み立てた INSERT を1つの batch で実行する。 */
+async function runInserts(inserts: ReturnType<typeof buildReminderInserts>) {
+  const [first, ...rest] = inserts;
+  if (first) await db.batch([first, ...rest]);
 }
 
 describe('runAvailabilityReminders', () => {
@@ -290,7 +308,8 @@ describe('runAvailabilityReminders', () => {
     expect(row?.body).toContain('スキー');
     expect(row?.body).toContain('2027/01/10〜2027/01/12');
     expect(row?.body).toContain('2027/01/05');
-    expect(row?.body).toContain('未入力: 3日');
+    // 未入力日数は本文に載せない
+    expect(row?.body).not.toContain('未入力');
   });
 
   it('同じ依頼・段階の再実行では二重に通知せず、既読や内容も変えない', async () => {
@@ -327,7 +346,77 @@ describe('runAvailabilityReminders', () => {
     expect(result?.targetCount).toBe(1);
     const rows = await db.select().from(notifications);
     expect(rows.map((row) => row.userId)).toEqual([partly.userId]);
-    expect(rows[0]?.body).toContain('未入力: 2日');
+    // 最初の未入力日（1/11）の月へリンクする
+    expect(rows[0]?.actionUrl).toBe('/availabilities?month=2027-01');
+  });
+
+  it('判定後に依頼が取り下げ・上書きされていたら、過去の依頼への通知を保存しない', async () => {
+    const token = await setRequest();
+    const member = await seedMember({});
+    const stale = await getRequest(token, 'ski');
+    const input = {
+      userId: member.userId ?? '',
+      title: '催促',
+      body: '本文',
+      actionUrl: '/availabilities?month=2027-01',
+      eventKey: `availability-request:v1:${stale?.id}:d3`,
+    };
+    // 上書きで ID が変わった後、古い ID の通知を保存しようとする
+    await put(token, 'ski');
+    await runInserts(buildReminderInserts(db, stale?.id ?? '', [input]));
+    expect(await db.select().from(notifications)).toHaveLength(0);
+    // 取り下げ後も同様
+    const current = await getRequest(token, 'ski');
+    await remove(token, 'ski');
+    await runInserts(buildReminderInserts(db, current?.id ?? '', [input]));
+    expect(await db.select().from(notifications)).toHaveLength(0);
+  });
+
+  it('最初の未入力日が翌月なら、その月の画面へリンクする', async () => {
+    const token = await seedToken('MANAGER');
+    const period = { startDate: '2027-01-30', endDate: '2027-02-02', deadlineDate: '2027-01-05' };
+    expect((await put(token, 'ski', period)).status).toBe(200);
+    const member = await seedMember({});
+    await declareAvailable(member.instructorId, ['2027-01-30', '2027-01-31']);
+    await runAvailabilityReminders(db, jst('2027-01-02'));
+    const [row] = await db.select().from(notifications);
+    expect(row?.actionUrl).toBe('/availabilities?month=2027-02');
+  });
+
+  it('62日を超える依頼でも、未入力の有無を日付配列を作らずに判定できる', async () => {
+    const token = await seedToken('MANAGER');
+    // 約76年の期間。全日の配列を作る実装では現実的な時間・メモリで終わらない
+    const period = { startDate: '2027-01-10', endDate: '2099-12-31', deadlineDate: '2027-01-05' };
+    expect((await put(token, 'ski', period)).status).toBe(200);
+    const member = await seedMember({});
+    await declareAvailable(member.instructorId, ['2027-01-10', '2027-01-11', '2027-01-13']);
+    const [result] = await runAvailabilityReminders(db, jst('2027-01-02'));
+    expect(result?.targetCount).toBe(1);
+    const [row] = await db.select().from(notifications);
+    expect(row?.userId).toBe(member.userId);
+    expect(row?.actionUrl).toBe('/availabilities?month=2027-01');
+  });
+
+  it('62日を超える依頼で、全日を入力済みのメンバーには通知しない', async () => {
+    const token = await seedToken('MANAGER');
+    const period = { startDate: '2027-01-10', endDate: '2027-03-31', deadlineDate: '2027-01-05' };
+    expect((await put(token, 'ski', period)).status).toBe(200);
+    const answered = await seedMember({});
+    const partly = await seedMember({});
+    const dates: string[] = [];
+    for (let day = new Date('2027-01-10T00:00:00Z'); day <= new Date('2027-03-31T00:00:00Z');) {
+      dates.push(day.toISOString().slice(0, 10));
+      day = new Date(day.getTime() + 24 * 60 * 60 * 1000);
+    }
+    expect(dates.length).toBeGreaterThan(62);
+    await declareAvailable(answered.instructorId, dates);
+    await declareAvailable(partly.instructorId, dates.slice(0, 70));
+    const [result] = await runAvailabilityReminders(db, jst('2027-01-02'));
+    expect(result?.targetCount).toBe(1);
+    const rows = await db.select().from(notifications);
+    expect(rows.map((row) => row.userId)).toEqual([partly.userId]);
+    // 70日目まで入力済みなので最初の未入力日は 3/21
+    expect(rows[0]?.actionUrl).toBe('/availabilities?month=2027-03');
   });
 
   it('本人の公開済み割当日は部門を問わず未入力に数えず、下書きの割当は数える', async () => {
@@ -361,7 +450,8 @@ describe('runAvailabilityReminders', () => {
 
     await runAvailabilityReminders(db, jst('2027-01-02'));
     const [row] = await db.select().from(notifications);
-    expect(row?.body).toContain('未入力: 1日');
+    expect(row?.userId).toBe(member.userId);
+    expect(row?.body).not.toContain('未入力');
   });
 
   it('対象は在籍中・依頼部門の資格保有・有効ユーザー連携済みのメンバーに限る', async () => {

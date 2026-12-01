@@ -1,6 +1,6 @@
 # プロジェクト概要
 
-Fuyugyō - スキー・スノーボードスクールの運営管理システム。Vite + Hono (Cloudflare Workers) + TanStack Router の SPA 構成。
+fuyugyō - スキー・スノーボードスクールの運営管理システム。Vite + Hono (Cloudflare Workers) + TanStack Router の SPA 構成。
 
 # 必須ルール
 

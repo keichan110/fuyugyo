@@ -73,6 +73,27 @@ export function listMonthDates(month: string): string[] {
   return dates;
 }
 
+/**
+ * 表示月のうち、編集可能で希望が未入力の日を昇順で列挙する。
+ * `getCurrent` に未保存の編集を含めて渡すと、ステージ済みの日も対象外になる。
+ */
+export function listUnfilledDates({
+  month,
+  today,
+  lockedDates,
+  getCurrent,
+}: {
+  month: string;
+  today: string;
+  lockedDates: ReadonlySet<string>;
+  getCurrent: (date: string) => StagedAvailability | undefined;
+}): string[] {
+  return listMonthDates(month).filter(
+    (date) =>
+      getDateEditability(date, today, lockedDates) === 'editable' && getCurrent(date) === undefined,
+  );
+}
+
 /** 選択した分類に該当する日を対象に、一括設定の対象日・上書き件数・除外件数を計算する。 */
 export function planBulkAvailability({
   month,

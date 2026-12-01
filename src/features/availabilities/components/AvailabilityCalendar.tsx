@@ -23,7 +23,7 @@ import {
   applyBulkAvailability,
   buildAvailabilityChanges,
   getDateEditability,
-  listMonthDates,
+  listUnfilledDates,
   stageAvailability,
   type StagedAvailability,
 } from '../editor';
@@ -76,14 +76,11 @@ export function AvailabilityCalendar({ initialMonth }: { initialMonth?: string }
     (date: string): StagedAvailability | undefined => staged.get(date) ?? saved.get(date),
     [staged, saved],
   );
-  // 入力可能（過去日・公開済みシフト日を除く）なのに申告がない日を、未保存の編集も含めて数える。
-  const unfilledCount = useMemo(() => {
-    const today = scheduleToday();
-    return listMonthDates(month).filter(
-      (date) =>
-        getDateEditability(date, today, lockedDates) === 'editable' && getValue(date) === undefined,
-    ).length;
-  }, [month, lockedDates, getValue]);
+  // 入力可能（過去日・公開済みシフト日・入力期間外を除く）なのに申告がない日。未保存の編集も申告済みとして扱う。
+  const unfilledDates = useMemo(
+    () => listUnfilledDates({ month, today: scheduleToday(), lockedDates, getCurrent: getValue }),
+    [month, lockedDates, getValue],
+  );
   const save = async () => {
     if (!hasChanges) return;
     await updateMutation.mutateAsync({ changes });
@@ -134,9 +131,26 @@ export function AvailabilityCalendar({ initialMonth }: { initialMonth?: string }
             onOpenBulk={() => setBulkOpened(true)}
           />
         )}
-        {availabilityQuery.isSuccess && unfilledCount > 0 && (
+        {availabilityQuery.isSuccess && unfilledDates.length > 0 && (
           <WarningAlert>
-            入力できる日のうち {unfilledCount}日が未入力です。未入力の日も自動割当の対象になります。
+            <Stack gap="xs" align="flex-start">
+              <Text size="sm">
+                入力できる日のうち {unfilledDates.length}
+                日が未入力です。未入力の日も自動割当の対象になります。
+              </Text>
+              <Text size="sm">予定が決まっていない日は要調整にしてください。</Text>
+              <AppButton
+                intent="secondary"
+                size="xs"
+                onClick={() =>
+                  setStaged((current) =>
+                    applyBulkAvailability(current, unfilledDates, 'AVAILABLE', getValue),
+                  )
+                }
+              >
+                未入力の日を勤務可にする
+              </AppButton>
+            </Stack>
           </WarningAlert>
         )}
       </Stack>

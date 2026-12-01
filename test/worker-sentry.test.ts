@@ -21,6 +21,9 @@ vi.mock('@sentry/cloudflare', async (importOriginal) => ({
   captureCheckIn,
 }));
 
+/** 天気ジョブの実行対象になる予定時刻（JST 4:23） */
+const SCHEDULED_TIME = Date.parse('2026-11-11T04:23:00+09:00');
+
 afterEach(async () => {
   await createDb(env.DB).delete(weatherPoints);
   vi.restoreAllMocks();
@@ -55,7 +58,7 @@ describe('Worker の通知', () => {
     );
     const ctx = createExecutionContext();
     await app.scheduled(
-      { cron: '23 */3 * * *', scheduledTime: Date.now(), noRetry() {} },
+      { cron: '23 * * * *', scheduledTime: SCHEDULED_TIME, noRetry() {} },
       env,
       ctx,
     );
@@ -102,9 +105,8 @@ describe('Worker の通知', () => {
       }),
     );
     const ctx = createExecutionContext();
-    // トリガーの変更が監視スケジュールにも反映されることを確認する。
     await app.scheduled(
-      { cron: '23 */6 * * *', scheduledTime: Date.now(), noRetry() {} },
+      { cron: '23 * * * *', scheduledTime: SCHEDULED_TIME, noRetry() {} },
       env,
       ctx,
     );
@@ -113,7 +115,7 @@ describe('Worker の通知', () => {
       1,
       { monitorSlug: 'weather-fetch', status: 'in_progress' },
       {
-        schedule: { type: 'crontab', value: '23 */6 * * *' },
+        schedule: { type: 'crontab', value: '23 1-23/3 * * *' },
         timezone: 'Etc/UTC',
         checkinMargin: 5,
         maxRuntime: 5,
@@ -144,14 +146,14 @@ describe('Worker の通知', () => {
         await db.insert(weatherFetchState).values({
           pointId: WEATHER_POINT_ID,
           source: 'metno:locationforecast',
-          expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+          expiresAt: new Date(SCHEDULED_TIME + 60 * 60 * 1000),
         });
       }
       const fetchFn = vi.fn<typeof fetch>();
       vi.stubGlobal('fetch', fetchFn);
       const ctx = createExecutionContext();
       await app.scheduled(
-        { cron: '23 */3 * * *', scheduledTime: Date.now(), noRetry() {} },
+        { cron: '23 * * * *', scheduledTime: SCHEDULED_TIME, noRetry() {} },
         env,
         ctx,
       );
@@ -171,7 +173,7 @@ describe('Worker の通知', () => {
     });
     const ctx = createExecutionContext();
     await app.scheduled(
-      { cron: '23 */3 * * *', scheduledTime: Date.now(), noRetry() {} },
+      { cron: '23 * * * *', scheduledTime: SCHEDULED_TIME, noRetry() {} },
       env,
       ctx,
     );

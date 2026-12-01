@@ -46,4 +46,4 @@ enabled = true
 head_sampling_rate = 1.0
 
 [triggers]
-crons = ["23 */3 * * *"]
+crons = ["23 * * * *"]

@@ -32,6 +32,8 @@ import { useCalendarAvailability } from './useCalendarAvailability';
 type ShiftCalendarProps = {
   publicationControls: React.ReactNode;
   differenceControl: React.ReactNode;
+  /** 月移動の直下に置く、勤務可否の回答状況の入口 */
+  availabilityStatusControl: React.ReactNode;
   month: string;
   onMonthChange: (month: string) => void;
   days: string[];
@@ -73,6 +75,7 @@ type ShiftCalendarProps = {
 export function ShiftCalendar({
   publicationControls,
   differenceControl,
+  availabilityStatusControl,
   month,
   onMonthChange,
   days,
@@ -198,6 +201,7 @@ export function ShiftCalendar({
         </Group>
       )}
       <ShiftCalendarHeader month={month} disabled={isAutoAssigning} onMonthChange={onMonthChange} />
+      <Group mb="xs">{availabilityStatusControl}</Group>
       <MonthView
         withHeader={false}
         className={classes.monthView}

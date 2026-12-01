@@ -1,5 +1,7 @@
 import type { ComponentProps } from 'react';
 
+import { AvailabilityStatusControl } from '@/features/availabilities/components/AvailabilityStatusControl';
+
 import { toMonth } from '../view-utils';
 import { AssignmentChangesControl } from './AssignmentChangesControl';
 import { ShiftCalendar } from './ShiftCalendar';
@@ -29,6 +31,12 @@ export function ShiftManagerCalendar({
   return (
     <ShiftCalendar
       differenceControl={<AssignmentChangesControl controller={controller} />}
+      availabilityStatusControl={
+        <AvailabilityStatusControl
+          departmentCode={controller.departmentCode}
+          month={controller.month}
+        />
+      }
       publicationControls={
         <ShiftPublicationControls
           key={`${controller.month}:${controller.departmentCode}:${controller.activeShiftTypeId}`}

@@ -5,12 +5,14 @@
 
 import { captureCheckIn } from '@sentry/cloudflare';
 
+import { runAvailabilityReminders } from '@/features/availability-requests/reminders/api';
+
 import type { Database } from './db/client';
 import { runWeatherFetch } from './weather-fetcher';
 
 const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
 
-const JOB_IDS = ['weather-fetch'] as const;
+const JOB_IDS = ['weather-fetch', 'availability-request-reminders'] as const;
 
 /** 定期実行ジョブの ID。Sentry Crons の monitor slug にも使う */
 export type JobId = (typeof JOB_IDS)[number];
@@ -31,6 +33,15 @@ export const SCHEDULED_JOBS: Record<JobId, ScheduledJob> = {
     jstHours: [1, 4, 7, 10, 13, 16, 19, 22],
     sentrySchedule: '23 1-23/3 * * *',
     run: (db, now) => runWeatherFetch(db, { now, fetchFn: fetch }),
+  },
+  'availability-request-reminders': {
+    // 日付が変わった直後（JST 0時台）に、その日の締切までの日数で催促を判定する
+    jstHours: [0],
+    sentrySchedule: '23 15 * * *',
+    run: async (db, now) => {
+      await runAvailabilityReminders(db, now);
+      return true;
+    },
   },
 };
 

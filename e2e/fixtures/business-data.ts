@@ -4,6 +4,7 @@ import { drizzle } from 'drizzle-orm/libsql';
 
 import { getLocalD1Path } from '../../scripts/lib/get-local-d1-path.ts';
 import {
+  availabilityRequests,
   departmentShiftTypes,
   instructorAvailabilities,
   notifications,
@@ -208,6 +209,38 @@ export async function readShiftRelatedRecords() {
         .from(instructorAvailabilities)
         .orderBy(instructorAvailabilities.instructorId, instructorAvailabilities.date),
     ]);
+  } finally {
+    await client.close();
+  }
+}
+
+/** 回答依頼のテスト開始時に、全部門の回答依頼を取り下げた状態へ戻す。 */
+export async function resetAvailabilityRequests(): Promise<void> {
+  const client = createClient({ url: `file:${getLocalD1Path(E2E_PERSIST_DIR)}` });
+  try {
+    await drizzle(client).delete(availabilityRequests);
+  } finally {
+    await client.close();
+  }
+}
+
+/** スキー部門の回答依頼を D1 へ直接投入する（日付は YYYY-MM-DD）。 */
+export async function seedSkiAvailabilityRequest(period: {
+  startDate: string;
+  endDate: string;
+  deadlineDate: string;
+}): Promise<void> {
+  await resetAvailabilityRequests();
+  const client = createClient({ url: `file:${getLocalD1Path(E2E_PERSIST_DIR)}` });
+  try {
+    await drizzle(client)
+      .insert(availabilityRequests)
+      .values({
+        departmentCode: 'ski',
+        startDate: new Date(`${period.startDate}T00:00:00Z`),
+        endDate: new Date(`${period.endDate}T00:00:00Z`),
+        deadlineDate: new Date(`${period.deadlineDate}T00:00:00Z`),
+      });
   } finally {
     await client.close();
   }

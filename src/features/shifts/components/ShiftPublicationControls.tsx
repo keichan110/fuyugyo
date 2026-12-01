@@ -6,12 +6,14 @@ import { IconEye } from '@tabler/icons-react';
 
 import { ErrorAlert } from '@/components/AppAlert';
 import { AppButton } from '@/components/AppButton';
+import { PublicationConflictWarning } from '@/features/availability-requests/components/PublicationConflictWarning';
 import { DEPARTMENT_LABELS, type DepartmentCode } from '@/features/departments/schema';
 
 import { usePublishShifts } from '../queries';
 import type { PublishShiftsInput, ShiftViewItem } from '../schema';
 import {
   formatPublicationDate,
+  listNewlyPublishedDates,
   planPublicationWindow,
   summarizePublicationChanges,
 } from './publication-plan';
@@ -126,6 +128,10 @@ function MonthlyPublicationControl({
                 unpublishCount={changes.unpublishCount}
                 zeroCount={changes.zeroCount}
                 shortCount={changes.shortCount}
+              />
+              <PublicationConflictWarning
+                departmentCode={departmentCode}
+                dates={listNewlyPublishedDates(input, draft.saved)}
               />
               {hasUnsaved && (
                 <Text size="sm" c="yellow.8">
@@ -388,6 +394,10 @@ function SinglePublicationControl({
               {formatPublicationDate(date)} / {DEPARTMENT_LABELS[departmentCode]} / {shiftTypeName}
             </Text>
             <PublicationSummary {...changes} />
+            <PublicationConflictWarning
+              departmentCode={departmentCode}
+              dates={listNewlyPublishedDates(confirmation, shiftByCell)}
+            />
             {publication.isError && <ErrorAlert>{publication.error.message}</ErrorAlert>}
             <Group justify="flex-end">
               <AppButton intent="secondary" disabled={publication.isPending} onClick={close}>

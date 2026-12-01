@@ -5,6 +5,7 @@ import { Box, Group, Select, Stack, Text, Title } from '@mantine/core';
 import { ErrorAlert } from '@/components/AppAlert';
 import { UnsavedChangesBar } from '@/components/UnsavedChangesBar';
 import { useMe } from '@/features/auth/queries';
+import { AvailabilityRequestSummary } from '@/features/availability-requests/components/AvailabilityRequestSummary';
 import { getDepartmentAppearance } from '@/features/departments/appearance';
 import type { DepartmentCode } from '@/features/departments/schema';
 import { WeatherAttribution } from '@/features/weather';
@@ -95,6 +96,7 @@ function ShiftManagerContent({ controller, myInstructorId }: ShiftManagerContent
           w={{ base: '100%', sm: 280 }}
         />
       </Group>
+      <AvailabilityRequestSummary departmentCode={controller.departmentCode} />
 
       {controller.formData.isLoading && (
         <Text c="dimmed" size="sm">

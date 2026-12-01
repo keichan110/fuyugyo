@@ -57,3 +57,17 @@ export function summarizePublicationChanges(
   }
   return { publishCount, unpublishCount, zeroCount, shortCount };
 }
+
+/** 今回の操作で新たに公開される日（すでに公開済みの日は含めない）を返す。 */
+export function listNewlyPublishedDates(
+  input: PublishShiftsInput,
+  saved: ReadonlyMap<string, ShiftViewItem>,
+): string[] {
+  return input.dates
+    .filter(
+      (item) =>
+        (item.status ?? input.status) === 'PUBLISHED' &&
+        saved.get(cellKey(item.date, input.shiftTypeId))?.status !== 'PUBLISHED',
+    )
+    .map((item) => item.date);
+}

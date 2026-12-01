@@ -38,6 +38,7 @@ const HOUR_MS = 60 * 60 * 1000;
 /** JST 2026-11-11 00:23 の予定時刻 */
 const JST_MIDNIGHT = Date.parse('2026-11-11T00:23:00+09:00');
 const JOB = SCHEDULED_JOBS['weather-fetch'];
+const REMINDER_JOB = SCHEDULED_JOBS['availability-request-reminders'];
 
 /** cron 式の時フィールド（`a-b/s`・`a,b,c`・`*`）を時の一覧に展開する */
 function expandHours(field: string): number[] {
@@ -53,17 +54,31 @@ function expandHours(field: string): number[] {
 
 describe('selectDueJobs', () => {
   it('毎時23分のトリガーのうち、JST 1・4・7・10・13・16・19・22時だけ天気ジョブを選ぶ', () => {
-    const selected = Array.from({ length: 24 }, (_, i) => i).filter(
-      (hour) => selectDueJobs(JST_MIDNIGHT + hour * HOUR_MS).length === 1,
+    const selected = Array.from({ length: 24 }, (_, i) => i).filter((hour) =>
+      selectDueJobs(JST_MIDNIGHT + hour * HOUR_MS).some(({ jobId }) => jobId === 'weather-fetch'),
     );
     expect(selected).toEqual([1, 4, 7, 10, 13, 16, 19, 22]);
   });
 
-  it('JST 0時には選ばず、UTC の日付境界をまたいでも JST の時で判定する', () => {
-    // UTC 2026-11-10 15:23 = JST 2026-11-11 00:23
-    expect(selectDueJobs(Date.parse('2026-11-10T15:23:00Z'))).toEqual([]);
+  it('JST 0時台（UTC 15:23）だけ回答依頼の催促ジョブを選ぶ', () => {
+    const selected = Array.from({ length: 24 }, (_, i) => i).filter((hour) =>
+      selectDueJobs(JST_MIDNIGHT + hour * HOUR_MS).some(
+        ({ jobId }) => jobId === 'availability-request-reminders',
+      ),
+    );
+    expect(selected).toEqual([0]);
+    expect(REMINDER_JOB.sentrySchedule).toBe('23 15 * * *');
+  });
+
+  it('UTC の日付境界をまたいでも JST の時で判定する', () => {
+    // UTC 2026-11-10 15:23 = JST 2026-11-11 00:23。催促のみで天気は動かさない
+    expect(selectDueJobs(Date.parse('2026-11-10T15:23:00Z')).map((job) => job.jobId)).toEqual([
+      'availability-request-reminders',
+    ]);
     // UTC 2026-11-10 16:23 = JST 2026-11-11 01:23
-    expect(selectDueJobs(Date.parse('2026-11-10T16:23:00Z'))).toHaveLength(1);
+    expect(selectDueJobs(Date.parse('2026-11-10T16:23:00Z')).map((job) => job.jobId)).toEqual([
+      'weather-fetch',
+    ]);
     // UTC 日付が変わる 00:23 は JST 9時、23:23 は JST 8時のため対象外
     expect(selectDueJobs(Date.parse('2026-11-11T00:23:00Z'))).toEqual([]);
     expect(selectDueJobs(Date.parse('2026-11-10T23:23:00Z'))).toEqual([]);
@@ -75,15 +90,22 @@ describe('selectDueJobs', () => {
   it('現在時刻ではなく予定時刻を実行依頼に載せる', () => {
     const scheduledTime = Date.parse('2026-11-10T16:23:00Z');
     expect(selectDueJobs(scheduledTime)).toEqual([{ jobId: 'weather-fetch', scheduledTime }]);
+    const midnight = Date.parse('2026-11-10T15:23:00Z');
+    expect(selectDueJobs(midnight)).toEqual([
+      { jobId: 'availability-request-reminders', scheduledTime: midnight },
+    ]);
   });
 
-  it('Sentry の UTC cron の時リストは JST の実行時刻を UTC に直した値と一致する', () => {
-    const [minute = '', hourField = '', ...rest] = JOB.sentrySchedule.split(' ');
-    expect(minute).toBe('23');
-    expect(rest).toEqual(['*', '*', '*']);
-    const utcHours = JOB.jstHours.map((hour) => (hour + 24 - 9) % 24).sort((a, b) => a - b);
-    expect(expandHours(hourField)).toEqual(utcHours);
-  });
+  it.each(Object.entries(SCHEDULED_JOBS))(
+    'Sentry の UTC cron の時リストは JST の実行時刻を UTC に直した値と一致する（%s）',
+    (_jobId, job) => {
+      const [minute = '', hourField = '', ...rest] = job.sentrySchedule.split(' ');
+      expect(minute).toBe('23');
+      expect(rest).toEqual(['*', '*', '*']);
+      const utcHours = job.jstHours.map((hour) => (hour + 24 - 9) % 24).sort((a, b) => a - b);
+      expect(expandHours(hourField)).toEqual(utcHours);
+    },
+  );
 });
 
 describe('runScheduledJob', () => {
@@ -165,6 +187,21 @@ describe('runScheduledJob', () => {
   });
 });
 
+describe('回答依頼の催促ジョブ', () => {
+  it('予定時刻から作った Date で催促を実行し、成功として記録する', async () => {
+    const run = vi.spyOn(REMINDER_JOB, 'run').mockResolvedValue(true);
+    const db = createDb(env.DB);
+    const scheduledTime = Date.parse('2026-11-10T15:23:00Z');
+    await runScheduledJob(db, { jobId: 'availability-request-reminders', scheduledTime });
+    expect(run).toHaveBeenCalledExactlyOnceWith(db, new Date(scheduledTime));
+    expect(captureCheckIn).toHaveBeenLastCalledWith({
+      monitorSlug: 'availability-request-reminders',
+      checkInId: 'check-in-id',
+      status: 'ok',
+    });
+  });
+});
+
 describe('scheduled ハンドラ', () => {
   it('1件の例外はジョブ ID とともに記録し、ほかのジョブの完了まで待つ', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -217,14 +254,17 @@ describe('scheduled ハンドラ', () => {
 
   it('対象ジョブがない予定時刻では何も実行しない', async () => {
     const run = vi.spyOn(JOB, 'run');
+    const reminders = vi.spyOn(REMINDER_JOB, 'run');
     const ctx = createExecutionContext();
+    // JST 2時は天気も催促も対象外
     await app.scheduled(
-      { cron: '23 * * * *', scheduledTime: JST_MIDNIGHT, noRetry() {} },
+      { cron: '23 * * * *', scheduledTime: JST_MIDNIGHT + 2 * HOUR_MS, noRetry() {} },
       env,
       ctx,
     );
     await waitOnExecutionContext(ctx);
     expect(run).not.toHaveBeenCalled();
+    expect(reminders).not.toHaveBeenCalled();
     expect(captureCheckIn).not.toHaveBeenCalled();
   });
 });

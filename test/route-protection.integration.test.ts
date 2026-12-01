@@ -40,6 +40,20 @@ const PROTECTED_ROUTES: readonly RouteSpec[] = [
   { method: 'GET', path: '/api/availabilities', minRole: 'MANAGER' },
   { method: 'GET', path: '/api/availabilities/status', minRole: 'MANAGER' },
 
+  { method: 'GET', path: '/api/availability-requests', minRole: 'MANAGER' },
+  {
+    method: 'PUT',
+    path: '/api/availability-requests',
+    minRole: 'MANAGER',
+    body: {
+      departmentCode: 'ski',
+      startDate: '2027-01-10',
+      endDate: '2027-01-12',
+      deadlineDate: '2027-01-05',
+    },
+  },
+  { method: 'DELETE', path: '/api/availability-requests', minRole: 'MANAGER' },
+
   { method: 'GET', path: '/api/certifications', minRole: 'MEMBER' },
   { method: 'GET', path: '/api/certifications/:id', minRole: 'MEMBER' },
   {

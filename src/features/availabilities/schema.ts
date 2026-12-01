@@ -24,6 +24,29 @@ export const availabilityListResponseSchema = z.object({
   lockedDates: z.array(dateStringSchema),
 });
 
+/** 回答状況を一度に集計できる最大日数（開始日・終了日を含む）。 */
+export const AVAILABILITY_STATUS_MAX_DAYS = 62;
+
+/** 回答状況一覧のインストラクター1名分。 */
+export const availabilityStatusInstructorSchema = z.object({
+  instructorId: z.string(),
+  name: z.string(),
+  unansweredCount: z.number().int().min(0),
+  unansweredDates: z.array(dateStringSchema),
+  lineLinked: z.boolean(),
+});
+
+export type AvailabilityStatusInstructor = z.infer<typeof availabilityStatusInstructorSchema>;
+
+/** 管理者向け回答状況レスポンス。集計対象日がない場合、countFrom は null で一覧は空になる。 */
+export const availabilityStatusResponseSchema = z.object({
+  countFrom: dateStringSchema.nullable(),
+  to: dateStringSchema,
+  instructors: z.array(availabilityStatusInstructorSchema),
+});
+
+export type AvailabilityStatusResponse = z.infer<typeof availabilityStatusResponseSchema>;
+
 /** 差分更新の1日分。一度申告した日は未入力に戻せないため、type は必須。 */
 export const availabilityChangeSchema = z.object({
   date: dateStringSchema,

@@ -2,11 +2,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 
 import { useMe } from '@/features/auth/queries';
+import type { DepartmentCode } from '@/features/departments/schema';
 import { client } from '@/lib/rpc';
 
 import {
   availabilityListResponseSchema,
   availabilityListSchema,
+  availabilityStatusResponseSchema,
   type Availability,
   type UpdateMyAvailabilitiesInput,
 } from './schema';
@@ -39,6 +41,31 @@ export function useAvailabilities(from: string, to: string) {
       return availabilityListSchema.parse(await res.json());
     },
     enabled: !!from && !!to,
+  });
+}
+
+/**
+ * 部門と期間を指定して、インストラクターごとの回答状況を取得する（MANAGER 以上）。
+ * 公開や申告で変わる値のため、表示のたびに取り直す。
+ */
+export function useAvailabilityStatus(departmentCode: DepartmentCode, from: string, to: string) {
+  return useQuery({
+    queryKey: [...AVAILABILITIES_QUERY_KEY, 'status', departmentCode, from, to],
+    queryFn: async () => {
+      const res = await client.api.availabilities.status.$get({
+        query: { departmentCode, from, to },
+      });
+      if (!res.ok) {
+        const body = apiErrorSchema.safeParse(await res.json());
+        throw new Error(
+          body.success
+            ? (body.data.message ?? '回答状況の取得に失敗しました')
+            : '回答状況の取得に失敗しました',
+        );
+      }
+      return availabilityStatusResponseSchema.parse(await res.json());
+    },
+    staleTime: 0,
   });
 }
 

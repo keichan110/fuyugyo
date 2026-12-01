@@ -4,12 +4,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   availabilityListResponseSchema,
   availabilityListSchema,
+  availabilityStatusResponseSchema,
 } from '../src/features/availabilities/schema';
 import app from '../src/index';
 import { signJwt } from '../src/server/auth/jwt';
 import { createDb } from '../src/server/db/client';
 import {
+  certifications,
   instructorAvailabilities,
+  instructorCertifications,
   instructors,
   shiftAssignments,
   shifts,
@@ -97,6 +100,8 @@ beforeEach(async () => {
   await db.delete(shifts);
   await db.delete(shiftTypes);
   await db.delete(users);
+  await db.delete(instructorCertifications);
+  await db.delete(certifications);
   await db.delete(instructors);
 });
 
@@ -549,5 +554,238 @@ describe('GET /api/availabilities', () => {
     );
     expect(update.status).toBe(403);
     expect(await update.json()).toEqual({ message: unlinkedMessage });
+  });
+});
+
+describe('GET /api/availabilities/status', () => {
+  beforeEach(() => {
+    // 日本時間では 2026-12-03（UTC ではまだ 12-02）
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-02T15:00:00Z'));
+  });
+
+  async function seedCertification(departmentCode: 'ski' | 'snowboard'): Promise<string> {
+    const [certification] = await createDb(env.DB)
+      .insert(certifications)
+      .values({
+        departmentCode,
+        name: crypto.randomUUID(),
+        shortName: '資格',
+        organization: 'SAJ',
+      })
+      .returning();
+    if (!certification) throw new Error('資格作成失敗');
+    return certification.id;
+  }
+
+  async function seedMember(
+    values: Partial<typeof instructors.$inferInsert>,
+    certificationIds: string[],
+  ): Promise<string> {
+    const db = createDb(env.DB);
+    const [instructor] = await db
+      .insert(instructors)
+      .values({ lastName: '山田', firstName: '太郎', status: 'ACTIVE', ...values })
+      .returning();
+    if (!instructor) throw new Error('インストラクター作成失敗');
+    for (const certificationId of certificationIds) {
+      await db
+        .insert(instructorCertifications)
+        .values({ instructorId: instructor.id, certificationId });
+    }
+    return instructor.id;
+  }
+
+  async function seedShift(
+    instructorId: string,
+    date: string,
+    departmentCode: 'ski' | 'snowboard',
+    status: 'DRAFT' | 'PUBLISHED',
+  ): Promise<void> {
+    const db = createDb(env.DB);
+    const [shiftType] = await db
+      .insert(shiftTypes)
+      .values({ name: crypto.randomUUID() })
+      .returning();
+    if (!shiftType) throw new Error('シフト種別作成失敗');
+    const [shift] = await db
+      .insert(shifts)
+      .values({
+        date: new Date(`${date}T00:00:00.000Z`),
+        status,
+        departmentCode,
+        shiftTypeId: shiftType.id,
+      })
+      .returning();
+    if (!shift) throw new Error('シフト作成失敗');
+    await db.insert(shiftAssignments).values({ shiftId: shift.id, instructorId });
+  }
+
+  async function declare(instructorId: string, date: string): Promise<void> {
+    await createDb(env.DB)
+      .insert(instructorAvailabilities)
+      .values({ instructorId, date: new Date(`${date}T00:00:00.000Z`), type: 'AVAILABLE' });
+  }
+
+  async function requestStatus(token: string, query: string): Promise<Response> {
+    return app.request(`/api/availabilities/status?${query}`, authHeader(token), envWith({}));
+  }
+
+  async function fetchStatus(token: string, from: string, to: string) {
+    const response = await requestStatus(token, `departmentCode=ski&from=${from}&to=${to}`);
+    expect(response.status).toBe(200);
+    return availabilityStatusResponseSchema.parse(await response.json());
+  }
+
+  it.each([
+    ['ADMIN', 200],
+    ['MANAGER', 200],
+    ['MEMBER', 403],
+  ] as const)('%s には %i を返す', async (role, status) => {
+    const token = await seedToken(role);
+    const response = await requestStatus(token, 'departmentCode=ski&from=2026-12-01&to=2026-12-31');
+    expect(response.status).toBe(status);
+  });
+
+  it('未認証には 401 を返す', async () => {
+    const response = await app.request(
+      '/api/availabilities/status?departmentCode=ski&from=2026-12-01&to=2026-12-31',
+      {},
+      envWith({}),
+    );
+    expect(response.status).toBe(401);
+  });
+
+  it.each([
+    ['同日だけの指定', 'departmentCode=ski&from=2026-12-10&to=2026-12-10', 200],
+    ['両端を含む62日', 'departmentCode=ski&from=2026-12-01&to=2027-01-31', 200],
+    ['西暦9999年の末尾', 'departmentCode=ski&from=9999-10-31&to=9999-12-31', 200],
+    ['両端を含む63日', 'departmentCode=ski&from=2026-12-01&to=2027-02-01', 400],
+    ['逆順', 'departmentCode=ski&from=2026-12-11&to=2026-12-10', 400],
+    ['実在しない開始日', 'departmentCode=ski&from=2027-02-29&to=2027-03-01', 400],
+    ['実在しない終了日', 'departmentCode=ski&from=2027-02-01&to=2027-02-30', 400],
+    ['日付の形式違い', 'departmentCode=ski&from=2026-12-1&to=2026-12-10', 400],
+    ['終了日なし', 'departmentCode=ski&from=2026-12-01', 400],
+    ['部門なし', 'from=2026-12-01&to=2026-12-10', 400],
+    ['未知の部門', 'departmentCode=skate&from=2026-12-01&to=2026-12-10', 400],
+  ])('%s は %i を返す', async (_label, query, status) => {
+    const token = await seedToken('MANAGER');
+    expect((await requestStatus(token, query)).status).toBe(status);
+  });
+
+  it('対象は部門の資格を持つ ACTIVE のインストラクターで、複数資格でも1人1行にする', async () => {
+    const token = await seedToken('MANAGER');
+    const ski = await seedCertification('ski');
+    const skiSecond = await seedCertification('ski');
+    const snowboard = await seedCertification('snowboard');
+    const multiple = await seedMember({}, [ski, skiSecond, snowboard]);
+    await seedMember({ status: 'INACTIVE' }, [ski]);
+    await seedMember({}, [snowboard]);
+    await seedMember({}, []);
+
+    const body = await fetchStatus(token, '2026-12-10', '2026-12-11');
+
+    expect(body.instructors).toEqual([
+      {
+        instructorId: multiple,
+        name: '山田 太郎',
+        unansweredCount: 2,
+        unansweredDates: ['2026-12-10', '2026-12-11'],
+        lineLinked: false,
+      },
+    ]);
+  });
+
+  it('申告日と全部門の公開済み配置日を、重複なく除いて数える', async () => {
+    const token = await seedToken('MANAGER');
+    const ski = await seedCertification('ski');
+    const instructorId = await seedMember({}, [ski]);
+    // 申告のみ
+    await declare(instructorId, '2026-12-10');
+    // 別部門の公開済み配置
+    await seedShift(instructorId, '2026-12-11', 'snowboard', 'PUBLISHED');
+    // 同日の複数配置と申告の重なり（公開済みの配置がある日は後から申告できないため、先に申告する）
+    await declare(instructorId, '2026-12-12');
+    await seedShift(instructorId, '2026-12-12', 'ski', 'PUBLISHED');
+    await seedShift(instructorId, '2026-12-12', 'snowboard', 'PUBLISHED');
+    // 下書きの配置は除かない
+    await seedShift(instructorId, '2026-12-13', 'ski', 'DRAFT');
+
+    const body = await fetchStatus(token, '2026-12-10', '2026-12-14');
+
+    expect(body.instructors).toMatchObject([
+      { unansweredCount: 2, unansweredDates: ['2026-12-13', '2026-12-14'] },
+    ]);
+  });
+
+  it('日本時間の当日から終了日までを数え、0日の人も返す', async () => {
+    const token = await seedToken('MANAGER');
+    const ski = await seedCertification('ski');
+    const instructorId = await seedMember({}, [ski]);
+    await declare(instructorId, '2026-12-03');
+    await declare(instructorId, '2026-12-04');
+
+    const body = await fetchStatus(token, '2026-12-01', '2026-12-04');
+
+    expect(body).toMatchObject({
+      countFrom: '2026-12-03',
+      to: '2026-12-04',
+      instructors: [{ instructorId, unansweredCount: 0, unansweredDates: [] }],
+    });
+  });
+
+  it('期間がすべて過去なら集計対象日なしを返す', async () => {
+    const token = await seedToken('MANAGER');
+    await seedMember({}, [await seedCertification('ski')]);
+
+    const body = await fetchStatus(token, '2026-12-01', '2026-12-02');
+
+    expect(body).toEqual({ countFrom: null, to: '2026-12-02', instructors: [] });
+  });
+
+  it('有効ユーザーが紐づく場合だけ LINE 連携済みにする', async () => {
+    const token = await seedToken('MANAGER');
+    const ski = await seedCertification('ski');
+    const linked = await seedMember({}, [ski]);
+    const unlinked = await seedMember({}, [ski]);
+    const inactive = await seedMember({}, [ski]);
+    await seedToken('MEMBER', linked);
+    await createDb(env.DB).insert(users).values({
+      lineUserId: 'line-inactive',
+      displayName: '無効ユーザー',
+      isActive: false,
+      instructorId: inactive,
+    });
+
+    const body = await fetchStatus(token, '2026-12-10', '2026-12-10');
+
+    expect(
+      Object.fromEntries(body.instructors.map((row) => [row.instructorId, row.lineLinked])),
+    ).toEqual({ [linked]: true, [unlinked]: false, [inactive]: false });
+  });
+
+  it('未入力の多い順、氏名の読み順、ID 順に並べる', async () => {
+    const token = await seedToken('MANAGER');
+    const ski = await seedCertification('ski');
+    // 漢字の並びと読みの並びが一致しないデータにする
+    await seedMember(
+      { id: 'c', lastName: '阿部', lastNameKana: 'ワタナベ', firstNameKana: 'タロウ' },
+      [ski],
+    );
+    await seedMember({ id: 'b', lastName: '渡辺', lastNameKana: 'アベ', firstNameKana: 'タロウ' }, [
+      ski,
+    ]);
+    await seedMember({ id: 'a', lastName: '渡辺', lastNameKana: 'アベ', firstNameKana: 'タロウ' }, [
+      ski,
+    ]);
+    await seedMember(
+      { id: 'd', lastName: '相川', lastNameKana: 'アイカワ', firstNameKana: 'タロウ' },
+      [ski],
+    );
+    await declare('d', '2026-12-10');
+
+    const body = await fetchStatus(token, '2026-12-10', '2026-12-11');
+
+    expect(body.instructors.map((row) => row.instructorId)).toEqual(['a', 'b', 'c', 'd']);
   });
 });

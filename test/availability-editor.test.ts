@@ -5,6 +5,7 @@ import {
   buildAvailabilityChanges,
   getBulkCategory,
   getDateEditability,
+  listUnfilledDates,
   planBulkAvailability,
   stageAvailability,
 } from '@/features/availabilities/editor';
@@ -66,6 +67,48 @@ describe('getDateEditability', () => {
     ['2025-12-03', '2025-12-02', [], 'editable'],
   ] as const)('%s を %s 時点で判定する', (date, today, lockedDates, expected) => {
     expect(getDateEditability(date, today, new Set(lockedDates))).toBe(expected);
+  });
+});
+
+describe('listUnfilledDates', () => {
+  const base = { month: '2026-11', today: '2026-11-01', lockedDates: new Set<string>() };
+
+  it('保存済みと未保存の希望がある日を除外する', () => {
+    const saved = new Map<string, StagedAvailability>([
+      ['2026-11-01', { type: 'UNAVAILABLE', note: null }],
+    ]);
+    const staged = new Map<string, StagedAvailability>([
+      ['2026-11-02', { type: 'AVOID', note: null }],
+    ]);
+    const dates = listUnfilledDates({
+      ...base,
+      getCurrent: (date) => staged.get(date) ?? saved.get(date),
+    });
+
+    expect(dates).toHaveLength(28);
+    expect(dates[0]).toBe('2026-11-03');
+    expect(dates.at(-1)).toBe('2026-11-30');
+  });
+
+  it('過去日と公開済みシフト日を除外する', () => {
+    const dates = listUnfilledDates({
+      ...base,
+      today: '2026-11-27',
+      lockedDates: new Set(['2026-11-28']),
+      getCurrent: () => undefined,
+    });
+
+    expect(dates).toEqual(['2026-11-27', '2026-11-29', '2026-11-30']);
+  });
+
+  it('入力期間外の日を除外する', () => {
+    const dates = listUnfilledDates({
+      ...base,
+      month: '2027-12',
+      getCurrent: () => undefined,
+    });
+
+    expect(dates).toEqual([]);
   });
 });
 

@@ -4,40 +4,18 @@ import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { validator } from 'hono/validator';
 
-import { departmentCodeSchema, type DepartmentCode } from '@/features/departments/schema';
+import { departmentCodeSchema } from '@/features/departments/schema';
 import { dateStringSchema } from '@/features/shifts/schema';
-import { addDays } from '@/features/shifts/view-utils';
 import { scheduleMaximumDate, scheduleToday } from '@/lib/schedule-date-range';
 import { resolveInstructorId } from '@/server/auth/resolve-instructor-id';
 import { createDb } from '@/server/db/client';
-import {
-  certifications,
-  instructorAvailabilities,
-  instructorCertifications,
-  instructors,
-  shiftAssignments,
-  shifts,
-  users,
-} from '@/server/db/schema';
+import { instructorAvailabilities, shiftAssignments, shifts } from '@/server/db/schema';
 import { rethrowShiftWriteError } from '@/server/db/shift-writes';
 import { requireAuth, requireRole, type AuthVariables } from '@/server/middleware/auth';
 import type { Env } from '@/server/types';
 
-import {
-  AVAILABILITY_STATUS_MAX_DAYS,
-  updateMyAvailabilitiesSchema,
-  type AvailabilityStatusInstructor,
-} from './schema';
-
-/** YYYY-MM-DD 文字列を UTC 0時の Date に正規化する。 */
-function parseDate(date: string): Date {
-  return new Date(`${date}T00:00:00.000Z`);
-}
-
-/** Date を API 境界で用いる YYYY-MM-DD に整形する（UTC 基準）。 */
-function formatDate(date: Date): string {
-  return date.toISOString().slice(0, 10);
-}
+import { countDays, formatDate, loadAnswerStatus, parseDate } from './answer-status/api';
+import { AVAILABILITY_STATUS_MAX_DAYS, updateMyAvailabilitiesSchema } from './schema';
 
 /** YYYY-MM-DD が実在する暦日か判定する。 */
 function isValidCalendarDate(value: string): boolean {
@@ -70,116 +48,6 @@ function parseRange(from: string | undefined, to: string | undefined): { from: D
     throw new HTTPException(400, { message: 'from は to 以前の日付を指定してください' });
   }
   return range;
-}
-
-/** 開始日から終了日まで（両端を含む）の日数を返す。 */
-function countDays(from: Date, to: Date): number {
-  return (to.getTime() - from.getTime()) / (24 * 60 * 60 * 1000) + 1;
-}
-
-/** 開始日から終了日まで（両端を含む）の全暦日を列挙する。 */
-function listDates(from: string, to: string): string[] {
-  // 日付文字列の大小比較で打ち切ると西暦9999年の末尾で終わらないため、日数で列挙する
-  const length = countDays(parseDate(from), parseDate(to));
-  return Array.from({ length }, (_, index) => addDays(from, index));
-}
-
-/** インストラクターと日付の組を、集合の照合に使うキーにする。 */
-function personDayKey(instructorId: string, date: string): string {
-  return `${instructorId}:${date}`;
-}
-
-/**
- * 指定部門の資格を持つ ACTIVE のインストラクターごとに、期間内の未入力日を集計する。
- * 本人が申告した日と、公開済みシフト（全部門）に配置された日は未入力に数えない。
- * 未入力の多い順、氏名の読み順（読みがなければ氏名）、ID 順で返す。
- */
-async function loadAnswerStatus(
-  db: ReturnType<typeof createDb>,
-  departmentCode: DepartmentCode,
-  from: string,
-  to: string,
-): Promise<AvailabilityStatusInstructor[]> {
-  const range = { from: parseDate(from), to: parseDate(to) };
-  const [members, declaredRows, publishedRows] = await Promise.all([
-    // 部門の資格を複数持っていても、1人1行にまとめる
-    db
-      .selectDistinct({
-        id: instructors.id,
-        lastName: instructors.lastName,
-        firstName: instructors.firstName,
-        lastNameKana: instructors.lastNameKana,
-        firstNameKana: instructors.firstNameKana,
-        linkedUserId: users.id,
-      })
-      .from(instructors)
-      .innerJoin(
-        instructorCertifications,
-        eq(instructorCertifications.instructorId, instructors.id),
-      )
-      .innerJoin(certifications, eq(certifications.id, instructorCertifications.certificationId))
-      .leftJoin(users, and(eq(users.instructorId, instructors.id), eq(users.isActive, true)))
-      .where(
-        and(eq(instructors.status, 'ACTIVE'), eq(certifications.departmentCode, departmentCode)),
-      ),
-    db
-      .select({
-        instructorId: instructorAvailabilities.instructorId,
-        date: instructorAvailabilities.date,
-      })
-      .from(instructorAvailabilities)
-      .where(
-        and(
-          gte(instructorAvailabilities.date, range.from),
-          lte(instructorAvailabilities.date, range.to),
-        ),
-      ),
-    db
-      .selectDistinct({ instructorId: shiftAssignments.instructorId, date: shifts.date })
-      .from(shiftAssignments)
-      .innerJoin(shifts, eq(shiftAssignments.shiftId, shifts.id))
-      .where(
-        and(
-          eq(shifts.status, 'PUBLISHED'),
-          gte(shifts.date, range.from),
-          lte(shifts.date, range.to),
-        ),
-      ),
-  ]);
-
-  // 申告済みの日と公開済み配置の日の和集合を、未入力の候補から除く
-  const excluded = new Set(
-    [...declaredRows, ...publishedRows].map((row) =>
-      personDayKey(row.instructorId, formatDate(row.date)),
-    ),
-  );
-  const dates = listDates(from, to);
-
-  return members
-    .map((member) => {
-      const unansweredDates = dates.filter((date) => !excluded.has(personDayKey(member.id, date)));
-      const name = `${member.lastName} ${member.firstName}`;
-      return {
-        reading:
-          member.lastNameKana && member.firstNameKana
-            ? `${member.lastNameKana} ${member.firstNameKana}`
-            : name,
-        status: {
-          instructorId: member.id,
-          name,
-          unansweredCount: unansweredDates.length,
-          unansweredDates,
-          lineLinked: member.linkedUserId !== null,
-        },
-      };
-    })
-    .sort(
-      (left, right) =>
-        right.status.unansweredCount - left.status.unansweredCount ||
-        left.reading.localeCompare(right.reading, 'ja-JP') ||
-        left.status.instructorId.localeCompare(right.status.instructorId),
-    )
-    .map((entry) => entry.status);
 }
 
 /**
@@ -330,10 +198,18 @@ export const availabilitiesRoute = new Hono<{ Bindings: Env; Variables: AuthVari
       return c.json({ countFrom: null, to, instructors: [] });
     }
     const db = createDb(c.env.DB);
+    const entries = await loadAnswerStatus(db, department.data, countFrom, to);
     return c.json({
       countFrom,
       to,
-      instructors: await loadAnswerStatus(db, department.data, countFrom, to),
+      // 催促用の内部 ID は API の契約に含めない
+      instructors: entries.map((entry) => ({
+        instructorId: entry.instructorId,
+        name: entry.name,
+        unansweredCount: entry.unansweredCount,
+        unansweredDates: entry.unansweredDates,
+        lineLinked: entry.lineLinked,
+      })),
     });
   })
   /** 全インストラクターの申告を期間指定で返す（MANAGER 以上）。 */

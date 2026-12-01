@@ -229,6 +229,24 @@ export const instructorAvailabilities = sqliteTable(
   ],
 );
 
+/**
+ * 部門別のシフト希望の回答依頼。部門ごとに最大1件で、上書きのたびに ID を採番し直す。
+ * 部門コードは固定語彙のため FK・CHECK は置かず、API 境界で検証する。
+ * 日付は他の日付列と同じく UTC 0時で保存する。
+ */
+export const availabilityRequests = sqliteTable(
+  'availability_requests',
+  {
+    id: primaryId(),
+    departmentCode: text('department_code').notNull(),
+    startDate: integer('start_date', { mode: 'timestamp' }).notNull(),
+    endDate: integer('end_date', { mode: 'timestamp' }).notNull(),
+    deadlineDate: integer('deadline_date', { mode: 'timestamp' }).notNull(),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex('idx_availability_requests_department').on(t.departmentCode)],
+);
+
 /** ユーザー認証・権限管理テーブル */
 export const users = sqliteTable(
   'users',

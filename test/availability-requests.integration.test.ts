@@ -1,0 +1,410 @@
+import { env } from 'cloudflare:test';
+import { eq } from 'drizzle-orm';
+import { beforeEach, describe, expect, it } from 'vitest';
+
+import { runAvailabilityReminders } from '../src/features/availability-requests/reminders/api';
+import { availabilityRequestResponseSchema } from '../src/features/availability-requests/schema';
+import type { DepartmentCode } from '../src/features/departments/schema';
+import app from '../src/index';
+import { signJwt } from '../src/server/auth/jwt';
+import { createDb } from '../src/server/db/client';
+import {
+  availabilityRequests,
+  certifications,
+  instructorAvailabilities,
+  instructorCertifications,
+  instructors,
+  notifications,
+  shiftAssignments,
+  shifts,
+  shiftTypes,
+  users,
+} from '../src/server/db/schema';
+import type { Env } from '../src/server/types';
+
+const db = createDb(env.DB);
+
+async function seedToken(role: 'ADMIN' | 'MANAGER' | 'MEMBER'): Promise<string> {
+  const [user] = await db
+    .insert(users)
+    .values({ lineUserId: `line-${crypto.randomUUID()}`, displayName: role, role, isActive: true })
+    .returning();
+  if (!user) throw new Error('ユーザー作成失敗');
+  return signJwt(
+    { userId: user.id, displayName: user.displayName, role, isActive: true },
+    env.JWT_SECRET,
+    env.JWT_EXPIRES_IN,
+  );
+}
+
+function call(token: string | null, method: string, path: string, body?: unknown) {
+  return app.request(
+    path,
+    {
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { cookie: `auth-token=${token}` } : {}),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    },
+    env as unknown as Env,
+  );
+}
+
+const PERIOD = { startDate: '2027-01-10', endDate: '2027-01-12', deadlineDate: '2027-01-05' };
+
+function put(token: string, departmentCode: DepartmentCode, period = PERIOD) {
+  return call(token, 'PUT', '/api/availability-requests', { departmentCode, ...period });
+}
+
+function remove(token: string, departmentCode: string) {
+  return call(token, 'DELETE', `/api/availability-requests?departmentCode=${departmentCode}`);
+}
+
+async function getRequest(token: string, departmentCode: DepartmentCode) {
+  const response = await call(
+    token,
+    'GET',
+    `/api/availability-requests?departmentCode=${departmentCode}`,
+  );
+  expect(response.status).toBe(200);
+  return availabilityRequestResponseSchema.parse(await response.json()).request;
+}
+
+beforeEach(async () => {
+  await db.delete(notifications);
+  await db.delete(availabilityRequests);
+  await db.delete(instructorAvailabilities);
+  await db.delete(shiftAssignments);
+  await db.delete(shifts);
+  await db.delete(shiftTypes);
+  await db.delete(users);
+  await db.delete(instructorCertifications);
+  await db.delete(certifications);
+  await db.delete(instructors);
+});
+
+describe('/api/availability-requests', () => {
+  it('未認証は401、MEMBER は参照・保存・取り下げのいずれも403', async () => {
+    const member = await seedToken('MEMBER');
+    const path = '/api/availability-requests?departmentCode=ski';
+    expect((await call(null, 'GET', path)).status).toBe(401);
+    expect((await call(member, 'GET', path)).status).toBe(403);
+    expect((await put(member, 'ski')).status).toBe(403);
+    expect((await remove(member, 'ski')).status).toBe(403);
+    expect(await db.select().from(availabilityRequests)).toHaveLength(0);
+  });
+
+  it('MANAGER と ADMIN は任意の部門を設定・参照・取り下げできる', async () => {
+    for (const role of ['MANAGER', 'ADMIN'] as const) {
+      const token = await seedToken(role);
+      for (const department of ['ski', 'snowboard'] as const) {
+        expect(await getRequest(token, department)).toBeNull();
+        expect((await put(token, department)).status).toBe(200);
+        expect(await getRequest(token, department)).toMatchObject({
+          departmentCode: department,
+          ...PERIOD,
+        });
+        expect(await (await remove(token, department)).json()).toEqual({ deleted: true });
+        expect(await getRequest(token, department)).toBeNull();
+      }
+    }
+  });
+
+  it('部門ごとに状態が分かれ、片方の更新・取り下げがもう片方に影響しない', async () => {
+    const token = await seedToken('MANAGER');
+    await put(token, 'ski');
+    await put(token, 'snowboard', { ...PERIOD, endDate: '2027-01-20' });
+
+    await put(token, 'ski', { ...PERIOD, startDate: '2027-01-11' });
+    const snowboard = await getRequest(token, 'snowboard');
+    expect(snowboard?.startDate).toBe('2027-01-10');
+    expect(snowboard?.endDate).toBe('2027-01-20');
+
+    await remove(token, 'ski');
+    expect(await getRequest(token, 'ski')).toBeNull();
+    expect(await getRequest(token, 'snowboard')).not.toBeNull();
+    expect(await db.select().from(availabilityRequests)).toHaveLength(1);
+  });
+
+  it('上書きは同じ部門の1行を保ち、毎回新しい ID を採番する', async () => {
+    const token = await seedToken('MANAGER');
+    await put(token, 'ski');
+    const first = await getRequest(token, 'ski');
+    await put(token, 'ski', { ...PERIOD, deadlineDate: '2027-01-04' });
+    const second = await getRequest(token, 'ski');
+    await put(token, 'ski', { ...PERIOD, deadlineDate: '2027-01-04' });
+    const third = await getRequest(token, 'ski');
+
+    expect(second?.deadlineDate).toBe('2027-01-04');
+    expect(new Set([first?.id, second?.id, third?.id]).size).toBe(3);
+    expect(await db.select().from(availabilityRequests)).toHaveLength(1);
+  });
+
+  it('未設定の部門を取り下げても失敗せず deleted は false', async () => {
+    const token = await seedToken('MANAGER');
+    const response = await remove(token, 'ski');
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ deleted: false });
+  });
+
+  it.each([
+    ['締切日が開始日と同じ', { ...PERIOD, deadlineDate: '2027-01-10' }],
+    ['締切日が開始日より後', { ...PERIOD, deadlineDate: '2027-01-11' }],
+    ['終了日が開始日より前', { ...PERIOD, endDate: '2027-01-09' }],
+    ['存在しない日付', { ...PERIOD, startDate: '2027-02-30' }],
+    ['期間が62日を超える', { ...PERIOD, endDate: '2027-03-13' }],
+  ])('不正な入力は400で保存しない: %s', async (_name, period) => {
+    const token = await seedToken('MANAGER');
+    expect((await put(token, 'ski', period)).status).toBe(400);
+    expect(await db.select().from(availabilityRequests)).toHaveLength(0);
+  });
+
+  it('対象開始日と終了日が同じ日の依頼は受け付ける', async () => {
+    const token = await seedToken('MANAGER');
+    expect((await put(token, 'ski', { ...PERIOD, endDate: '2027-01-10' })).status).toBe(200);
+  });
+
+  it('部門コードが不正なら400', async () => {
+    const token = await seedToken('MANAGER');
+    expect(
+      (await call(token, 'GET', '/api/availability-requests?departmentCode=unknown')).status,
+    ).toBe(400);
+    expect(
+      (await call(token, 'PUT', '/api/availability-requests', { departmentCode: 'x', ...PERIOD }))
+        .status,
+    ).toBe(400);
+    expect((await remove(token, 'x')).status).toBe(400);
+  });
+});
+
+/** 部門の資格を持つインストラクターと、連携ユーザーを作る。userActive が null ならユーザーは作らない。 */
+async function seedMember(options: {
+  department?: DepartmentCode;
+  status?: string;
+  userActive?: boolean | null;
+}): Promise<{ instructorId: string; userId: string | null }> {
+  const department = options.department ?? 'ski';
+  const [instructor] = await db
+    .insert(instructors)
+    .values({
+      lastName: '山田',
+      firstName: crypto.randomUUID(),
+      status: options.status ?? 'ACTIVE',
+    })
+    .returning();
+  if (!instructor) throw new Error('インストラクター作成失敗');
+  const [existing] = await db
+    .select()
+    .from(certifications)
+    .where(eq(certifications.departmentCode, department));
+  const certification =
+    existing ??
+    (
+      await db
+        .insert(certifications)
+        .values({
+          departmentCode: department,
+          name: `資格-${department}`,
+          shortName: department,
+          organization: 'TEST',
+        })
+        .returning()
+    )[0];
+  if (!certification) throw new Error('資格作成失敗');
+  await db
+    .insert(instructorCertifications)
+    .values({ instructorId: instructor.id, certificationId: certification.id });
+  if (options.userActive === null) return { instructorId: instructor.id, userId: null };
+  const [user] = await db
+    .insert(users)
+    .values({
+      lineUserId: `line-${crypto.randomUUID()}`,
+      displayName: '山田',
+      role: 'MEMBER',
+      isActive: options.userActive ?? true,
+      instructorId: instructor.id,
+    })
+    .returning();
+  if (!user) throw new Error('ユーザー作成失敗');
+  return { instructorId: instructor.id, userId: user.id };
+}
+
+async function declareAvailable(instructorId: string, dates: string[]) {
+  await db.insert(instructorAvailabilities).values(
+    dates.map((date) => ({
+      instructorId,
+      date: new Date(`${date}T00:00:00.000Z`),
+      type: 'AVAILABLE' as const,
+    })),
+  );
+}
+
+/** 日本時間の指定日 10 時の実行日時。 */
+function jst(date: string): Date {
+  return new Date(`${date}T10:00:00+09:00`);
+}
+
+/** MANAGER で PERIOD（締切 2027-01-05）の依頼を設定する。 */
+async function setRequest(department: DepartmentCode = 'ski') {
+  const token = await seedToken('MANAGER');
+  expect((await put(token, department)).status).toBe(200);
+  return token;
+}
+
+describe('runAvailabilityReminders', () => {
+  it('締切3日前・2日前（補完）・前日だけが催促の対象日になる', async () => {
+    await setRequest();
+    const member = await seedMember({});
+    const stages: Record<string, string[]> = {};
+    for (const day of ['2027-01-01', '2027-01-02', '2027-01-03', '2027-01-04', '2027-01-05']) {
+      const results = await runAvailabilityReminders(db, jst(day));
+      stages[day] = results.map((result) => result.stage);
+    }
+    expect(stages).toEqual({
+      '2027-01-01': [],
+      '2027-01-02': ['d3'],
+      '2027-01-03': ['d3'],
+      '2027-01-04': ['d1'],
+      '2027-01-05': [],
+    });
+    // 3日前分は補完日に再実行しても1件のまま、前日分は別の通知として届く
+    const rows = await db
+      .select()
+      .from(notifications)
+      .where(eq(notifications.userId, member.userId ?? ''));
+    expect(rows).toHaveLength(2);
+  });
+
+  it('対象者に部門・対象期間・締切・シフト希望画面へのリンクを載せた通知を作る', async () => {
+    await setRequest();
+    const member = await seedMember({});
+    await runAvailabilityReminders(db, jst('2027-01-02'));
+    const [row] = await db.select().from(notifications);
+    expect(row).toMatchObject({
+      userId: member.userId,
+      title: 'シフト希望の回答をお願いします',
+      actionUrl: '/availabilities?month=2027-01',
+    });
+    expect(row?.body).toContain('スキー');
+    expect(row?.body).toContain('2027/01/10〜2027/01/12');
+    expect(row?.body).toContain('2027/01/05');
+    expect(row?.body).toContain('未入力: 3日');
+  });
+
+  it('同じ依頼・段階の再実行では二重に通知せず、既読や内容も変えない', async () => {
+    await setRequest();
+    await seedMember({});
+    await runAvailabilityReminders(db, jst('2027-01-02'));
+    const [first] = await db.select().from(notifications);
+    await db.update(notifications).set({ readAt: new Date('2027-01-02T02:00:00Z') });
+    await runAvailabilityReminders(db, jst('2027-01-02'));
+    await runAvailabilityReminders(db, jst('2027-01-03'));
+    const rows = await db.select().from(notifications);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.id).toBe(first?.id);
+    expect(rows[0]?.readAt).not.toBeNull();
+  });
+
+  it('再依頼は新しい ID なので、同じ段階でも改めて通知する', async () => {
+    const token = await setRequest();
+    await seedMember({});
+    await runAvailabilityReminders(db, jst('2027-01-02'));
+    await put(token, 'ski');
+    await runAvailabilityReminders(db, jst('2027-01-02'));
+    expect(await db.select().from(notifications)).toHaveLength(2);
+  });
+
+  it('未入力がなければ通知しない。期間の一部だけ入力済みなら通知する', async () => {
+    await setRequest();
+    const allAnswered = await seedMember({});
+    await declareAvailable(allAnswered.instructorId, ['2027-01-10', '2027-01-11', '2027-01-12']);
+    const partly = await seedMember({});
+    await declareAvailable(partly.instructorId, ['2027-01-10']);
+
+    const [result] = await runAvailabilityReminders(db, jst('2027-01-02'));
+    expect(result?.targetCount).toBe(1);
+    const rows = await db.select().from(notifications);
+    expect(rows.map((row) => row.userId)).toEqual([partly.userId]);
+    expect(rows[0]?.body).toContain('未入力: 2日');
+  });
+
+  it('本人の公開済み割当日は部門を問わず未入力に数えず、下書きの割当は数える', async () => {
+    await setRequest();
+    const member = await seedMember({});
+    const [shiftType] = await db.insert(shiftTypes).values({ name: '一般' }).returning();
+    if (!shiftType) throw new Error('シフト種別作成失敗');
+    const assign = async (
+      date: string,
+      department: DepartmentCode,
+      status: 'DRAFT' | 'PUBLISHED',
+    ) => {
+      const [shift] = await db
+        .insert(shifts)
+        .values({
+          date: new Date(`${date}T00:00:00.000Z`),
+          departmentCode: department,
+          shiftTypeId: shiftType.id,
+          status,
+        })
+        .returning();
+      if (!shift) throw new Error('シフト作成失敗');
+      await db
+        .insert(shiftAssignments)
+        .values({ shiftId: shift.id, instructorId: member.instructorId });
+    };
+    // 他部門の公開済み、同部門の公開済み、同部門の下書き
+    await assign('2027-01-10', 'snowboard', 'PUBLISHED');
+    await assign('2027-01-11', 'ski', 'PUBLISHED');
+    await assign('2027-01-12', 'ski', 'DRAFT');
+
+    await runAvailabilityReminders(db, jst('2027-01-02'));
+    const [row] = await db.select().from(notifications);
+    expect(row?.body).toContain('未入力: 1日');
+  });
+
+  it('対象は在籍中・依頼部門の資格保有・有効ユーザー連携済みのメンバーに限る', async () => {
+    await setRequest('ski');
+    const target = await seedMember({});
+    await seedMember({ status: 'INACTIVE' });
+    await seedMember({ department: 'snowboard' });
+    await seedMember({ userActive: null });
+    await seedMember({ userActive: false });
+
+    const [result] = await runAvailabilityReminders(db, jst('2027-01-02'));
+    expect(result?.targetCount).toBe(1);
+    expect((await db.select().from(notifications)).map((row) => row.userId)).toEqual([
+      target.userId,
+    ]);
+  });
+
+  it('取り下げ済みの部門には何もしない', async () => {
+    const token = await setRequest();
+    await remove(token, 'ski');
+    await seedMember({});
+    expect(await runAvailabilityReminders(db, jst('2027-01-02'))).toEqual([]);
+    expect(await db.select().from(notifications)).toHaveLength(0);
+  });
+
+  it('部門ごとの依頼を独立に判定し、他部門のメンバーへ通知しない', async () => {
+    const token = await setRequest('ski');
+    await put(token, 'snowboard', { ...PERIOD, deadlineDate: '2027-01-01' });
+    const skiMember = await seedMember({ department: 'ski' });
+    await seedMember({ department: 'snowboard' });
+
+    // 2027-01-02: スキーは締切3日前、スノーボードは締切翌日で対象外
+    const results = await runAvailabilityReminders(db, jst('2027-01-02'));
+    expect(results.map((result) => result.stage)).toEqual(['d3']);
+    const rows = await db.select().from(notifications);
+    expect(rows.map((row) => row.userId)).toEqual([skiMember.userId]);
+  });
+
+  it('日本時間の日付で段階を決める（UTC では前日でも JST の日付で判定する）', async () => {
+    await setRequest();
+    await seedMember({});
+    // UTC 2027-01-01 16:00 = JST 2027-01-02 01:00（0時台のジョブ）
+    const results = await runAvailabilityReminders(db, new Date('2027-01-01T16:00:00Z'));
+    expect(results.map((result) => result.stage)).toEqual(['d3']);
+  });
+});

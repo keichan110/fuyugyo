@@ -38,6 +38,7 @@ const PROTECTED_ROUTES: readonly RouteSpec[] = [
     body: { changes: [{ date: '2027-01-10', type: 'AVAILABLE' }] },
   },
   { method: 'GET', path: '/api/availabilities', minRole: 'MANAGER' },
+  { method: 'GET', path: '/api/availabilities/status', minRole: 'MANAGER' },
 
   { method: 'GET', path: '/api/certifications', minRole: 'MEMBER' },
   { method: 'GET', path: '/api/certifications/:id', minRole: 'MEMBER' },

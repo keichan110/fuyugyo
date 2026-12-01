@@ -43,12 +43,12 @@ afterEach(() => {
 /** お知らせの操作イベントを作る。 */
 function announcementsEvent(userId = SELF.lineUserId) {
   return {
-    type: 'postback',
+    type: 'message',
     webhookEventId: 'event-announcements',
     replyToken: 'reply-token-announcements',
     deliveryContext: { isRedelivery: false },
     source: { type: 'user', userId },
-    postback: { data: 'action=announcements' },
+    message: { type: 'text', text: 'お知らせ' },
   };
 }
 

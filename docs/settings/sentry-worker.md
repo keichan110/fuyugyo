@@ -51,25 +51,37 @@ Sentry 管理画面での設定が必要。Sentry プロジェクトで以下を
 
 ## 天気取得の定期実行監視（Cron Monitor）
 
-`scheduled` が `captureCheckIn` で開始時に `in_progress`、完了時に `ok` または `error` を送る。同じチェックイン ID で開始と完了を紐付ける。監視は最初のチェックインで作成され、以後もコードから設定を更新する。
+Cron Trigger は毎時23分の1本だけで、`scheduled` が予定時刻の JST の時から実行するジョブを選ぶ（`src/server/scheduler.ts`）。ジョブごとに `captureCheckIn` で開始時に `in_progress`、完了時に `ok` または `error` を送る。同じチェックイン ID で開始と完了を紐付ける。監視は最初のチェックインで作成され、以後もコードから設定を更新する。
 
-| 項目                              | 値                                                  |
-| --------------------------------- | --------------------------------------------------- |
-| Monitor slug                      | `weather-fetch`                                     |
-| Schedule                          | `ScheduledController.cron`（現在は `23 */3 * * *`） |
-| Timezone                          | `Etc/UTC`                                           |
-| Check-in margin（開始の許容遅延） | 5分                                                 |
-| Max runtime（完了までの制限）     | 5分                                                 |
-| Failure issue threshold           | 1回                                                 |
-| Recovery threshold                | 1回                                                 |
+### スケジュール
 
-Cloudflare から渡された cron 式を使うため、`wrangler.toml` のスケジュール変更は、リリース後最初のチェックインで同じ監視に反映される。変更後は Sentry 側の次回実行予定も確認する。
+Worker と Sentry のスケジュールは別々に持つ。Sentry はジョブの実行時刻だけを期待するため、毎時の Cron Trigger とは異なる。
+
+| 対象                       | スケジュール                      | 内容                                                                 |
+| -------------------------- | --------------------------------- | -------------------------------------------------------------------- |
+| Worker の Cron Trigger     | `23 * * * *`（UTC）               | 毎時23分に起動し、対象ジョブがない時間は何もしない                   |
+| `weather-fetch` の実行時刻 | JST 1・4・7・10・13・16・19・22時 | 予定時刻の JST の時で選ぶ。JST 0時は対象外                           |
+| Sentry の `weather-fetch`  | `23 1-23/3 * * *`（UTC）          | 上の JST 8時刻を UTC に直した値（UTC 16・19・22・1・4・7・10・13時） |
+
+UTC の時リストは、`scheduler.ts` に登録した JST の実行時刻を UTC に直した値と一致させる。ジョブの実行時刻を変えるときは、Sentry の cron 式も同時に更新する（テストで一致を確認している）。
+
+| 項目                              | 値                |
+| --------------------------------- | ----------------- |
+| Monitor slug                      | `weather-fetch`   |
+| Schedule                          | `23 1-23/3 * * *` |
+| Timezone                          | `Etc/UTC`         |
+| Check-in margin（開始の許容遅延） | 5分               |
+| Max runtime（完了までの制限）     | 5分               |
+| Failure issue threshold           | 1回               |
+| Recovery threshold                | 1回               |
+
+ジョブは Cron Trigger の予定時刻（`ScheduledController.scheduledTime`）を基準に選び、ジョブ本体にも予定時刻を渡す。実行が遅れても対象は変わらない。スケジュールの変更は、リリース後最初のチェックインで同じ監視に反映される。リリース後は Sentry の `weather-fetch` の次回実行予定が、次の JST 1・4・7・10・13・16・19・22時のいずれかになっていることを確認する。
 
 HTTP 200・304 と、地点未登録・Expires 前による取得不要は `ok`。通信・レスポンス解析・D1 の読み書きの失敗は `error` とする。失敗ログの保存にも失敗した場合も `error` を維持する。開始が届かなければ missed、開始後に完了が届かなければ最大実行時間超過として検知する。
 
 管理画面では以下を設定・確認する。
 
-1. リリース後の次の Cron 実行を待ち、Sentry プロジェクトで `weather-fetch` が作成され、上表の設定とチェックインが表示されることを確認する。別の slug で重複作成しない。
+1. リリース後の次の対象時刻（JST の実行時刻）を待ち、Sentry プロジェクトで `weather-fetch` が作成され、上表の設定とチェックインが表示されることを確認する。別の slug で重複作成しない。
 2. Issue Alert の条件を `monitor.slug equals weather-fetch` にし、新規・再発の issue で担当者・担当チームへメールを送る。既存の Issue Alert がこの監視も通知する場合は重複させない。
 3. 初回の正常実行で `in_progress` → `ok` を確認する。ローカルの DSN が空の場合と自動テストでは送信しない。
 

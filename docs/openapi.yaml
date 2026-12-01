@@ -1,10 +1,10 @@
 openapi: 3.0.3
 info:
-  title: Fuyugyō API
+  title: fuyugyō API
   description: スキー・スノーボードスクール 運営管理システム API。
   version: 1.2.0
   contact:
-    name: Fuyugyō
+    name: fuyugyō
 
 servers:
   - url: http://localhost:3000

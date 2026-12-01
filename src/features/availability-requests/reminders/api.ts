@@ -106,48 +106,55 @@ export async function runAvailabilityReminders(
 ): Promise<ReminderRunResult[]> {
   const today = scheduleToday(now);
   const requests = await db.select().from(availabilityRequests);
-  const results: ReminderRunResult[] = [];
+  const results = await Promise.all(
+    requests.map(async (request) => {
+      const deadline = request.deadlineDate.toISOString().slice(0, 10);
+      const stage = resolveReminderStage(deadline, today);
+      if (!stage) return null;
 
-  for (const request of requests) {
-    const deadline = request.deadlineDate.toISOString().slice(0, 10);
-    const stage = resolveReminderStage(deadline, today);
-    if (!stage) continue;
+      const startDate = request.startDate.toISOString().slice(0, 10);
+      const endDate = request.endDate.toISOString().slice(0, 10);
+      const departmentCode = departmentCodeSchema.parse(request.departmentCode);
+      const countFrom = startDate > today ? startDate : today;
+      if (countFrom > endDate) return null;
 
-    const startDate = request.startDate.toISOString().slice(0, 10);
-    const endDate = request.endDate.toISOString().slice(0, 10);
-    const departmentCode = departmentCodeSchema.parse(request.departmentCode);
-    const countFrom = startDate > today ? startDate : today;
-    if (countFrom > endDate) continue;
+      const entries = await loadUnansweredSummary(db, departmentCode, countFrom, endDate);
+      const targets = entries.flatMap((entry) =>
+        entry.linkedUserId !== null && entry.firstUnansweredDate !== null
+          ? [{ userId: entry.linkedUserId, firstUnansweredDate: entry.firstUnansweredDate }]
+          : [],
+      );
 
-    const entries = await loadUnansweredSummary(db, departmentCode, countFrom, endDate);
-    const targets = entries.flatMap((entry) =>
-      entry.linkedUserId !== null && entry.firstUnansweredDate !== null
-        ? [{ userId: entry.linkedUserId, firstUnansweredDate: entry.firstUnansweredDate }]
-        : [],
-    );
-
-    const eventKey = `availability-request:v1:${request.id}:${stage}`;
-    const period = `${formatDisplayDate(startDate)}〜${formatDisplayDate(endDate)}`;
-    const inserts = buildReminderInserts(
-      db,
-      request.id,
-      targets.map(({ userId, firstUnansweredDate }) => ({
-        userId,
-        title: stage === 'd1' ? 'シフト希望の締切は明日です' : 'シフト希望の回答をお願いします',
-        body: [
-          `部門: ${DEPARTMENT_LABELS[departmentCode]}`,
-          `対象期間: ${period}`,
-          `締切: ${formatDisplayDate(deadline)}`,
-        ].join('\n'),
-        actionUrl: `/availabilities?month=${firstUnansweredDate.slice(0, 7)}`,
-        eventKey,
-      })),
-    );
-    for (let index = 0; index < inserts.length; index += BATCH_SIZE) {
-      const [first, ...rest] = inserts.slice(index, index + BATCH_SIZE);
-      if (first) await db.batch([first, ...rest]);
-    }
-    results.push({ requestId: request.id, stage, targetCount: targets.length });
-  }
-  return results;
+      const eventKey = `availability-request:v1:${request.id}:${stage}`;
+      const period = `${formatDisplayDate(startDate)}〜${formatDisplayDate(endDate)}`;
+      const inserts = buildReminderInserts(
+        db,
+        request.id,
+        targets.map(({ userId, firstUnansweredDate }) => ({
+          userId,
+          title: stage === 'd1' ? 'シフト希望の締切は明日です' : 'シフト希望の回答をお願いします',
+          body: [
+            `部門: ${DEPARTMENT_LABELS[departmentCode]}`,
+            `対象期間: ${period}`,
+            `締切: ${formatDisplayDate(deadline)}`,
+          ].join('\n'),
+          actionUrl: `/availabilities?month=${firstUnansweredDate.slice(0, 7)}`,
+          eventKey,
+        })),
+      );
+      // 部門内では D1 への書き込みが集中しないよう、各バッチを順に実行する。
+      let pending = Promise.resolve();
+      for (let index = 0; index < inserts.length; index += BATCH_SIZE) {
+        const [first, ...rest] = inserts.slice(index, index + BATCH_SIZE);
+        if (first) {
+          pending = pending.then(async () => {
+            await db.batch([first, ...rest]);
+          });
+        }
+      }
+      await pending;
+      return { requestId: request.id, stage, targetCount: targets.length };
+    }),
+  );
+  return results.filter((result) => result !== null);
 }

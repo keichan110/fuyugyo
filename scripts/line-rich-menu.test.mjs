@@ -181,14 +181,14 @@ test('定義は承認された領域と操作値を持つ', () => {
       action,
     ]);
   const open = { type: 'uri', uri: LIFF_URL };
-  const postback = (data) => ({ type: 'postback', data });
+  const message = (text) => ({ type: 'message', text });
 
   assert.deepEqual(rows('default'), [[0, 0, 2500, 843, open]]);
   assert.deepEqual(rows('instructor'), [
     [0, 0, 2500, 924, open],
-    [0, 924, 835, 762, postback('action=team-schedule')],
-    [835, 924, 830, 762, postback('action=my-schedule')],
-    [1665, 924, 835, 762, postback('action=announcements')],
+    [0, 924, 835, 762, message('全体の予定')],
+    [835, 924, 830, 762, message('個人の予定')],
+    [1665, 924, 835, 762, message('お知らせ')],
   ]);
 });
 

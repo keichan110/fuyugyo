@@ -24,6 +24,11 @@ const REPLY_ENDPOINT = 'https://api.line.me/v2/bot/message/reply';
 const NOW = new Date('2026-11-27T15:00:00.000Z');
 const EMPTY_TEXT = '全体の勤務予定（11/28（土）〜12/4（金））\nこの期間の勤務予定はありません。';
 const UNLINKED_TEXT = 'インストラクター情報が紐付いていないため、勤務予定を確認できません。';
+const GUIDANCE_TEXT = 'このアカウントでは個別の返信を行っていません。メニューからご利用ください。';
+const guidance = (id: string) => ({
+  replyToken: `reply-token-${id}`,
+  messages: [{ type: 'text', text: GUIDANCE_TEXT }],
+});
 const NO_UPCOMING_TEXT = '今後の勤務予定はありません';
 
 /** 受信側の設定（未指定の項目はテストの既定値、undefined は未設定を表す） */
@@ -129,21 +134,21 @@ function deliver(events: unknown[], settings: Settings = {}) {
   return deliverRaw(JSON.stringify({ destination: 'bot', events }), settings);
 }
 
-/** 返信対象となる全体の勤務予定の操作イベントを作る。 */
-function scheduleEvent(id: string, userId = 'U-private') {
+/** 個人トークのメッセージイベントを作る。 */
+function scheduleEvent(id: string, userId = 'U-private', text = '全体の予定') {
   return {
-    type: 'postback',
+    type: 'message',
     webhookEventId: id,
     replyToken: `reply-token-${id}`,
     deliveryContext: { isRedelivery: false },
     source: { type: 'user', userId },
-    postback: { data: 'action=team-schedule' },
+    message: { type: 'text', text },
   };
 }
 
 /** 返信対象となる直近の勤務予定の操作イベントを作る。 */
 function myScheduleEvent(id: string, userId = 'U-private') {
-  return { ...scheduleEvent(id, userId), postback: { data: 'action=my-schedule' } };
+  return scheduleEvent(id, userId, '個人の予定');
 }
 
 /** Reply API に送った JSON 本文の一覧を返す。 */
@@ -237,33 +242,16 @@ describe('POST /api/line/webhook の返信', () => {
   it.each<[string, unknown]>([
     ['null', null],
     ['文字列', 'postback'],
+    ['postback', { ...base, type: 'postback', postback: { data: 'action=team-schedule' } }],
+    ['画像', { ...base, message: { type: 'image' } }],
     [
-      'テキスト',
-      { ...base, type: 'message', message: { type: 'text', text: 'action=team-schedule' } },
-    ],
-    ['画像', { ...base, type: 'message', message: { type: 'image', id: '1' } }],
-    ['スタンプ', { ...base, type: 'message', message: { type: 'sticker', id: '1' } }],
-    [
-      'グループのお知らせ',
-      {
-        ...base,
-        source: { type: 'group', groupId: 'G', userId: 'U-private' },
-        postback: { data: 'action=announcements' },
-      },
+      'グループのスタンプ',
+      { ...base, source: { type: 'group', userId: 'U-private' }, message: { type: 'sticker' } },
     ],
     [
-      'グループの個人勤務予定',
-      {
-        ...base,
-        source: { type: 'group', groupId: 'G', userId: 'U-private' },
-        postback: { data: 'action=my-schedule' },
-      },
+      '複数人トークのスタンプ',
+      { ...base, source: { type: 'room', userId: 'U-private' }, message: { type: 'sticker' } },
     ],
-    ['未知の操作', { ...base, postback: { data: 'action=unknown' } }],
-    ['追加の値がある操作', { ...base, postback: { data: 'action=team-schedule&page=1' } }],
-    ['空白を含む操作', { ...base, postback: { data: ' action=team-schedule' } }],
-    ['空の操作', { ...base, postback: { data: '' } }],
-    ['postback なし', { ...base, postback: undefined }],
     ['グループ', { ...base, source: { type: 'group', groupId: 'G', userId: 'U-private' } }],
     ['複数人トーク', { ...base, source: { type: 'room', roomId: 'R', userId: 'U-private' } }],
     ['source なし', { ...base, source: undefined }],
@@ -276,14 +264,6 @@ describe('POST /api/line/webhook の返信', () => {
     ['deliveryContext なし', { ...base, deliveryContext: undefined }],
     ['isRedelivery なし', { ...base, deliveryContext: {} }],
     ['再配信', { ...base, deliveryContext: { isRedelivery: true } }],
-    [
-      '直近の勤務予定の追加の値がある操作',
-      { ...base, postback: { data: 'action=my-schedule&page=1' } },
-    ],
-    [
-      '直近の勤務予定と同じ内容のテキスト',
-      { ...base, type: 'message', message: { type: 'text', text: 'action=my-schedule' } },
-    ],
     [
       'グループの直近の勤務予定',
       { ...myScheduleEvent('x'), source: { type: 'group', groupId: 'G', userId: 'U-private' } },
@@ -303,6 +283,21 @@ describe('POST /api/line/webhook の返信', () => {
     expect(await response.text()).toBe('');
     expect(dbAccess).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each(['こんにちは', 'action=team-schedule', ' 全体の予定'])(
+    'メニュー以外のテキスト %s に案内する',
+    async (text) => {
+      await deliver([scheduleEvent('a', 'U-private', text)]);
+      expect(dbAccess).not.toHaveBeenCalled();
+      expect(sentReplies()).toEqual([guidance('a')]);
+    },
+  );
+
+  it('スタンプに案内する', async () => {
+    await deliver([{ ...base, message: { type: 'sticker' } }]);
+    expect(dbAccess).not.toHaveBeenCalled();
+    expect(sentReplies()).toEqual([guidance('x')]);
   });
 
   it('空のイベント一覧は 200 で返信しない', async () => {
@@ -342,7 +337,7 @@ describe.each([
     ['無効な管理者', { isActive: false, role: 'ADMIN' }],
     ['未知のロール', { role: 'OWNER' }],
     ['小文字のロール', { role: 'member' }],
-  ])('%sのユーザーには勤務を取得せず返信しない', async (_label, values) => {
+  ])('%sのユーザーには勤務を取得せず案内する', async (_label, values) => {
     if (values) {
       await createDb(env.DB)
         .insert(users)
@@ -355,7 +350,7 @@ describe.each([
     expect(response.status).toBe(200);
     // ユーザーの照合だけで終了し、勤務は問い合わせない
     expect(prepare).toHaveBeenCalledTimes(1);
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(sentReplies()).toEqual([guidance('a')]);
     expect(errorLog).not.toHaveBeenCalled();
   });
 
@@ -372,7 +367,9 @@ describe.each([
   it('許可されていないイベントがあっても、別のイベントには返信する', async () => {
     await deliver([createEvent('unknown', 'U-unknown'), createEvent('a')]);
 
-    expect(sentReplies()).toEqual([expectedReply('a')]);
+    expect(sentReplies()).toEqual(
+      expect.arrayContaining([guidance('unknown'), expectedReply('a')]),
+    );
   });
 
   it('D1 の失敗は返信せず、元の例外を含めずに記録する', async () => {

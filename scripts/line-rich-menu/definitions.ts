@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 
 // エイリアスは Worker の割り当て処理と共有する
 export { INSTRUCTOR_ALIAS_ID } from '../../src/server/line/rich-menu-alias.ts';
+import { INSTRUCTOR_MENU_TEXTS } from '../../src/server/line/rich-menu-texts.ts';
 
 /** 管理するメニューの用途。 */
 export const PURPOSES = ['default', 'instructor'] as const;
@@ -12,8 +13,8 @@ export type Purpose = (typeof PURPOSES)[number];
 /** タップ領域の矩形。 */
 export type Bounds = { x: number; y: number; width: number; height: number };
 
-/** タップ時の動作。postback は発言を表示しないため `text`・`displayText` を持たせない。 */
-export type Action = { type: 'uri'; uri: string } | { type: 'postback'; data: string };
+/** タップ時の動作。 */
+export type Action = { type: 'uri'; uri: string } | { type: 'message'; text: string };
 
 /** LINE に作成するリッチメニューの定義（管理名を除く）。 */
 export type RichMenuDefinition = {
@@ -34,14 +35,13 @@ const NAME_PREFIX = 'fuyugyo-richmenu';
 /**
  * 環境の値を解決したメニュー定義を組み立てる。
  *
- * postback の `data` は Webhook の受信側との契約のため、変更するときは受信側も合わせる。
+ * `text` は Webhook の受信側と共有モジュールで一致させる。
  *
  * @param liffUrl 対象環境の LIFF URL
  * @returns 用途ごとの定義
  */
 export function buildDefinitions(liffUrl: string): Record<Purpose, RichMenuDefinition> {
   const openApp: Action = { type: 'uri', uri: liffUrl };
-  const postback = (data: string): Action => ({ type: 'postback', data });
 
   return {
     default: {
@@ -58,15 +58,15 @@ export function buildDefinitions(liffUrl: string): Record<Purpose, RichMenuDefin
         { bounds: { x: 0, y: 0, width: 2500, height: 924 }, action: openApp },
         {
           bounds: { x: 0, y: 924, width: 835, height: 762 },
-          action: postback('action=team-schedule'),
+          action: { type: 'message', text: INSTRUCTOR_MENU_TEXTS.teamSchedule },
         },
         {
           bounds: { x: 835, y: 924, width: 830, height: 762 },
-          action: postback('action=my-schedule'),
+          action: { type: 'message', text: INSTRUCTOR_MENU_TEXTS.mySchedule },
         },
         {
           bounds: { x: 1665, y: 924, width: 835, height: 762 },
-          action: postback('action=announcements'),
+          action: { type: 'message', text: INSTRUCTOR_MENU_TEXTS.announcements },
         },
       ],
     },

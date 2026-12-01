@@ -11,28 +11,33 @@ import type { LineMessage } from '@/server/line/message';
 import { sendLineReply } from '@/server/line/reply';
 import { findLineReplyUser, type LineReplyUser } from '@/server/line/reply-user';
 import { assignInstructorRichMenu } from '@/server/line/rich-menu';
+import {
+  INSTRUCTOR_MENU_TEXTS,
+  isInstructorMenuText,
+  type InstructorMenuText,
+} from '@/server/line/rich-menu-texts';
 import type { Env } from '@/server/types';
 
 import { buildAnnouncementsMessage } from './announcements/api';
 import { buildMyScheduleMessage } from './my-schedule/api';
 import {
   lineFollowEventSchema,
-  lineReplyEventSchema,
+  lineMessageEventSchema,
   lineWebhookBodySchema,
-  type LineReplyAction,
-  type LineReplyEvent,
+  type LineMessageEvent,
 } from './schema';
 import { buildTeamScheduleMessage } from './team-schedule/api';
 
-/** 操作値ごとの返信内容の組み立て。操作値を追加すると、ここの定義漏れが型エラーになる */
+/** メニュー文言ごとの返信内容。文言を追加すると定義漏れが型エラーになる */
 const REPLY_BUILDERS: Record<
-  LineReplyAction,
+  InstructorMenuText,
   (db: Database, user: LineReplyUser) => Promise<LineMessage>
 > = {
-  'action=team-schedule': buildTeamScheduleMessage,
-  'action=my-schedule': buildMyScheduleMessage,
-  'action=announcements': buildAnnouncementsMessage,
+  [INSTRUCTOR_MENU_TEXTS.teamSchedule]: buildTeamScheduleMessage,
+  [INSTRUCTOR_MENU_TEXTS.mySchedule]: buildMyScheduleMessage,
+  [INSTRUCTOR_MENU_TEXTS.announcements]: buildAnnouncementsMessage,
 };
+const GUIDANCE_TEXT = 'このアカウントでは個別の返信を行っていません。メニューからご利用ください。';
 
 /**
  * 受信したバイト列に対する署名（HMAC-SHA256 の Base64 表現）を検証する。
@@ -78,12 +83,12 @@ function parseEvents(body: ArrayBuffer): unknown[] {
  * 返信対象のイベントを抽出する。
  * 同一リクエスト内で `webhookEventId` か Reply token が重複するイベントは、最初の1件だけを残す。
  */
-function selectReplyEvents(events: unknown[]): LineReplyEvent[] {
+function selectReplyEvents(events: unknown[]): LineMessageEvent[] {
   const eventIds = new Set<string>();
   const replyTokens = new Set<string>();
-  const targets: LineReplyEvent[] = [];
+  const targets: LineMessageEvent[] = [];
   for (const event of events) {
-    const parsed = lineReplyEventSchema.safeParse(event);
+    const parsed = lineMessageEventSchema.safeParse(event);
     if (!parsed.success) continue;
     const { webhookEventId, replyToken } = parsed.data;
     if (!eventIds.has(webhookEventId) && !replyTokens.has(replyToken)) targets.push(parsed.data);
@@ -104,15 +109,22 @@ function selectFollowerIds(events: unknown[]): string[] {
 }
 
 /**
- * 送信者を認可してから返信内容を組み立てて返信する。許可されていないユーザーには返信しない。
+ * メニュー文言は送信者を認可して返信し、それ以外や認可されないユーザーには案内する。
  * 例外は D1 のクエリ引数（LINE ユーザー ID）を含み得るため、固定の失敗種別だけを記録する。
  */
-async function respond(env: Env, accessToken: string, event: LineReplyEvent): Promise<void> {
+async function respond(env: Env, accessToken: string, event: LineMessageEvent): Promise<void> {
   try {
+    if (event.message.type === 'sticker' || !isInstructorMenuText(event.message.text)) {
+      await sendLineReply(accessToken, event.replyToken, [{ type: 'text', text: GUIDANCE_TEXT }]);
+      return;
+    }
     const db = createDb(env.DB);
     const user = await findLineReplyUser(db, event.source.userId);
-    if (!user) return;
-    const message = await REPLY_BUILDERS[event.postback.data](db, user);
+    if (!user) {
+      await sendLineReply(accessToken, event.replyToken, [{ type: 'text', text: GUIDANCE_TEXT }]);
+      return;
+    }
+    const message = await REPLY_BUILDERS[event.message.text](db, user);
     await sendLineReply(accessToken, event.replyToken, [message]);
   } catch {
     console.error('[line-webhook] reply failed', { kind: 'processing_error' });
@@ -122,7 +134,7 @@ async function respond(env: Env, accessToken: string, event: LineReplyEvent): Pr
 /**
  * LINE Messaging API の Webhook の Hono ルート。
  * 署名を検証した受信に空本文の 200 を返す。友だち追加では対象ユーザーに個別リッチメニューを
- * 割り当て、リッチメニューの操作には個人トークで返信する。
+ * 割り当て、個人トークのテキスト・スタンプに返信する。
  */
 export const lineWebhookRoute = new Hono<{ Bindings: Env }>()
   /** Webhook を受信する（認証は `x-line-signature` ヘッダーの署名） */

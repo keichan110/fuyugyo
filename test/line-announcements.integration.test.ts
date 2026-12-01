@@ -268,7 +268,7 @@ describe('LINE のお知らせの返信', () => {
     ['未登録', null],
     ['無効', { isActive: false }],
     ['未知のロール', { role: 'OWNER' }],
-  ])('%sのユーザーには通知を取得せず返信しない', async (_label, values) => {
+  ])('%sのユーザーには通知を取得せず案内する', async (_label, values) => {
     if (values) {
       await createDb(env.DB)
         .insert(users)
@@ -280,7 +280,14 @@ describe('LINE のお知らせの返信', () => {
     await deliver(announcementsEvent('U-target'));
 
     expect(batch).not.toHaveBeenCalled();
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(
+      replySchema.parse(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).messages,
+    ).toEqual([
+      {
+        type: 'text',
+        text: 'このアカウントでは個別の返信を行っていません。メニューからご利用ください。',
+      },
+    ]);
     expect(errorLog).not.toHaveBeenCalled();
   });
 
@@ -288,7 +295,7 @@ describe('LINE のお知らせの返信', () => {
     ['グループ', { source: { type: 'group', groupId: 'G', userId: SELF.lineUserId } }],
     ['複数人トーク', { source: { type: 'room', roomId: 'R', userId: SELF.lineUserId } }],
     ['再配信', { deliveryContext: { isRedelivery: true } }],
-    ['通常メッセージ', { type: 'message', message: { type: 'text', text: 'お知らせ' } }],
+    ['postback', { type: 'postback', postback: { data: 'action=announcements' } }],
   ])('%sには通知を取得せず返信しない', async (_label, overrides) => {
     await insertNotification(SELF.id, 1);
     const prepare = vi.spyOn(env.DB, 'prepare');

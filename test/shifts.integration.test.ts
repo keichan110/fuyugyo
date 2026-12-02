@@ -1257,9 +1257,15 @@ describe('GET /api/shifts/me/season-stats', () => {
     const afterBody = await after.json();
 
     expect(before.status).toBe(200);
-    expect(beforeBody.summary.currentSeasonRange).toEqual({ from: '2025-09-01', to: '2026-08-31' });
+    expect(beforeBody).toMatchObject({
+      summary: { currentSeasonRange: { from: '2025-09-01', to: '2026-08-31' } },
+    });
     expect(after.status).toBe(200);
-    expect(afterBody.summary.currentSeasonRange).toEqual({ from: '2026-09-01', to: '2027-08-31' });
-    expect(afterBody.summary.previousSeasonRange).toEqual({ from: '2025-09-01', to: '2026-08-31' });
+    expect(afterBody).toMatchObject({
+      summary: {
+        currentSeasonRange: { from: '2026-09-01', to: '2027-08-31' },
+        previousSeasonRange: { from: '2025-09-01', to: '2026-08-31' },
+      },
+    });
   });
 });

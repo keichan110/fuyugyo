@@ -4,7 +4,7 @@
   "description": "fuyugyō - 運営管理システム",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@11.1.2",
+  "packageManager": "pnpm@11.1.3",
   "scripts": {
     "dev": "vite",
     "build": "pnpm run typecheck && vite build",

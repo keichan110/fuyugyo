@@ -10,6 +10,7 @@ coverage/
 # Production
 build/
 dist/
+/output/pdf/
 
 # Misc
 .DS_Store

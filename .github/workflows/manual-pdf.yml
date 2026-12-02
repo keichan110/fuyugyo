@@ -1,0 +1,44 @@
+name: Generate Manual PDFs
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    name: Export ${{ matrix.role }} manual
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        role: [member, manager]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Setup
+        uses: ./.github/actions/setup
+
+      - name: Install Chromium and Japanese fonts
+        run: |
+          pnpm exec playwright install --with-deps chromium
+          sudo apt-get update
+          sudo apt-get install -y fonts-noto-cjk
+
+      - name: Generate PDF
+        run: node scripts/manual/export-pdf.ts "$MANUAL_ROLE"
+        env:
+          MANUAL_ROLE: ${{ matrix.role }}
+
+      - name: Upload PDF
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: fuyugyo-${{ matrix.role }}-manual
+          path: output/pdf/fuyugyo-${{ matrix.role }}-manual.pdf
+          if-no-files-found: error

@@ -202,8 +202,11 @@ try {
         month: month.toISOString().slice(0, 7),
         images: stagedImages,
       };
-      if (chapter === 'member/availability') await captureAvailability(browser, options);
-      else await captureChapter(chapter, browser, options);
+      if (chapter === 'member/availability') {
+        await captureAvailability(browser, options);
+      } else {
+        await captureChapter(chapter, browser, options);
+      }
     } finally {
       await browser.close();
     }

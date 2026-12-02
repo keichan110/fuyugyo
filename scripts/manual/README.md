@@ -13,25 +13,32 @@ pnpm exec tsx scripts/manual/capture.ts manager/shift-management
 | --- | --- | --- |
 | `member/getting-started` | 未ログインとログイン済みのMEMBER | ログイン案内、その他メニュー |
 | `member/schedule` | 本人に公開済みシフトがあるMEMBER | 全体の予定、個人の予定 |
-| `member/availability` | 紐付け済みのMEMBER、翌月表示 | スマホの入口、日別入力、未保存、保存済み、一括設定、PCの入口 |
+| `member/availability` | 紐付け済みのMEMBER、翌月表示 | スマホの入口、日別入力、未保存、保存済み、一括設定、未入力日を勤務可にする操作、PCの入口 |
 | `member/shifts` | 本人に公開済みシフトがあるMEMBER | シフト表、印刷条件 |
 | `member/notifications` | 本人宛ての未読のお知らせがあるMEMBER | ホームの未読、履歴の既読 |
 | `manager/users` | 未紐付けのMEMBERがいるMANAGER | ユーザー編集 |
 | `manager/roster` | MANAGER | 資格とインストラクターの登録画面 |
-| `manager/shift-management` | スキー部門に下書きがあるMANAGER | 枠の編集、公開確認 |
+| `manager/shift-management` | スキー部門に下書きがあるMANAGER | 枠の編集、公開確認、回答依頼の作成、希望・配置・公開の状況、回答状況 |
 | `manager/season-analysis` | 公開済みの配置があるMANAGER | シーズン分析 |
 
 章ID `ロール/章名` の本文は `docs/manual/<ロール>/<章名>.md` にあります。全画像の撮影に成功すると、コマンドは一致する `images/<章名>/` にPNGを書き出します。画面や操作が変わったら撮影処理と本文を見直し、画像と本文の差分を確認してください。
 
 掲載順はMarkdownで管理します。MEMBER向けの章はLINE公式アカウントのリッチメニューから開く導線を基準にして、操作をスマートフォン画像で説明します。PC画像は章末の補足に掲載します。リッチメニューの画像は版管理済みの公開用素材を参照しています。LINEアプリ内のログイン・トークの撮影と、ブラウザの印刷ダイアログの撮影は実機で行う場合に追加します。
 
-## 配布用PDFの出力方針
+## 配布用PDFの出力
+
+リポジトリのルートで対象ロールを指定します。撮影済みの画像を使い、`output/pdf/` にロールごとのPDFを生成します。
+
+```sh
+node scripts/manual/export-pdf.ts member
+node scripts/manual/export-pdf.ts manager
+```
 
 MEMBER向けとMANAGER向けを、それぞれ目次付きのPDF一冊にします。出力時は対象ロールを指定し、そのロールのREADMEを起点に、自分の目次に載っている章だけを印刷用HTMLに組み立てます。章へのリンクはPDF内のリンクに変換し、PlaywrightのChromiumでPDFに出力します。
 
 MEMBER向けの出力では、MEMBER向けの章・画像と、LINEリッチメニューなど明示的に指定した公開用素材だけを読み込みます。MANAGER向けの章・画像・リンクが参照されていた場合は、出力をエラーにします。
 
-配布先も分け、MEMBER向けの配布先にはMEMBER用PDFだけを掲載します。MANAGER用PDFは、MANAGERに限定した配布先に置きます。
+GitHubの「Actions」で「Generate Manual PDFs」を選び、「Run workflow」を押すと、選んだブランチから2冊を生成します。実行結果の「Artifacts」から、`fuyugyo-member-manual` または `fuyugyo-manager-manual` をダウンロードできます。PDFはActionsの成果物として保存されます。ダウンロードにはGitHubへのログインが必要です。利用者に案内する際は、対象ロールのPDFを選んでください。
 
 ## マニュアルの対象
 

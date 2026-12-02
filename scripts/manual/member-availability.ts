@@ -80,6 +80,24 @@ export async function captureAvailability(
       await page.getByRole('option', { name: '勤務不可' }).click();
       await expect(bulk.getByRole('button', { name: '適用' })).toBeEnabled();
       await screenshot('mobile-bulk');
+      await bulk.getByRole('button', { name: 'キャンセル' }).click();
+      await expect(bulk).toBeHidden();
+
+      const fillUnanswered = page.getByRole('button', { name: '未入力の日を勤務可にする' });
+      // 固定ナビゲーションがボタンに重ならないところまでスクロールする。
+      await fillUnanswered.evaluate((button) => button.scrollIntoView({ block: 'center' }));
+      await fillUnanswered.click({ trial: true });
+      await screenshot('mobile-fill-unanswered');
+      await fillUnanswered.click();
+      await expect(save).toBeVisible();
+      await save.click();
+      await expect(save).toBeHidden();
+      await page.reload();
+      const nextDay = page.getByRole('button', {
+        name: dateLabel.replace('20日', '21日'),
+        exact: true,
+      });
+      await expect(nextDay).toHaveAttribute('data-availability', 'AVAILABLE');
     } finally {
       await context.close();
     }

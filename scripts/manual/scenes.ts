@@ -25,7 +25,9 @@ export async function captureChapter(chapter: string, browser: Browser, options:
     serviceWorkers: 'block',
   });
   try {
-    if (chapter !== 'member/getting-started') await context.addCookies([options.cookie]);
+    if (chapter !== 'member/getting-started') {
+      await context.addCookies([options.cookie]);
+    }
     await context.route('**/*', (route) =>
       new URL(route.request().url()).origin === options.origin ? route.continue() : route.abort(),
     );
@@ -106,6 +108,39 @@ export async function captureChapter(chapter: string, browser: Browser, options:
         await page.getByRole('switch', { name: 'この枠をメンバーに公開' }).click();
         await expect(page.getByRole('dialog', { name: 'この枠を公開しますか？' })).toBeVisible();
         await screenshot('publication');
+        await page
+          .getByRole('dialog', { name: 'この枠を公開しますか？' })
+          .getByRole('button', { name: 'キャンセル' })
+          .click();
+
+        await page.getByRole('button', { name: '希望・配置・公開の状況' }).click();
+        const collect = page.getByRole('group', { name: '希望を集める' });
+        await collect.getByRole('button', { name: '募集を作成' }).click();
+        const request = page.getByRole('dialog', { name: 'シフト希望の回答依頼を作成' });
+        // 実行日にかかわらず、締切日と募集期間を未来に置く。
+        const startOffset = 14;
+        const endOffset = 20;
+        const requestDate = (offset: number) =>
+          new Date(day.getTime() + offset * 86_400_000)
+            .toISOString()
+            .slice(0, 10)
+            .replaceAll('-', '/');
+        await request.getByRole('textbox', { name: '対象開始日' }).fill(requestDate(startOffset));
+        await request.getByRole('textbox', { name: '対象終了日' }).fill(requestDate(endOffset));
+        await request.getByRole('textbox', { name: '締切日' }).fill(requestDate(7));
+        await request.getByRole('textbox', { name: '締切日' }).blur();
+        await screenshot('request');
+        await request.getByRole('button', { name: '保存' }).click();
+        await expect(request).toBeHidden();
+        await expect(collect).toContainText('を募集中');
+        await screenshot('workflow');
+        await collect.getByRole('button', { name: '回答状況を見る' }).click();
+        const status = page.getByRole('dialog', { name: '勤務可否の回答状況' });
+        const unansweredDays = endOffset - startOffset + 1;
+        await expect(status.getByRole('row', { name: /鈴木 次郎/ })).toContainText(
+          `${unansweredDays}日`,
+        );
+        await screenshot('answer-status');
       },
       'manager/season-analysis': async () => {
         await page.goto('/analysis/season');
@@ -114,7 +149,9 @@ export async function captureChapter(chapter: string, browser: Browser, options:
       },
     };
     const scene = scenes[chapter];
-    if (!scene) throw new Error(`撮影シナリオがありません: ${chapter}`);
+    if (!scene) {
+      throw new Error(`撮影シナリオがありません: ${chapter}`);
+    }
     await scene(page, screenshot);
   } finally {
     await context.close();

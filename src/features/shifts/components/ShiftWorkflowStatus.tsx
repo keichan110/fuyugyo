@@ -241,20 +241,24 @@ function SummaryItem({
   return (
     <span className={classes.metric}>
       <RingProgress
-        size={13}
-        thickness={2}
+        size={20}
+        thickness={3}
         sections={[{ value: metric.percent, color: 'accent.4' }]}
         rootColor="brand.0"
         aria-hidden
       />
-      {label}
-      {attention && (
-        <>
-          <i className={classes.attention} aria-hidden />
-          <VisuallyHidden>不足あり</VisuallyHidden>
-        </>
-      )}
-      {metric.value}
+      <span className={classes.metricText}>
+        <span className={classes.metricLabel}>
+          {label}
+          {attention && (
+            <>
+              <i className={classes.attention} aria-hidden />
+              <VisuallyHidden>不足あり</VisuallyHidden>
+            </>
+          )}
+        </span>
+        <span className={classes.metricValue}>{metric.value}</span>
+      </span>
     </span>
   );
 }

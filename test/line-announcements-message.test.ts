@@ -4,7 +4,7 @@ import {
   renderAnnouncementsMessage,
   type AnnouncementsMessageInput,
 } from '../src/features/line-webhook/announcements/message';
-import type { FlexBubble, FlexComponent, LineMessage } from '../src/server/line/message';
+import type { FlexBox, FlexBubble, FlexComponent, LineMessage } from '../src/server/line/message';
 
 /** LINE の単体バブルの上限（30 KB） */
 const BUBBLE_LIMIT = 30 * 1000;
@@ -31,16 +31,22 @@ function bubbleOf(message: LineMessage): FlexBubble {
   return message.contents;
 }
 
+/** バブルの必須ボックス（header / body）を取り出す。欠けていれば失敗させる。 */
+function boxOf(box: FlexBox | undefined): FlexBox {
+  if (!box) throw new Error('必須のボックスがありません');
+  return box;
+}
+
 /** 要素に含まれる文字列を、表示順にすべて取り出す。 */
 function textsOf(component: FlexComponent): string[] {
-  if (component.type === 'separator') return [];
   if (component.type === 'box') return component.contents.flatMap(textsOf);
-  return 'text' in component ? [component.text] : [];
+  if (component.type === 'text' || component.type === 'span') return [component.text ?? ''];
+  return [];
 }
 
 /** 1件だけの返信の、タイトル・日時・本文を取り出す。 */
 function renderOne(overrides: Partial<Item>): string[] {
-  return textsOf(bubbleOf(render([item(overrides)])).body);
+  return textsOf(boxOf(bubbleOf(render([item(overrides)])).body));
 }
 
 describe('お知らせの返信メッセージ', () => {
@@ -145,7 +151,7 @@ describe('お知らせの返信メッセージ', () => {
       unread,
     );
 
-    expect(textsOf(bubbleOf(message).header)).toEqual(['お知らせ', text]);
+    expect(textsOf(boxOf(bubbleOf(message).header))).toEqual(['お知らせ', text]);
     expect(message).toHaveProperty('altText', `お知らせ（${text}）`);
   });
 

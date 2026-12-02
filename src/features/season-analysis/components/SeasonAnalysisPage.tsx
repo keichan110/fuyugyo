@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { Loader, Stack, Text } from '@mantine/core';
 
 import { ErrorAlert } from '@/components/AppAlert';
+import { scheduleToday } from '@/lib/schedule-date-range';
 
 import { buildAnalysisView, type AnalysisFilters, type DepartmentFilter } from '../aggregators';
 import { useSeasonAnalysis } from '../queries';
@@ -35,7 +36,7 @@ export function SeasonAnalysisPage(props: Props) {
   return (
     <Stack gap="lg">
       <AnalysisFilterBar
-        today={data?.today ?? new Date().toISOString().slice(0, 10)}
+        today={data?.today ?? scheduleToday()}
         season={props.season}
         onSeasonChange={props.onSeasonChange}
         department={props.department}

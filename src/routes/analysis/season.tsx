@@ -6,7 +6,7 @@ import { hasMinimumRole } from '@/features/auth/schema';
 import { departmentCodeSchema, type DepartmentCode } from '@/features/departments/schema';
 import { SeasonAnalysisPage } from '@/features/season-analysis/components/SeasonAnalysisPage';
 import { currentSeasonStartYear } from '@/features/season-analysis/season-label';
-import { todayString } from '@/features/shifts/view-utils';
+import { scheduleToday } from '@/lib/schedule-date-range';
 
 /** シーズン分析の検索パラメータ。省略時は今シーズン・全体として扱う */
 type AnalysisSearch = {
@@ -44,7 +44,7 @@ function SeasonAnalysisRoute() {
   return (
     <Container size="xl" py="md">
       <SeasonAnalysisPage
-        season={search.season ?? currentSeasonStartYear(todayString())}
+        season={search.season ?? currentSeasonStartYear(scheduleToday())}
         onSeasonChange={(season) => {
           void navigate({ search: (prev) => ({ ...prev, season }) });
         }}

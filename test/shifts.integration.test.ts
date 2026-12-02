@@ -1241,4 +1241,25 @@ describe('GET /api/shifts/me/season-stats', () => {
       breakdown: [{ departmentCode: 'ski', shiftTypeId: stId, shiftTypeName: '終日', count: 1 }],
     });
   });
+
+  it('JST 午前0時（UTC 8月31日 15:00）を境に今シーズンの範囲が切り替わる', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    // 境界の1ms 前に設定してからトークンを発行する
+    vi.setSystemTime(new Date('2026-08-31T14:59:59.999Z'));
+    const me = await seedInstructor('山田', '太郎');
+    const token = await seedToken('MEMBER', me);
+
+    const before = await app.request('/api/shifts/me/season-stats', authHeader(token), envWith({}));
+    const beforeBody = await before.json();
+
+    vi.setSystemTime(new Date('2026-08-31T15:00:00.000Z'));
+    const after = await app.request('/api/shifts/me/season-stats', authHeader(token), envWith({}));
+    const afterBody = await after.json();
+
+    expect(before.status).toBe(200);
+    expect(beforeBody.summary.currentSeasonRange).toEqual({ from: '2025-09-01', to: '2026-08-31' });
+    expect(after.status).toBe(200);
+    expect(afterBody.summary.currentSeasonRange).toEqual({ from: '2026-09-01', to: '2027-08-31' });
+    expect(afterBody.summary.previousSeasonRange).toEqual({ from: '2025-09-01', to: '2026-08-31' });
+  });
 });

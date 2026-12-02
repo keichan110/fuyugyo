@@ -1564,7 +1564,7 @@ export const shiftsRoute = new Hono<{
 
     const instructorId = await resolveInstructorId(db, userId);
 
-    const today = formatDate(new Date());
+    const today = scheduleToday();
     const currentSeasonRange = seasonRangeForDate(today);
     const previousSeasonRange = seasonRangeForDate(
       // 前シーズンは基準日を1年前にずらして同じ関数で求める（境界が9/1・8/31でうるう年の影響を受けないため安全）

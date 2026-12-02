@@ -6,7 +6,7 @@ import { ListEmptyState } from '@/components/ListEmptyState';
 import { ensureAuthenticated } from '@/features/auth/auth-guard';
 import { useMe } from '@/features/auth/queries';
 import { AvailabilityCalendar } from '@/features/availabilities/components/AvailabilityCalendar';
-import { todayString } from '@/features/shifts/view-utils';
+import { scheduleToday } from '@/lib/schedule-date-range';
 
 /** シフト希望ページの検索パラメータ。 */
 type AvailabilitiesSearch = {
@@ -22,7 +22,7 @@ export const Route = createFileRoute('/availabilities')({
     month:
       typeof search.month === 'string' && MONTH_PATTERN.test(search.month)
         ? search.month
-        : todayString().slice(0, 7),
+        : scheduleToday().slice(0, 7),
   }),
   beforeLoad: async ({ context, location }) => {
     const result = await ensureAuthenticated(

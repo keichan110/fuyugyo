@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:test';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { seasonAnalysisSchema } from '../src/features/season-analysis/schema';
 import app from '../src/index';
@@ -242,5 +242,26 @@ describe('GET /api/season-analysis', () => {
     expect(member.status).toBe(403);
     expect(missing.status).toBe(400);
     expect(invalid.status).toBe(400);
+  });
+
+  it('JST 午前0時（UTC 8月31日 15:00）の today は JST の9月1日を返す', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-08-31T15:00:00.000Z'));
+      // 時刻設定後にトークンを発行し、有効期限切れを避ける
+      const token = await seedToken('MANAGER');
+
+      const res = await app.request(
+        '/api/season-analysis?season=2026',
+        authHeader(token),
+        envWith({}),
+      );
+
+      expect(res.status).toBe(200);
+      const body = seasonAnalysisSchema.parse(await res.json());
+      expect(body.today).toBe('2026-09-01');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

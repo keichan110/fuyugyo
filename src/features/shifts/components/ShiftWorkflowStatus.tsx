@@ -66,68 +66,10 @@ export function ShiftWorkflowStatus({ controller, publicationProps }: Props) {
   const [expanded, setExpanded] = useState(false);
   const locked = controller.autoAssignMode || controller.isAutoAssigning;
 
-  const request = useAvailabilityRequest(controller.departmentCode);
-  const requestData = request.data?.request ?? null;
-  const expired = requestData !== null && scheduleToday() > requestData.deadlineDate;
-  // 募集中の依頼があるときだけ、依頼期間の回答状況を数える（空の期間ではクエリを実行しない）
-  const counting = requestData !== null && !expired;
-  const answerStatus = useAvailabilityStatus(
-    controller.departmentCode,
-    counting ? requestData.startDate : '',
-    counting ? requestData.endDate : '',
-  );
-
-  const dayCount = controller.days.length;
-  const staffing =
-    controller.requiredByDay && controller.monthly.data
-      ? countStaffingDays(controller.days, controller.requiredByDay, controller.assignmentsByDay)
-      : null;
-
-  const publicationReady = controller.monthly.data !== undefined && controller.requirementsReady;
-  const publication = publicationReady
-    ? summarizePublicationProgress(
-        buildPublicationDays({
-          days: controller.days,
-          shiftTypeId: controller.activeShiftTypeId,
-          shiftByCell: controller.shiftByCell,
-          savedRequirements: controller.savedRequirements,
-        }),
-      )
-    : null;
-  const hasUnsaved = hasUnsavedMonthChanges(
-    controller.days,
-    controller.activeShiftTypeId,
-    controller.stagedCells,
-    controller.stagedRequirements,
-  );
-
-  const answeredCount = answerStatus.data
-    ? answerStatus.data.instructors.filter((person) => person.unansweredCount === 0).length
-    : null;
-  const totalCount = answerStatus.data?.instructors.length ?? null;
-  const unansweredCount =
-    answeredCount !== null && totalCount !== null ? totalCount - answeredCount : null;
-
-  const collect = resolveCollectMetric({
-    loaded: request.data !== undefined,
-    failed: request.isError,
-    hasRequest: requestData !== null,
-    expired,
-    answered: answeredCount,
-    total: totalCount,
-  });
-  const assign: Metric = staffing
-    ? {
-        percent: toPercent(staffing.fulfilled, dayCount),
-        value: `${staffing.fulfilled}/${dayCount}`,
-      }
-    : { percent: 0, value: PLACEHOLDER };
-  const publish: Metric = publication
-    ? {
-        percent: toPercent(publication.publishedCount, dayCount),
-        value: `${publication.publishedCount}/${dayCount}`,
-      }
-    : { percent: 0, value: PLACEHOLDER };
+  const { request, requestData, expired, answerFailed, unansweredCount, collect } =
+    useCollectProgress(controller.departmentCode);
+  const { staffing, assign, publish, suggestedThrough, publicationStatus, hasUnsaved } =
+    summarizeMonthlyWorkflow(controller);
 
   return (
     <>
@@ -164,7 +106,7 @@ export function ShiftWorkflowStatus({ controller, publicationProps }: Props) {
               requestFailed={request.isError}
               request={requestData}
               expired={expired}
-              answerFailed={counting && answerStatus.isError}
+              answerFailed={answerFailed}
               unansweredCount={unansweredCount}
             />
             <AssignStep
@@ -177,19 +119,11 @@ export function ShiftWorkflowStatus({ controller, publicationProps }: Props) {
               }}
             />
             <PublishStep
-              status={
-                publication
-                  ? describePublicationProgress(publication, hasUnsaved)
-                  : controller.requirements.isError || controller.monthly.isError
-                    ? '公開状況を取得できませんでした'
-                    : '集計中…'
-              }
+              status={publicationStatus}
               label={
-                publication?.publishableThrough
-                  ? `${formatMonthDay(publication.publishableThrough)}まで公開`
-                  : '公開範囲を変更'
+                suggestedThrough ? `${formatMonthDay(suggestedThrough)}まで公開` : '公開範囲を変更'
               }
-              suggestedThrough={publication?.publishableThrough ?? null}
+              suggestedThrough={suggestedThrough}
               publicationProps={{
                 ...publicationProps,
                 // 未保存の変更があるときは、保存後に公開できるよう公開ボタンを無効にする
@@ -201,6 +135,100 @@ export function ShiftWorkflowStatus({ controller, publicationProps }: Props) {
       </Accordion>
     </>
   );
+}
+
+/** 部門の回答依頼と、募集中の期間に対する回答状況を集計する。 */
+function useCollectProgress(departmentCode: Controller['departmentCode']) {
+  const request = useAvailabilityRequest(departmentCode);
+  const requestData = request.data?.request ?? null;
+  const expired = requestData !== null && scheduleToday() > requestData.deadlineDate;
+  // 募集中の依頼があるときだけ、依頼期間の回答状況を数える（空の期間ではクエリを実行しない）
+  const counting = requestData !== null && !expired;
+  const answerStatus = useAvailabilityStatus(
+    departmentCode,
+    counting ? requestData.startDate : '',
+    counting ? requestData.endDate : '',
+  );
+
+  const answeredCount = answerStatus.data
+    ? answerStatus.data.instructors.filter((person) => person.unansweredCount === 0).length
+    : null;
+  const totalCount = answerStatus.data?.instructors.length ?? null;
+  const unansweredCount =
+    answeredCount !== null && totalCount !== null ? totalCount - answeredCount : null;
+
+  const collect = resolveCollectMetric({
+    loaded: request.data !== undefined,
+    failed: request.isError,
+    hasRequest: requestData !== null,
+    expired,
+    answered: answeredCount,
+    total: totalCount,
+  });
+
+  return {
+    request,
+    requestData,
+    expired,
+    answerFailed: counting && answerStatus.isError,
+    unansweredCount,
+    collect,
+  };
+}
+
+/** 表示月の配置と、保存済みデータに基づく公開状況を集計する。 */
+function summarizeMonthlyWorkflow(controller: Controller) {
+  const dayCount = controller.days.length;
+  const staffing =
+    controller.requiredByDay && controller.monthly.data
+      ? countStaffingDays(controller.days, controller.requiredByDay, controller.assignmentsByDay)
+      : null;
+
+  const publicationReady = controller.monthly.data !== undefined && controller.requirementsReady;
+  const publication = publicationReady
+    ? summarizePublicationProgress(
+        buildPublicationDays({
+          days: controller.days,
+          shiftTypeId: controller.activeShiftTypeId,
+          shiftByCell: controller.shiftByCell,
+          savedRequirements: controller.savedRequirements,
+        }),
+      )
+    : null;
+  const hasUnsaved = hasUnsavedMonthChanges(
+    controller.days,
+    controller.activeShiftTypeId,
+    controller.stagedCells,
+    controller.stagedRequirements,
+  );
+
+  const assign: Metric = staffing
+    ? {
+        percent: toPercent(staffing.fulfilled, dayCount),
+        value: `${staffing.fulfilled}/${dayCount}`,
+      }
+    : { percent: 0, value: PLACEHOLDER };
+  const publish: Metric = publication
+    ? {
+        percent: toPercent(publication.publishedCount, dayCount),
+        value: `${publication.publishedCount}/${dayCount}`,
+      }
+    : { percent: 0, value: PLACEHOLDER };
+
+  const publicationStatus = publication
+    ? describePublicationProgress(publication, hasUnsaved)
+    : controller.requirements.isError || controller.monthly.isError
+      ? '公開状況を取得できませんでした'
+      : '集計中…';
+
+  return {
+    staffing,
+    assign,
+    publish,
+    suggestedThrough: publication?.publishableThrough ?? null,
+    publicationStatus,
+    hasUnsaved,
+  };
 }
 
 /** 閉じた状態の希望の項目を決める。依頼がなければ「募集なし」、締切後は「締切済み」。 */

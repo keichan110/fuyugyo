@@ -103,4 +103,33 @@ test.describe('シフト管理の状況エリア', () => {
       await expectSummaryFitsOneRow(page);
     },
   );
+
+  test(
+    '依頼期間が62日を超えても、概要と回答状況が全期間で表示される',
+    { tag: '@smoke' },
+    async ({ page }) => {
+      await seedSkiAvailabilityRequest({
+        startDate: BUSINESS_DATE,
+        endDate: businessDateOffset(99),
+        deadlineDate: businessDateOffset(-1),
+      });
+      await page.clock.setFixedTime(`${businessDateOffset(-10)}T09:00:00+09:00`);
+      const statusRequests: string[] = [];
+      page.on('request', (request) => {
+        if (request.url().includes('/api/availabilities/status'))
+          statusRequests.push(request.url());
+      });
+      await page.goto('/shifts/manage?department=ski');
+
+      const trigger = page.getByRole('button', { name: '希望・配置・公開の状況' });
+      await expect(trigger).toContainText(/希望\d+\/\d+/);
+      await trigger.click();
+      await page.getByRole('button', { name: '回答状況を見る' }).click();
+      const dialog = page.getByRole('dialog', { name: '勤務可否の回答状況' });
+      await expect(dialog.getByRole('table')).toBeVisible();
+      await expect(dialog.getByRole('alert')).toHaveCount(0);
+      // 100日は62日以内の2区間に分かれる
+      expect(new Set(statusRequests).size).toBe(2);
+    },
+  );
 });

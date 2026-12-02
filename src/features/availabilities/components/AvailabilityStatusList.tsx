@@ -50,7 +50,7 @@ export function AvailabilityStatusList({ departmentCode, from, to }: Availabilit
   if (status.isError) {
     return (
       <Stack gap="xs" align="flex-start">
-        <ErrorAlert w="100%">{status.error.message}</ErrorAlert>
+        <ErrorAlert w="100%">{status.error?.message}</ErrorAlert>
         <AppButton
           intent="secondary"
           size="xs"
@@ -62,6 +62,7 @@ export function AvailabilityStatusList({ departmentCode, from, to }: Availabilit
       </Stack>
     );
   }
+  if (!status.data) return null;
   if (status.data.countFrom === null) {
     return (
       <ListEmptyState

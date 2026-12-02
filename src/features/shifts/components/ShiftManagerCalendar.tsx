@@ -1,16 +1,14 @@
 import type { ComponentProps } from 'react';
 
-import { AvailabilityStatusControl } from '@/features/availabilities/components/AvailabilityStatusControl';
-
 import { toMonth } from '../view-utils';
-import { AssignmentChangesControl } from './AssignmentChangesControl';
 import { ShiftCalendar } from './ShiftCalendar';
-import { ShiftPublicationControls } from './ShiftPublicationControls';
+import type { PublicationScopeProps } from './ShiftPublicationControls';
+import { ShiftWorkflowStatus } from './ShiftWorkflowStatus';
 import type { useShiftManagerController } from './useShiftManagerController';
 
 type Props = {
   controller: ReturnType<typeof useShiftManagerController>;
-  publicationProps: ComponentProps<typeof ShiftPublicationControls>;
+  publicationProps: PublicationScopeProps;
   myInstructorId: string | null;
   focusedInstructor: ComponentProps<typeof ShiftCalendar>['focusedInstructor'];
   onClearInstructor: () => void;
@@ -18,7 +16,7 @@ type Props = {
   onSelectCell: ComponentProps<typeof ShiftCalendar>['onSelectCell'];
 };
 
-/** 月間カレンダーの表示に、編集・自動割当・公開の操作を接続する。 */
+/** 月間カレンダーの表示に、希望・配置・公開の状況エリアと編集操作を接続する。 */
 export function ShiftManagerCalendar({
   controller,
   publicationProps,
@@ -30,17 +28,11 @@ export function ShiftManagerCalendar({
 }: Props) {
   return (
     <ShiftCalendar
-      differenceControl={<AssignmentChangesControl controller={controller} />}
-      availabilityStatusControl={
-        <AvailabilityStatusControl
-          departmentCode={controller.departmentCode}
-          month={controller.month}
-        />
-      }
-      publicationControls={
-        <ShiftPublicationControls
+      workflowStatus={
+        <ShiftWorkflowStatus
           key={`${controller.month}:${controller.departmentCode}:${controller.activeShiftTypeId}`}
-          {...publicationProps}
+          controller={controller}
+          publicationProps={publicationProps}
         />
       }
       month={controller.month}
@@ -62,7 +54,6 @@ export function ShiftManagerCalendar({
       onDeselect={onDeselect}
       autoAssignMode={controller.autoAssignMode}
       autoAssignDates={controller.autoAssignDates}
-      onStartAutoAssign={controller.startAutoAssign}
       onCancelAutoAssign={() => controller.setAutoAssignMode(false)}
       onToggleAutoAssignDate={(date) =>
         controller.setAutoAssignDates((current) => {
@@ -83,13 +74,11 @@ export function ShiftManagerCalendar({
         !controller.activeShiftTypeMissingCertification
       }
       missingCertification={controller.activeShiftTypeMissingCertification}
-      noSelectableDates={controller.hasNoAutoAssignSelectableDates}
       shortageByCell={controller.shortageByCell}
       compositionByDay={controller.compositionByDay}
       stagedRequirements={controller.stagedRequirements}
       requiredByDay={controller.requiredByDay}
       isAutoAssignSelectableDate={controller.isAutoAssignSelectableDate}
-      onOpenBulkModal={() => controller.setBulkModalOpened(true)}
     />
   );
 }

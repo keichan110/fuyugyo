@@ -20,33 +20,45 @@ import {
 import type { StagedRequirements } from './requirement-stage';
 import type { StagedCell } from './shift-manager-types';
 import { cellKey, monthLastDate } from './shift-manager-utils';
+import { hasUnsavedMonthChanges, resolveInitialThrough } from './shift-workflow';
 
-type Props = {
+/** 公開操作の共通の対象（月・部門・勤務種別）と、保存済み・未保存の状態。 */
+export type PublicationScopeProps = {
   month: string;
   departmentCode: DepartmentCode;
   shiftTypeId: string;
   shiftTypeName: string;
   days: string[];
-  date?: string;
   shiftByCell: ReadonlyMap<string, ShiftViewItem>;
   stagedCells: ReadonlyMap<string, StagedCell>;
   stagedRequirements: StagedRequirements;
   disabled: boolean;
 };
 
+type Props = PublicationScopeProps;
+
 type MonthDraft = { through: string | null; saved: ReadonlyMap<string, ShiftViewItem> };
 
-/** 月の公開範囲の設定、または選択枠の公開トグルを表示する。 */
-export function ShiftPublicationControls(props: Props) {
-  return props.date ? (
-    <SinglePublicationControl {...props} date={props.date} />
-  ) : (
-    <MonthlyPublicationControl {...props} />
-  );
+/** 選択枠の公開トグルを表示する。 */
+export function ShiftPublicationControls(props: Props & { date: string }) {
+  return <SinglePublicationControl {...props} />;
 }
 
-/** 公開ボタンから月の終了日を選び、範囲外の公開取り消しもまとめて確認する。 */
-function MonthlyPublicationControl({
+type MonthlyProps = Props & {
+  /** ボタンに表示する文言 */
+  label: string;
+  /** 公開できる範囲の最終日。ダイアログの「公開する最終日」の初期値になる */
+  suggestedThrough: string | null;
+};
+
+/**
+ * 公開ボタンから月の終了日を選び、範囲外の公開取り消しもまとめて確認する。
+ * 最終日の初期値は公開できる範囲の最終日で、範囲がなければ最後の公開済み日（なければ未選択）。
+ * 未保存の変更があるときにボタンを無効にするかは呼び出し側が disabled で決める（ダイアログ内の保存ガードは維持する）。
+ */
+export function MonthlyPublicationControl({
+  label,
+  suggestedThrough,
   month,
   departmentCode,
   shiftTypeId,
@@ -56,7 +68,7 @@ function MonthlyPublicationControl({
   stagedCells,
   stagedRequirements,
   disabled,
-}: Props) {
+}: MonthlyProps) {
   const [draft, setDraft] = useState<MonthDraft | null>(null);
   const publication = usePublishShifts();
   const input = draft
@@ -68,17 +80,10 @@ function MonthlyPublicationControl({
       )
     : null;
   const changes = input && draft ? summarizePublicationChanges(input, draft.saved) : null;
-  const hasUnsaved = days.some(
-    (date) =>
-      stagedCells.has(cellKey(date, shiftTypeId)) ||
-      stagedRequirements.has(cellKey(date, shiftTypeId)),
-  );
+  const hasUnsaved = hasUnsavedMonthChanges(days, shiftTypeId, stagedCells, stagedRequirements);
   const open = () => {
     publication.reset();
-    const through =
-      days
-        .filter((date) => shiftByCell.get(cellKey(date, shiftTypeId))?.status === 'PUBLISHED')
-        .at(-1) ?? null;
+    const through = resolveInitialThrough(suggestedThrough, days, shiftTypeId, shiftByCell);
     setDraft({ through, saved: new Map(shiftByCell) });
   };
   const selectThrough = (through: string | null) =>
@@ -95,7 +100,7 @@ function MonthlyPublicationControl({
         disabled={disabled}
         onClick={open}
       >
-        公開
+        {label}
       </AppButton>
       <Modal.Stack>
         <Modal

@@ -71,7 +71,7 @@ test(
       );
       await page.getByRole('checkbox', { name: '鈴木 次郎' }).check();
       await page.getByRole('button', { name: '下書きを保存' }).click();
-      await expect(page.getByText('未保存の変更')).toBeHidden();
+      await expect(page.getByText(/^未保存の変更 \d+件$/)).toBeHidden();
       await page.reload();
       await editDay.click();
       await expect(page.getByRole('checkbox', { name: '鈴木 次郎' })).toBeChecked();

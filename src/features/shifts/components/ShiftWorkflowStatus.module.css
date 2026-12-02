@@ -1,0 +1,102 @@
+/* 閉じた状態の1行は、幅340px程度の画面でも折り返さないよう余白と文字を詰める。 */
+.root {
+  --accordion-chevron-size: 14px;
+
+  margin-bottom: var(--mantine-spacing-xs);
+}
+
+.item {
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-md);
+  background: var(--mantine-color-body);
+  overflow: hidden;
+}
+
+.control {
+  min-height: 44px;
+  padding-inline: 6px;
+}
+
+.label {
+  padding-block: 0;
+}
+
+.chevron {
+  margin-inline-start: 0;
+}
+
+.content {
+  padding: 0;
+}
+
+.summary {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+  min-width: 0;
+}
+
+.metric {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  color: var(--mantine-color-brand-6);
+  font-size: var(--mantine-font-size-xs);
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.metricText {
+  display: grid;
+  gap: 2px;
+}
+
+.metricLabel {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.metricValue {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 配置に不足の日があるときの注意の点。日付一覧の不足と同じ yellow 系に揃える。 */
+.attention {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--mantine-color-yellow-7);
+}
+
+.step {
+  padding: var(--mantine-spacing-sm);
+  border-top: 1px solid var(--mantine-color-default-border);
+}
+
+.stepNumber {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--mantine-color-brand-0);
+  color: var(--mantine-color-brand-6);
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 600;
+}
+
+.description {
+  line-height: 1.65;
+}
+
+.shortage {
+  color: var(--mantine-color-yellow-8);
+  font-weight: 600;
+}

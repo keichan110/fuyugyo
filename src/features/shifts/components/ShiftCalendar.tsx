@@ -30,10 +30,8 @@ import { staffingBackground, staffingRate } from './staffing-appearance';
 import { useCalendarAvailability } from './useCalendarAvailability';
 
 type ShiftCalendarProps = {
-  publicationControls: React.ReactNode;
-  differenceControl: React.ReactNode;
-  /** 月移動の直下に置く、勤務可否の回答状況の入口 */
-  availabilityStatusControl: React.ReactNode;
+  /** 月移動の直下に置く、希望・配置・公開の状況エリア */
+  workflowStatus: React.ReactNode;
   month: string;
   onMonthChange: (month: string) => void;
   days: string[];
@@ -51,7 +49,6 @@ type ShiftCalendarProps = {
   onDeselect: () => void;
   autoAssignMode: boolean;
   autoAssignDates: Set<string>;
-  onStartAutoAssign: () => void;
   onCancelAutoAssign: () => void;
   onToggleAutoAssignDate: (date: string) => void;
   onRunAutoAssign: () => void;
@@ -59,8 +56,6 @@ type ShiftCalendarProps = {
   /** 自動割当に必要なデータが揃い、開いている種別に必要資格がある */
   canRunAutoAssign: boolean;
   missingCertification: boolean;
-  /** 必要人数の取得後に、選べる日が1日もない */
-  noSelectableDates: boolean;
   shortageByCell: Map<string, AutoAssignProposal['shortage']>;
   /** 日 → 資格構成の評価。自動割当コンテキストの取得前は null。 */
   compositionByDay: ReadonlyMap<string, FrameComposition> | null;
@@ -68,14 +63,11 @@ type ShiftCalendarProps = {
   /** 日 → 表示用の必要人数。必要人数の取得前は null（未設定と区別して何も出さない）。 */
   requiredByDay: Map<string, number | null> | null;
   isAutoAssignSelectableDate: (date: string) => boolean;
-  onOpenBulkModal: () => void;
 };
 
 /** 選択中の部門・種別の月間配置を、PCではカレンダー、モバイルでは日付リストで表示する。 */
 export function ShiftCalendar({
-  publicationControls,
-  differenceControl,
-  availabilityStatusControl,
+  workflowStatus,
   month,
   onMonthChange,
   days,
@@ -93,20 +85,17 @@ export function ShiftCalendar({
   onDeselect,
   autoAssignMode,
   autoAssignDates,
-  onStartAutoAssign,
   onCancelAutoAssign,
   onToggleAutoAssignDate,
   onRunAutoAssign,
   isAutoAssigning,
   canRunAutoAssign,
   missingCertification,
-  noSelectableDates,
   shortageByCell,
   compositionByDay,
   stagedRequirements,
   requiredByDay,
   isAutoAssignSelectableDate,
-  onOpenBulkModal,
 }: ShiftCalendarProps) {
   const { availabilityByPersonDay, describeDayAvailability } = useCalendarAvailability(
     availabilities,
@@ -174,20 +163,14 @@ export function ShiftCalendar({
   return (
     <Card padding="sm" withBorder className={classes.calendarPanel}>
       <AutoAssignToolbar
-        publicationControls={publicationControls}
-        differenceControl={differenceControl}
         autoAssignMode={autoAssignMode}
         selectedDateCount={autoAssignDates.size}
-        requirementsReady={!!requiredByDay}
-        noSelectableDates={noSelectableDates}
         canRunAutoAssign={canRunAutoAssign}
         missingCertification={missingCertification}
         isAutoAssigning={isAutoAssigning}
         hasPreviousProposal={shortageByCell.size > 0}
-        onStartAutoAssign={onStartAutoAssign}
         onCancelAutoAssign={onCancelAutoAssign}
         onRunAutoAssign={onRunAutoAssign}
-        onOpenBulkModal={onOpenBulkModal}
       />
 
       {focusedInstructor && (
@@ -201,7 +184,7 @@ export function ShiftCalendar({
         </Group>
       )}
       <ShiftCalendarHeader month={month} disabled={isAutoAssigning} onMonthChange={onMonthChange} />
-      <Group mb="xs">{availabilityStatusControl}</Group>
+      {workflowStatus}
       <MonthView
         withHeader={false}
         className={classes.monthView}

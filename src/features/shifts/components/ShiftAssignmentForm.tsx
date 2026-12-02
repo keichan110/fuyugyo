@@ -9,12 +9,12 @@ import { getCalendarDayColor, shortDateLabel } from '../view-utils';
 import { AssignmentPanel } from './AssignmentPanel';
 import { cellKey } from './shift-manager-utils';
 import classes from './ShiftManager.module.css';
-import { ShiftPublicationControls } from './ShiftPublicationControls';
+import { ShiftPublicationControls, type PublicationScopeProps } from './ShiftPublicationControls';
 import type { useShiftManagerController } from './useShiftManagerController';
 
 type Props = {
   controller: ReturnType<typeof useShiftManagerController>;
-  publicationProps: ComponentProps<typeof ShiftPublicationControls>;
+  publicationProps: PublicationScopeProps;
   headingRef: Ref<HTMLHeadingElement>;
   focusedInstructorId: string | null;
   onClose: () => void;

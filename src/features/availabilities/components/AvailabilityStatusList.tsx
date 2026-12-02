@@ -8,24 +8,34 @@ import { AppTable } from '@/components/AppTable';
 import { ListEmptyState } from '@/components/ListEmptyState';
 import { TableRowsSkeleton } from '@/components/TableRowsSkeleton';
 import type { DepartmentCode } from '@/features/departments/schema';
-import { monthDays, monthLastDate } from '@/features/shifts/components/shift-manager-utils';
+import { addDays } from '@/features/shifts/view-utils';
 
 import { useAvailabilityStatus } from '../queries';
 import { UnansweredDaysGrid } from './UnansweredDaysGrid';
 
 type AvailabilityStatusListProps = {
   departmentCode: DepartmentCode;
-  /** 対象月（YYYY-MM） */
-  month: string;
+  /** 集計の開始日（YYYY-MM-DD） */
+  from: string;
+  /** 集計の終了日（YYYY-MM-DD） */
+  to: string;
 };
 
+/** 開始日から終了日までの全日付を昇順で返す。 */
+function listDates(from: string, to: string): string[] {
+  const dates: string[] = [];
+  for (let date = from; date <= to; date = addDays(date, 1)) dates.push(date);
+  return dates;
+}
+
 /**
- * 対象月の初日から末日までの回答状況を取得し、インストラクターごとの未入力日を一覧する。
+ * 指定期間の回答状況を取得し、インストラクターごとの未入力日を一覧する。
  * @param departmentCode - 集計する部門
- * @param month - 集計する月（YYYY-MM）
+ * @param from - 集計の開始日（YYYY-MM-DD）
+ * @param to - 集計の終了日（YYYY-MM-DD）
  */
-export function AvailabilityStatusList({ departmentCode, month }: AvailabilityStatusListProps) {
-  const status = useAvailabilityStatus(departmentCode, `${month}-01`, monthLastDate(month));
+export function AvailabilityStatusList({ departmentCode, from, to }: AvailabilityStatusListProps) {
+  const status = useAvailabilityStatus(departmentCode, from, to);
 
   if (status.isPending) {
     return (
@@ -40,7 +50,7 @@ export function AvailabilityStatusList({ departmentCode, month }: AvailabilitySt
   if (status.isError) {
     return (
       <Stack gap="xs" align="flex-start">
-        <ErrorAlert w="100%">{status.error.message}</ErrorAlert>
+        <ErrorAlert w="100%">{status.error?.message}</ErrorAlert>
         <AppButton
           intent="secondary"
           size="xs"
@@ -52,12 +62,13 @@ export function AvailabilityStatusList({ departmentCode, month }: AvailabilitySt
       </Stack>
     );
   }
+  if (!status.data) return null;
   if (status.data.countFrom === null) {
     return (
       <ListEmptyState
         icon={<IconCalendarOff size={32} stroke={1.5} />}
         title="集計対象の日がありません"
-        description="過去の日は集計しません。今日以降の日がある月を表示してください。"
+        description="過去の日は集計しません。今日以降の日がある期間を指定してください。"
       />
     );
   }
@@ -71,7 +82,7 @@ export function AvailabilityStatusList({ departmentCode, month }: AvailabilitySt
     );
   }
 
-  const days = monthDays(month);
+  const days = listDates(from, to);
   return (
     <AppTable minWidth={280} horizontalSpacing="xs">
       <Table.Thead>

@@ -1,4 +1,5 @@
 import { authStatePath } from '../fixtures/auth-state.ts';
+import { resetAvailabilityRequests } from '../fixtures/business-data.ts';
 import { BUSINESS_DATE, BUSINESS_MONTH } from '../fixtures/business-date.ts';
 import { expect, test } from '../fixtures/test.ts';
 
@@ -7,9 +8,12 @@ test.describe('勤務可否の回答状況', () => {
 
   test('シフト管理から表示中の月の回答状況を一覧できる', { tag: '@smoke' }, async ({ page }) => {
     // 集計はサーバーの当日以降が対象のため、画面の表示月も実行日より先の月にする
+    await resetAvailabilityRequests();
     await page.clock.setFixedTime(`${BUSINESS_DATE}T09:00:00+09:00`);
     await page.goto('/shifts/manage?department=ski');
-    await page.getByRole('button', { name: '勤務可否の回答状況' }).click();
+    // 回答依頼がなければ、表示中の月が対象になる
+    await page.getByRole('button', { name: '希望・配置・公開の状況' }).click();
+    await page.getByRole('button', { name: '回答状況を見る' }).click();
 
     const dialog = page.getByRole('dialog', { name: '勤務可否の回答状況' });
     const year = Number(BUSINESS_MONTH.slice(0, 4));

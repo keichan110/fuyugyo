@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 
 import { useMe } from '@/features/auth/queries';
@@ -12,6 +12,7 @@ import {
   type Availability,
   type UpdateMyAvailabilitiesInput,
 } from './schema';
+import { mergeStatusResponses, splitStatusRange } from './status-range';
 
 const apiErrorSchema = z.object({ message: z.string().optional() });
 
@@ -44,12 +45,12 @@ export function useAvailabilities(from: string, to: string) {
   });
 }
 
-/**
- * 部門と期間を指定して、インストラクターごとの回答状況を取得する（MANAGER 以上）。
- * 公開や申告で変わる値のため、表示のたびに取り直す。
- */
-export function useAvailabilityStatus(departmentCode: DepartmentCode, from: string, to: string) {
-  return useQuery({
+/** 回答状況を同時に取得する区間の最大数。長い期間でも API へ一斉にリクエストしない。 */
+const STATUS_CONCURRENCY = 3;
+
+/** 1区間（API の上限日数以内）の回答状況クエリの定義。区間ごとにキャッシュする。 */
+function statusChunkQuery(departmentCode: DepartmentCode, from: string, to: string) {
+  return {
     queryKey: [...AVAILABILITIES_QUERY_KEY, 'status', departmentCode, from, to],
     queryFn: async () => {
       const res = await client.api.availabilities.status.$get({
@@ -65,8 +66,48 @@ export function useAvailabilityStatus(departmentCode: DepartmentCode, from: stri
       }
       return availabilityStatusResponseSchema.parse(await res.json());
     },
+    // 公開や申告で変わる値のため、表示のたびに取り直す
     staleTime: 0,
+  };
+}
+
+/**
+ * 部門と期間を指定して、インストラクターごとの回答状況を取得する（MANAGER 以上）。
+ * API の上限日数を超える期間は、重ならない区間に分けて取得し、1つの結果に合算する。
+ * 区間は同時に {@link STATUS_CONCURRENCY} 件までしか取得しない。
+ * @param departmentCode - 集計する部門
+ * @param from - 集計の開始日（YYYY-MM-DD）。空文字なら取得しない
+ * @param to - 集計の終了日（YYYY-MM-DD）。空文字なら取得しない
+ */
+export function useAvailabilityStatus(departmentCode: DepartmentCode, from: string, to: string) {
+  const queryClient = useQueryClient();
+  const ranges = from && to ? splitStatusRange(from, to) : [];
+  const queries = ranges.map((range, index) => {
+    const query = statusChunkQuery(departmentCode, range.from, range.to);
+    // 直前の区間のうち、まだ結果が出ていない（取得中・待機中）ものが上限未満のときだけ取得する
+    const inFlight = ranges.slice(0, index).filter((previous) => {
+      const state = queryClient.getQueryState(
+        statusChunkQuery(departmentCode, previous.from, previous.to).queryKey,
+      );
+      return state === undefined || state.status === 'pending';
+    }).length;
+    return { ...query, enabled: inFlight < STATUS_CONCURRENCY };
   });
+  const results = useQueries({ queries });
+
+  const failed = results.find((result) => result.isError);
+  const loaded = results.length > 0 && results.every((result) => result.data !== undefined);
+  const responses = results.flatMap((result) => (result.data ? [result.data] : []));
+  return {
+    data: loaded ? mergeStatusResponses(responses, to) : undefined,
+    isPending: !failed && !loaded,
+    isError: failed !== undefined,
+    error: failed?.error ?? null,
+    isFetching: results.some((result) => result.isFetching),
+    /** 失敗した区間（まだ取得していない区間を含む）を取り直す。 */
+    refetch: () =>
+      Promise.all(results.filter((result) => !result.data).map((result) => result.refetch())),
+  };
 }
 
 /** 指定月の本人申告と編集不能な割当日を取得する。 */

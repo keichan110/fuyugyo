@@ -5,6 +5,13 @@ import reactRefresh from 'eslint-plugin-react-refresh';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
+const lineSdkImportPattern = {
+  group: ['@line/bot-sdk', '@line/bot-sdk/**'],
+  allowTypeImports: true,
+  message:
+    '@line/bot-sdk は型専用の依存です。値 import は禁止です。type import（import type）のみ許可されます。',
+};
+
 export default tseslint.config(
   {
     ignores: [
@@ -42,6 +49,15 @@ export default tseslint.config(
     files: ['src/routes/**/*.{ts,tsx}'],
     rules: { 'react-refresh/only-export-components': 'off' },
   },
+  // LINE 公式 SDK は型専用の依存。値 import は Worker バンドルに混入するため禁止し、
+  // 型 import（`import type`）のみ許可する。クライアント境界の設定は同ルールを上書きするため、
+  // 下のブロックにも同じパターンを含めている。
+  {
+    files: ['**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: [lineSdkImportPattern] }],
+    },
+  },
   // クライアントコードからサーバー専用モジュール（api.ts・server/・Worker エントリ）の
   // 値 import を禁止する。type import（`import type`）は RPC 型取得のため許可する。
   // feature 配下のクライアントファイルを広く対象にし、サーバー側の api.ts のみ除外する。
@@ -60,6 +76,7 @@ export default tseslint.config(
         'error',
         {
           patterns: [
+            lineSdkImportPattern,
             {
               group: ['**/api', '**/api.ts', '**/server/**', '@/index'],
               allowTypeImports: true,

@@ -1,46 +1,27 @@
+import type { messagingApi } from '@line/bot-sdk';
+
 /**
- * LINE Messaging API に送るメッセージの型。アプリが使う要素と属性だけを定義する。
+ * LINE Messaging API に送るメッセージの型。
+ * 公式 SDK の生成型を型の窓口としてここから再公開する（型 import のみでバンドルには含まれない）。
  */
 
 /** テキスト内で書式を分ける部分 */
-export type FlexSpan = { type: 'span'; text: string; weight?: 'bold' };
+export type FlexSpan = messagingApi.FlexSpan;
 
-/** Flex のテキスト要素。本文は `text` か `contents` のどちらかで指定する */
-export type FlexText = {
-  type: 'text';
-  size: 'xs' | 'sm' | 'xl';
-  color: string;
-  weight?: 'bold';
-  wrap: boolean;
-} & ({ text: string } | { contents: FlexSpan[] });
+/** Flex のテキスト要素 */
+export type FlexText = messagingApi.FlexText;
 
 /** Flex の区切り線 */
-export type FlexSeparator = { type: 'separator'; color: string };
+export type FlexSeparator = messagingApi.FlexSeparator;
 
 /** Flex のボックス要素 */
-export type FlexBox = {
-  type: 'box';
-  layout: 'vertical' | 'horizontal';
-  contents: FlexComponent[];
-  spacing?: 'xs' | 'sm' | 'md';
-  alignItems?: 'center';
-  backgroundColor?: string;
-  paddingAll?: string;
-  cornerRadius?: string;
-  flex?: number;
-};
+export type FlexBox = messagingApi.FlexBox;
 
 /** ボックスに配置できる要素 */
-export type FlexComponent = FlexBox | FlexText | FlexSeparator;
+export type FlexComponent = messagingApi.FlexComponent;
 
 /** Flex のカード。単体、またはカルーセルの1枚として送る */
-export type FlexBubble = { type: 'bubble'; size: 'mega'; header: FlexBox; body: FlexBox };
+export type FlexBubble = messagingApi.FlexBubble;
 
 /** 返信で送るメッセージ */
-export type LineMessage =
-  | { type: 'text'; text: string }
-  | {
-      type: 'flex';
-      altText: string;
-      contents: FlexBubble | { type: 'carousel'; contents: FlexBubble[] };
-    };
+export type LineMessage = messagingApi.TextMessage | messagingApi.FlexMessage;

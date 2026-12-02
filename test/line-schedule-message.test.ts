@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { DepartmentCode } from '../src/features/departments/schema';
 import { renderScheduleMessage } from '../src/features/line-webhook/schedule-message';
 import type { PublishedShift } from '../src/features/shifts/api';
-import type { FlexBubble, FlexComponent, LineMessage } from '../src/server/line/message';
+import type { FlexBox, FlexBubble, FlexComponent, LineMessage } from '../src/server/line/message';
 
 const BUBBLE_LIMIT = 7000;
 /** LINE のカルーセル全体の上限 */
@@ -67,13 +67,18 @@ function bytes(value: unknown): number {
   return new TextEncoder().encode(JSON.stringify(value)).length;
 }
 
+/** バブルの必須ボックス（header / body）を取り出す。欠けていれば失敗させる。 */
+function boxOf(box: FlexBox | undefined): FlexBox {
+  if (!box) throw new Error('必須のボックスがありません');
+  return box;
+}
+
 /** カード本文に含まれる文字列を、表示順にすべて取り出す。 */
 function textsOf(component: FlexComponent): string[] {
-  if (component.type === 'separator') return [];
   if (component.type === 'box') return component.contents.flatMap(textsOf);
-  return 'text' in component
-    ? [component.text]
-    : [component.contents.map((span) => span.text).join('')];
+  if (component.type !== 'text') return [];
+  if (component.contents) return [component.contents.map((span) => span.text ?? '').join('')];
+  return [component.text ?? ''];
 }
 
 /** 省略表示「ほかN名」などの件数を取り出す。表示がなければ 0。 */
@@ -203,7 +208,7 @@ describe('勤務日カードの構造', () => {
     ['i-1', ['山田 太郎0、', '*山田 太郎1', '、山田 太郎2']],
     ['i-2', ['山田 太郎0、山田 太郎1、', '*山田 太郎2']],
   ])('本人（%s）の名前だけを太字にする', (instructorId, expected) => {
-    const body = firstBubble(render([slot(members(3))], { instructorId })).body;
+    const body = boxOf(firstBubble(render([slot(members(3))], { instructorId })).body);
     const [box] = body.contents;
     const text = box?.type === 'box' ? box.contents[1] : undefined;
     const spans = text?.type === 'text' && 'contents' in text ? text.contents : [];
@@ -226,7 +231,7 @@ describe('勤務日カードの構造', () => {
     expect(message).toMatchObject({
       altText: '全体の勤務予定（11/28（土）〜12/1（火））勤務予定のある日：1日',
     });
-    expect(bubblesOf(message).map((bubble) => textsOf(bubble.body))).toEqual([
+    expect(bubblesOf(message).map((bubble) => textsOf(boxOf(bubble.body)))).toEqual([
       ['この日の勤務予定はありません。'],
       ['スキー', '一般レッスン', '山田 太郎0'],
     ]);
@@ -243,7 +248,7 @@ describe('勤務日カードの構造', () => {
     expect(message).toMatchObject({
       altText: '直近の勤務予定（11/28（土）〜11/28（土））勤務予定のある日：1日',
     });
-    expect(textsOf(firstBubble(message).header)).toEqual(['直近の勤務予定', '11/28（土）']);
+    expect(textsOf(boxOf(firstBubble(message).header))).toEqual(['直近の勤務予定', '11/28（土）']);
   });
 
   it('全日とも勤務がなければテキスト1件にする', () => {
@@ -257,7 +262,7 @@ describe('勤務日カードの構造', () => {
 describe('勤務日カードのサイズ上限', () => {
   it('担当者が多い枠は、入る人数までを順に表示して残りの人数を示す', () => {
     const bubble = firstBubble(render([slot(members(600))]));
-    const texts = textsOf(bubble.body);
+    const texts = textsOf(boxOf(bubble.body));
     const rest = omitted(texts, '名');
     const shown = texts.at(-1)?.split('、').slice(0, -1) ?? [];
 
@@ -274,12 +279,12 @@ describe('勤務日カードのサイズ上限', () => {
     const bubble = firstBubble(
       render([slot(members(600)), slot(members(1), { name: '団体レッスン' }), slot(members(1))]),
     );
-    const texts = textsOf(bubble.body);
+    const texts = textsOf(boxOf(bubble.body));
 
     expect(bytes(bubble)).toBeLessThanOrEqual(BUBBLE_LIMIT);
     expect(texts).not.toContain('団体レッスン');
     expect(texts.at(-1)).toBe('ほか2勤務枠');
-    expect(bubble.body.contents.map((component) => component.type)).toEqual(['box', 'text']);
+    expect(boxOf(bubble.body).contents.map((component) => component.type)).toEqual(['box', 'text']);
   });
 
   it('勤務枠が多い日は、入る枠までを順に表示して残りの枠数を示す', () => {
@@ -287,7 +292,7 @@ describe('勤務日カードのサイズ上限', () => {
       slot(members(3), { name: `種別${index}` }),
     );
     const bubble = firstBubble(render(shifts));
-    const texts = textsOf(bubble.body);
+    const texts = textsOf(boxOf(bubble.body));
     const shownSlots = texts.filter((text) => text.startsWith('種別'));
     const rest = omitted(texts, '勤務枠');
 
@@ -298,7 +303,7 @@ describe('勤務日カードのサイズ上限', () => {
   });
 
   it('上限に収まる枠は省略しない', () => {
-    const texts = textsOf(firstBubble(render([slot(members(100))])).body);
+    const texts = textsOf(boxOf(firstBubble(render([slot(members(100))])).body));
 
     expect(texts.join('')).not.toContain('ほか');
     expect(texts.at(-1)?.split('、')).toHaveLength(100);
@@ -308,7 +313,7 @@ describe('勤務日カードのサイズ上限', () => {
     const name = '長谷川原田之内 左衛門三郎次郎太郎';
     const bubble = firstBubble(render([slot(members(1, () => name))]));
 
-    expect(textsOf(bubble.body)).toContain(name);
+    expect(textsOf(boxOf(bubble.body))).toContain(name);
     expect(JSON.stringify(bubble.body)).not.toContain('"wrap":false,"text"');
   });
 
@@ -331,7 +336,7 @@ describe('勤務日カードのサイズ上限', () => {
         { instructorId: 'i-0' },
       ),
     );
-    const [, shiftTypeName = '', memberText = ''] = textsOf(bubble.body);
+    const [, shiftTypeName = '', memberText = ''] = textsOf(boxOf(bubble.body));
 
     expect(bytes(bubble)).toBeLessThanOrEqual(BUBBLE_LIMIT);
     for (const text of [shiftTypeName, ...memberText.split('、')]) {
@@ -362,7 +367,7 @@ describe('勤務日カードのサイズ上限', () => {
       const bubble = firstBubble(
         render([slot(members(count)), slot(members(1), { name: '団体レッスン' })]),
       );
-      const texts = textsOf(bubble.body);
+      const texts = textsOf(boxOf(bubble.body));
       const shownSlotCount = texts.filter((text) => text === 'スキー').length;
       expect(bytes(bubble)).toBeLessThanOrEqual(BUBBLE_LIMIT);
       expect(omitted(texts, '勤務枠') + shownSlotCount).toBe(2);

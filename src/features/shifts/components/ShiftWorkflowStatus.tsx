@@ -241,8 +241,8 @@ function SummaryItem({
   return (
     <span className={classes.metric}>
       <RingProgress
-        size={20}
-        thickness={3}
+        size={13}
+        thickness={2}
         sections={[{ value: metric.percent, color: 'accent.4' }]}
         rootColor="brand.0"
         aria-hidden

@@ -1,6 +1,34 @@
+import type { Page } from '@playwright/test';
+
 import { authStatePath } from '../fixtures/auth-state.ts';
-import { resetAvailabilityRequests, resetPublicationDraft } from '../fixtures/business-data.ts';
+import {
+  resetAvailabilityRequests,
+  resetPublicationDraft,
+  seedSkiAvailabilityRequest,
+} from '../fixtures/business-data.ts';
+import { BUSINESS_DATE, businessDateOffset } from '../fixtures/business-date.ts';
 import { expect, test } from '../fixtures/test.ts';
+
+/** 閉じた状態の3項目が同じ行に収まり、シェブロンに重ならないことを確かめる。 */
+async function expectSummaryFitsOneRow(page: Page) {
+  const trigger = page.getByRole('button', { name: '希望・配置・公開の状況' });
+  const chevron = await trigger.locator('.mantine-Accordion-chevron').boundingBox();
+  if (!chevron) throw new Error('シェブロンが見つかりません');
+  const measure = async (label: string) => {
+    const box = await trigger.getByText(new RegExp(`^${label}`)).boundingBox();
+    if (!box) throw new Error(`${label}の項目が見つかりません`);
+    return box;
+  };
+  const collect = await measure('希望');
+  const assign = await measure('配置');
+  const publish = await measure('公開');
+  for (const box of [collect, assign, publish]) {
+    expect(Math.abs(box.y - collect.y)).toBeLessThan(2);
+    expect(box.x + box.width).toBeLessThanOrEqual(chevron.x);
+  }
+  expect(collect.x + collect.width).toBeLessThanOrEqual(assign.x);
+  expect(assign.x + assign.width).toBeLessThanOrEqual(publish.x);
+}
 
 test.describe('シフト管理の状況エリア', () => {
   test.use({ storageState: authStatePath('admin') });
@@ -45,6 +73,34 @@ test.describe('シフト管理の状況エリア', () => {
       await expect(trigger).toHaveAttribute('aria-expanded', 'false');
       await page.getByRole('button', { name: 'キャンセル' }).click();
       await expect(trigger).toBeEnabled();
+    },
+  );
+
+  test(
+    '幅340pxでも、募集なしと締切済みの概要が1行に収まりシェブロンと重ならない',
+    { tag: '@smoke' },
+    async ({ page }) => {
+      await page.setViewportSize({ width: 340, height: 800 });
+
+      await resetAvailabilityRequests();
+      await page.goto('/shifts/manage?department=ski');
+      await expect(page.getByRole('button', { name: '希望・配置・公開の状況' })).toContainText(
+        '募集なし',
+      );
+      await expectSummaryFitsOneRow(page);
+
+      // 締切の翌日に日本時間を固定して、締切済みにする
+      await seedSkiAvailabilityRequest({
+        startDate: BUSINESS_DATE,
+        endDate: BUSINESS_DATE,
+        deadlineDate: businessDateOffset(-1),
+      });
+      await page.clock.setFixedTime(`${BUSINESS_DATE}T09:00:00+09:00`);
+      await page.goto('/shifts/manage?department=ski');
+      await expect(page.getByRole('button', { name: '希望・配置・公開の状況' })).toContainText(
+        '締切済み',
+      );
+      await expectSummaryFitsOneRow(page);
     },
   );
 });

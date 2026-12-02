@@ -1,3 +1,5 @@
+import type { Locator } from '@playwright/test';
+
 import { authStatePath } from '../fixtures/auth-state.ts';
 import {
   resetAvailabilityRequests,
@@ -9,6 +11,16 @@ import { expect, test } from '../fixtures/test.ts';
 
 /** 画面表示用の YYYY/MM/DD。 */
 const display = (date: string) => date.replaceAll('-', '/');
+
+/**
+ * DateInput に日付を入力し、フォーカスを外してカレンダーを閉じる。
+ * モバイル幅ではカレンダーが下の「保存」ボタンを覆い、クリックが届かなくなるため。
+ * Escape はモーダルごと閉じてしまうので使わない。
+ */
+const fillDate = async (input: Locator, date: string) => {
+  await input.fill(display(date));
+  await input.blur();
+};
 
 /** 状況エリアに表示される M/D。 */
 const monthDay = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
@@ -33,14 +45,14 @@ test.describe('シフト希望の回答依頼', () => {
 
     await summary.getByRole('button', { name: '募集を作成' }).click();
     const dialog = page.getByRole('dialog', { name: 'シフト希望の回答依頼を作成' });
-    await dialog.getByRole('textbox', { name: '対象開始日' }).fill(display(startDate));
-    await dialog.getByRole('textbox', { name: '対象終了日' }).fill(display(endDate));
+    await fillDate(dialog.getByRole('textbox', { name: '対象開始日' }), startDate);
+    await fillDate(dialog.getByRole('textbox', { name: '対象終了日' }), endDate);
     // 締切日を開始日以降にすると、保存前に弾かれる
-    await dialog.getByRole('textbox', { name: '締切日' }).fill(display(startDate));
+    await fillDate(dialog.getByRole('textbox', { name: '締切日' }), startDate);
     await dialog.getByRole('button', { name: '保存' }).click();
     await expect(dialog.getByRole('alert')).toContainText('締切日は対象開始日より前');
 
-    await dialog.getByRole('textbox', { name: '締切日' }).fill(display(deadlineDate));
+    await fillDate(dialog.getByRole('textbox', { name: '締切日' }), deadlineDate);
     await dialog.getByRole('button', { name: '保存' }).click();
     await expect(dialog).toBeHidden();
     await expect(summary).toContainText(
@@ -53,9 +65,7 @@ test.describe('シフト希望の回答依頼', () => {
     await expect(editDialog.getByRole('textbox', { name: '締切日' })).toHaveValue(
       display(deadlineDate),
     );
-    await editDialog
-      .getByRole('textbox', { name: '対象終了日' })
-      .fill(display(businessDateOffset(5)));
+    await fillDate(editDialog.getByRole('textbox', { name: '対象終了日' }), businessDateOffset(5));
     await editDialog.getByRole('button', { name: '保存' }).click();
     await expect(summary).toContainText(`〜${monthDay(businessDateOffset(5))}`);
 

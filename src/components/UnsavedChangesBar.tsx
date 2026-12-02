@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react';
+
 import { Group, Paper, Stack, Text } from '@mantine/core';
 import { IconDeviceFloppy } from '@tabler/icons-react';
 
@@ -9,6 +11,8 @@ type UnsavedChangesBarProps = {
   description?: string;
   loading?: boolean;
   saveLabel?: string;
+  /** キャンセルの前に並べる補助操作（変更内容の確認など） */
+  extraActions?: ReactNode;
   onCancel: () => void;
   onSave: () => void;
 };
@@ -19,6 +23,7 @@ export function UnsavedChangesBar({
   description = 'この画面の変更をまとめて保存します',
   loading = false,
   saveLabel = '変更を保存',
+  extraActions,
   onCancel,
   onSave,
 }: UnsavedChangesBarProps) {
@@ -34,6 +39,7 @@ export function UnsavedChangesBar({
           </Text>
         </Stack>
         <Group className={classes.actions} gap="xs" wrap="nowrap">
+          {extraActions}
           <AppButton intent="secondary" onClick={onCancel} disabled={loading}>
             キャンセル
           </AppButton>

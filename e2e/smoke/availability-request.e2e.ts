@@ -10,6 +10,9 @@ import { expect, test } from '../fixtures/test.ts';
 /** 画面表示用の YYYY/MM/DD。 */
 const display = (date: string) => date.replaceAll('-', '/');
 
+/** 状況エリアに表示される M/D。 */
+const monthDay = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
+
 test.describe('シフト希望の回答依頼', () => {
   test.use({ storageState: authStatePath('manager') });
 
@@ -20,10 +23,15 @@ test.describe('シフト希望の回答依頼', () => {
     const deadlineDate = businessDateOffset(-1);
 
     await page.goto('/shifts/manage?department=ski');
-    const summary = page.getByRole('group', { name: 'シフト希望の回答依頼' });
-    await expect(summary).toContainText('未設定');
+    // 状況エリアは閉じた状態で始まり、依頼がなければ「募集なし」と出る
+    const trigger = page.getByRole('button', { name: '希望・配置・公開の状況' });
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await expect(trigger).toContainText('募集なし');
+    await trigger.click();
+    const summary = page.getByRole('group', { name: '希望を集める' });
+    await expect(summary).toContainText('募集していません');
 
-    await summary.getByRole('button', { name: '依頼を作成' }).click();
+    await summary.getByRole('button', { name: '募集を作成' }).click();
     const dialog = page.getByRole('dialog', { name: 'シフト希望の回答依頼を作成' });
     await dialog.getByRole('textbox', { name: '対象開始日' }).fill(display(startDate));
     await dialog.getByRole('textbox', { name: '対象終了日' }).fill(display(endDate));
@@ -36,11 +44,11 @@ test.describe('シフト希望の回答依頼', () => {
     await dialog.getByRole('button', { name: '保存' }).click();
     await expect(dialog).toBeHidden();
     await expect(summary).toContainText(
-      `対象期間 ${display(startDate)}〜${display(endDate)}・締切 ${display(deadlineDate)}`,
+      `${monthDay(startDate)}〜${monthDay(endDate)} を募集中・締切 ${monthDay(deadlineDate)}`,
     );
 
     // 設定済みでは編集の入口になり、現在の値が入っている
-    await summary.getByRole('button', { name: '依頼を編集' }).click();
+    await summary.getByRole('button', { name: '募集を編集' }).click();
     const editDialog = page.getByRole('dialog', { name: 'シフト希望の回答依頼を編集' });
     await expect(editDialog.getByRole('textbox', { name: '締切日' })).toHaveValue(
       display(deadlineDate),
@@ -49,24 +57,25 @@ test.describe('シフト希望の回答依頼', () => {
       .getByRole('textbox', { name: '対象終了日' })
       .fill(display(businessDateOffset(5)));
     await editDialog.getByRole('button', { name: '保存' }).click();
-    await expect(summary).toContainText(`〜${display(businessDateOffset(5))}`);
+    await expect(summary).toContainText(`〜${monthDay(businessDateOffset(5))}`);
 
     // 取り下げは確認後に反映する
-    await summary.getByRole('button', { name: '依頼を編集' }).click();
+    await summary.getByRole('button', { name: '募集を編集' }).click();
     await page
       .getByRole('dialog', { name: 'シフト希望の回答依頼を編集' })
       .getByRole('button', { name: '依頼を取り下げる' })
       .click();
     const confirm = page.getByRole('dialog', { name: '回答依頼を取り下げますか？' });
     await confirm.getByRole('button', { name: 'キャンセル' }).click();
-    await expect(summary).toContainText(`締切 ${display(deadlineDate)}`);
+    await expect(summary).toContainText(`締切 ${monthDay(deadlineDate)}`);
     await page
       .getByRole('dialog', { name: 'シフト希望の回答依頼を編集' })
       .getByRole('button', { name: '依頼を取り下げる' })
       .click();
     await confirm.getByRole('button', { name: '取り下げる' }).click();
-    await expect(summary).toContainText('未設定');
-    await expect(summary.getByRole('button', { name: '依頼を作成' })).toBeVisible();
+    await expect(summary).toContainText('募集していません');
+    await expect(trigger).toContainText('募集なし');
+    await expect(summary.getByRole('button', { name: '募集を作成' })).toBeVisible();
   });
 
   test(

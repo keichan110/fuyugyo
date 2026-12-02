@@ -547,6 +547,7 @@ export function useShiftManagerController(departmentCode: DepartmentCode) {
     requiredByDay,
     requirements,
     requirementsReady,
+    savedRequirements,
     selectedRequiredCount,
     selectedStagedRequirement: selectedRequirementKey
       ? stagedRequirements.get(selectedRequirementKey)

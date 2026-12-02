@@ -5,11 +5,11 @@ import { Box, Group, Select, Stack, Text, Title } from '@mantine/core';
 import { ErrorAlert } from '@/components/AppAlert';
 import { UnsavedChangesBar } from '@/components/UnsavedChangesBar';
 import { useMe } from '@/features/auth/queries';
-import { AvailabilityRequestSummary } from '@/features/availability-requests/components/AvailabilityRequestSummary';
 import { getDepartmentAppearance } from '@/features/departments/appearance';
 import type { DepartmentCode } from '@/features/departments/schema';
 import { WeatherAttribution } from '@/features/weather';
 
+import { AssignmentChangesControl } from './AssignmentChangesControl';
 import { cellKey } from './shift-manager-utils';
 import { ShiftAnalysis } from './ShiftAnalysis';
 import { ShiftAssignmentForm } from './ShiftAssignmentForm';
@@ -96,7 +96,6 @@ function ShiftManagerContent({ controller, myInstructorId }: ShiftManagerContent
           w={{ base: '100%', sm: 280 }}
         />
       </Group>
-      <AvailabilityRequestSummary departmentCode={controller.departmentCode} />
 
       {controller.formData.isLoading && (
         <Text c="dimmed" size="sm">
@@ -123,6 +122,7 @@ function ShiftManagerContent({ controller, myInstructorId }: ShiftManagerContent
               description="表示中の月の配置と必要人数を下書きとして保存します。メンバーには公開されません"
               loading={controller.upsertMonthly.isPending || controller.isAutoAssigning}
               saveLabel="下書きを保存"
+              extraActions={<AssignmentChangesControl controller={controller} />}
               onCancel={controller.resetStage}
               onSave={controller.saveMonthly}
             />

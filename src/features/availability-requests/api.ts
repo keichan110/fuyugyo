@@ -4,6 +4,7 @@ import { HTTPException } from 'hono/http-exception';
 import { validator } from 'hono/validator';
 
 import { departmentCodeSchema } from '@/features/departments/schema';
+import { formatDate, parseDate } from '@/lib/date';
 import { createDb } from '@/server/db/client';
 import { availabilityRequests } from '@/server/db/schema';
 import { requireAuth, requireRole, type AuthVariables } from '@/server/middleware/auth';
@@ -20,15 +21,10 @@ function toResponse(row: typeof availabilityRequests.$inferSelect): Availability
   return {
     id: row.id,
     departmentCode: departmentCodeSchema.parse(row.departmentCode),
-    startDate: row.startDate.toISOString().slice(0, 10),
-    endDate: row.endDate.toISOString().slice(0, 10),
-    deadlineDate: row.deadlineDate.toISOString().slice(0, 10),
+    startDate: formatDate(row.startDate),
+    endDate: formatDate(row.endDate),
+    deadlineDate: formatDate(row.deadlineDate),
   };
-}
-
-/** 日付文字列を UTC 0時の Date にする。 */
-function toDate(value: string): Date {
-  return new Date(`${value}T00:00:00.000Z`);
 }
 
 /**
@@ -65,9 +61,9 @@ export const availabilityRequestsRoute = new Hono<{ Bindings: Env; Variables: Au
       const input = c.req.valid('json');
       const db = createDb(c.env.DB);
       const values = {
-        startDate: toDate(input.startDate),
-        endDate: toDate(input.endDate),
-        deadlineDate: toDate(input.deadlineDate),
+        startDate: parseDate(input.startDate),
+        endDate: parseDate(input.endDate),
+        deadlineDate: parseDate(input.deadlineDate),
       };
       // 再依頼は別の出来事として催促を判定するため、更新でも ID を採番し直す
       const [saved] = await db

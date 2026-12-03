@@ -5,6 +5,7 @@ import { HTTPException } from 'hono/http-exception';
 import { departmentCodeSchema, type DepartmentCode } from '@/features/departments/schema';
 import { SEASON_START_MONTH } from '@/features/shifts/season';
 import { seasonRangeForDate } from '@/features/shifts/workload';
+import { formatDate, parseDate } from '@/lib/date';
 import { scheduleToday } from '@/lib/schedule-date-range';
 import { createDb } from '@/server/db/client';
 import {
@@ -22,16 +23,6 @@ import { requireAuth, requireRole, type AuthVariables } from '@/server/middlewar
 import type { Env } from '@/server/types';
 
 import { seasonAnalysisQuerySchema, type SeasonAnalysis } from './schema';
-
-/** YYYY-MM-DD を UTC 0時の Date に変換する（shifts/api.ts の `parseShiftDate` と同じ正規化） */
-function parseShiftDate(dateStr: string): Date {
-  return new Date(`${dateStr}T00:00:00.000Z`);
-}
-
-/** Date を YYYY-MM-DD へ整形する（UTC 基準） */
-function formatDate(date: Date): string {
-  return date.toISOString().slice(0, 10);
-}
 
 /** 部門コードとして解釈できる値だけを返す。DB に未知の値があっても集計を壊さない */
 function toDepartmentCode(value: string): DepartmentCode | null {
@@ -55,8 +46,8 @@ export const seasonAnalysisRoute = new Hono<{
   const seasonRange = seasonRangeForDate(
     `${parsed.data.season}-${String(SEASON_START_MONTH).padStart(2, '0')}-01`,
   );
-  const from = parseShiftDate(seasonRange.from);
-  const to = parseShiftDate(seasonRange.to);
+  const from = parseDate(seasonRange.from);
+  const to = parseDate(seasonRange.to);
   const db = createDb(c.env.DB);
 
   const [

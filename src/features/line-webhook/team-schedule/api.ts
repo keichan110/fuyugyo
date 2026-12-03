@@ -3,6 +3,7 @@
  */
 
 import { loadPublishedSchedule } from '@/features/shifts/api';
+import { addDays } from '@/lib/date';
 import { scheduleToday } from '@/lib/schedule-date-range';
 import type { Database } from '@/server/db/client';
 import type { LineMessage } from '@/server/line/message';
@@ -12,7 +13,6 @@ import { renderScheduleMessage } from '../schedule-message';
 
 /** 当日を含めて表示する日数 */
 const PERIOD_DAYS = 7;
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
  * 日本時間の当日から7日間の公開済み勤務を返信メッセージにする。
@@ -28,9 +28,7 @@ export async function buildTeamScheduleMessage(
   now = new Date(),
 ): Promise<LineMessage> {
   const today = scheduleToday(now);
-  const todayTime = Date.parse(`${today}T00:00:00.000Z`);
-  const dateAfter = (days: number) =>
-    new Date(todayTime + days * DAY_MS).toISOString().slice(0, 10);
+  const dateAfter = (days: number) => addDays(today, days);
   const dates: [string, ...string[]] = [
     today,
     ...Array.from({ length: PERIOD_DAYS - 1 }, (_, index) => dateAfter(index + 1)),

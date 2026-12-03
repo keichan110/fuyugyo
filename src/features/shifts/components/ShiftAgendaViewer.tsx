@@ -24,12 +24,13 @@ import { getDepartmentAppearance } from '@/features/departments/appearance';
 import { departmentCodeSchema, type DepartmentCode } from '@/features/departments/schema';
 import { useWeatherByDate, WeatherAttribution, WeatherDayRow } from '@/features/weather';
 import type { DaySummary } from '@/features/weather/daily';
+import { lastDateOfMonth } from '@/lib/date';
 
 import { containsInstructorAssignment, filterAgendaDaysByInstructor } from '../aggregators';
 import { pickPrintTargetDate } from '../print-target';
 import { fetchShiftAgendaPage, useShiftAgendaFuture } from '../queries';
 import type { ShiftAgendaDay, ShiftAgendaResponse, ShiftViewItem } from '../schema';
-import { addDays, addMonths, getCalendarDayColor, shortDateLabel, toMonth } from '../view-utils';
+import { addDays, getCalendarDayColor, shortDateLabel, toMonth } from '../view-utils';
 import classes from './ShiftAgendaViewer.module.css';
 import { ShiftAttendeeRow } from './ShiftAttendeeRow';
 import { ShiftPrintDialog } from './ShiftPrintDialog';
@@ -300,11 +301,6 @@ function groupDaysByMonth(days: ShiftAgendaDay[]): Map<string, ShiftAgendaDay[]>
     }
   }
   return byMonth;
-}
-
-/** 月文字列（YYYY-MM）の月末日（YYYY-MM-DD）を返す */
-function lastDateOfMonth(month: string): string {
-  return addDays(`${addMonths(month, 1)}-01`, -1);
 }
 
 /**

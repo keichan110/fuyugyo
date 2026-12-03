@@ -10,7 +10,6 @@ import {
   weatherStepsResponseSchema,
 } from '../src/features/weather/schema';
 import app from '../src/index';
-import { signJwt } from '../src/server/auth/jwt';
 import { createDb } from '../src/server/db/client';
 import {
   users,
@@ -21,6 +20,7 @@ import {
 } from '../src/server/db/schema';
 import type { Env } from '../src/server/types';
 import { runWeatherFetch, WEATHER_USER_AGENT } from '../src/server/weather-fetcher';
+import { authHeader, seedToken } from './fixtures/auth';
 
 /**
  * 天気機能の統合テスト（実 D1）。
@@ -33,40 +33,12 @@ function envWith(overrides: Partial<Env>): Env {
   return { ...(env as unknown as Env), ...overrides };
 }
 
-type Role = 'ADMIN' | 'MANAGER' | 'MEMBER';
-
-/** seed: 指定ロールの User を作成し、JWT を発行して返す */
-async function seedToken(role: Role): Promise<string> {
-  const db = createDb(env.DB);
-  const [user] = await db
-    .insert(users)
-    .values({
-      lineUserId: `line-${crypto.randomUUID()}`,
-      displayName: `テスト${role}`,
-      role,
-      isActive: true,
-    })
-    .returning();
-  if (!user) throw new Error('seedToken: user insert failed');
-
-  return await signJwt(
-    {
-      userId: user.id,
-      displayName: user.displayName,
-      role,
-      isActive: true,
-    },
-    env.JWT_SECRET,
-    env.JWT_EXPIRES_IN,
-  );
-}
-
 function request(path: string, token: string, init: { method?: string; body?: unknown } = {}) {
   return app.request(
     path,
     {
       method: init.method ?? 'GET',
-      headers: { cookie: `auth-token=${token}`, 'Content-Type': 'application/json' },
+      ...authHeader(token, { json: true }),
       body: init.body === undefined ? null : JSON.stringify(init.body),
     },
     envWith({}),
@@ -95,13 +67,13 @@ describe('GET /api/weather/point', () => {
 
   it('ADMIN 未満は 403', async () => {
     for (const role of ['MANAGER', 'MEMBER'] as const) {
-      const res = await request('/api/weather/point', await seedToken(role));
+      const res = await request('/api/weather/point', await seedToken({ role }));
       expect(res.status).toBe(403);
     }
   });
 
   it('未登録なら null', async () => {
-    const res = await request('/api/weather/point', await seedToken('ADMIN'));
+    const res = await request('/api/weather/point', await seedToken({ role: 'ADMIN' }));
     expect(res.status).toBe(200);
     expect(weatherPointResponseSchema.parse(await res.json())).toBeNull();
   });
@@ -109,7 +81,7 @@ describe('GET /api/weather/point', () => {
 
 describe('PUT /api/weather/point', () => {
   it('ADMIN 未満は 403 で保存されない', async () => {
-    const res = await request('/api/weather/point', await seedToken('MANAGER'), {
+    const res = await request('/api/weather/point', await seedToken({ role: 'MANAGER' }), {
       method: 'PUT',
       body: pointInput,
     });
@@ -118,7 +90,7 @@ describe('PUT /api/weather/point', () => {
   });
 
   it('不正な入力は 400', async () => {
-    const res = await request('/api/weather/point', await seedToken('ADMIN'), {
+    const res = await request('/api/weather/point', await seedToken({ role: 'ADMIN' }), {
       method: 'PUT',
       body: { ...pointInput, latitude: 120 },
     });
@@ -126,7 +98,7 @@ describe('PUT /api/weather/point', () => {
   });
 
   it('登録して取得できる。緯度・経度は4桁に切り捨てる', async () => {
-    const token = await seedToken('ADMIN');
+    const token = await seedToken({ role: 'ADMIN' });
     const put = await request('/api/weather/point', token, { method: 'PUT', body: pointInput });
     expect(put.status).toBe(200);
 
@@ -141,7 +113,7 @@ describe('PUT /api/weather/point', () => {
   });
 
   it('2回目以降は同じ行を更新し、常に1件のまま', async () => {
-    const token = await seedToken('ADMIN');
+    const token = await seedToken({ role: 'ADMIN' });
     await request('/api/weather/point', token, { method: 'PUT', body: pointInput });
     await request('/api/weather/point', token, {
       method: 'PUT',
@@ -154,7 +126,7 @@ describe('PUT /api/weather/point', () => {
   });
 
   it('固定IDで1件に保たれる（逐次・同時の初回保存でも重複しない）', async () => {
-    const token = await seedToken('ADMIN');
+    const token = await seedToken({ role: 'ADMIN' });
     const db = createDb(env.DB);
     const put = (name: string) =>
       request('/api/weather/point', token, { method: 'PUT', body: { ...pointInput, name } });
@@ -174,7 +146,7 @@ describe('PUT /api/weather/point', () => {
   });
 
   it('座標・標高の変更で取得状態を削除し、名前のみの変更では残す', async () => {
-    const token = await seedToken('ADMIN');
+    const token = await seedToken({ role: 'ADMIN' });
     const db = createDb(env.DB);
     await request('/api/weather/point', token, { method: 'PUT', body: pointInput });
     const [point] = await db.select().from(weatherPoints);
@@ -214,7 +186,7 @@ describe('PUT /api/weather/point', () => {
   });
 
   it('同じ座標を再送信しても取得状態は残る（切り捨て後の値で比較する）', async () => {
-    const token = await seedToken('ADMIN');
+    const token = await seedToken({ role: 'ADMIN' });
     const db = createDb(env.DB);
     await request('/api/weather/point', token, { method: 'PUT', body: pointInput });
     const [point] = await db.select().from(weatherPoints);
@@ -500,7 +472,7 @@ describe('GET /api/weather/daily', () => {
   });
 
   it('地点が未登録なら空を返す（MEMBER でも読める）', async () => {
-    const res = await request('/api/weather/daily', await seedToken('MEMBER'));
+    const res = await request('/api/weather/daily', await seedToken({ role: 'MEMBER' }));
     expect(res.status).toBe(200);
     expect(weatherDailyResponseSchema.parse(await res.json())).toEqual({
       days: [],
@@ -510,7 +482,7 @@ describe('GET /api/weather/daily', () => {
 
   it('地点はあるがデータがなければ空を返す', async () => {
     await seedPoint();
-    const res = await request('/api/weather/daily', await seedToken('MEMBER'));
+    const res = await request('/api/weather/daily', await seedToken({ role: 'MEMBER' }));
     expect(weatherDailyResponseSchema.parse(await res.json())).toEqual({
       days: [],
       lastFetchedAt: null,
@@ -558,7 +530,7 @@ describe('GET /api/weather/daily', () => {
       { pointId: point.id, source: SOURCE, fetchedAt: new Date('2026-11-11T04:00:00Z'), ok: false },
     ]);
 
-    const res = await request('/api/weather/daily', await seedToken('MEMBER'));
+    const res = await request('/api/weather/daily', await seedToken({ role: 'MEMBER' }));
     expect(res.status).toBe(200);
     const body = weatherDailyResponseSchema.parse(await res.json());
 
@@ -580,7 +552,7 @@ describe('GET /api/weather/steps', () => {
   });
 
   it('日付が不正なら 400', async () => {
-    const token = await seedToken('MEMBER');
+    const token = await seedToken({ role: 'MEMBER' });
     for (const query of ['', '?date=2026-1-2', '?date=abc', '?date=2026-13-45']) {
       const res = await request(`/api/weather/steps${query}`, token);
       expect(res.status).toBe(400);
@@ -588,7 +560,10 @@ describe('GET /api/weather/steps', () => {
   });
 
   it('地点が未登録なら空を返す（MEMBER でも読める）', async () => {
-    const res = await request('/api/weather/steps?date=2026-11-12', await seedToken('MEMBER'));
+    const res = await request(
+      '/api/weather/steps?date=2026-11-12',
+      await seedToken({ role: 'MEMBER' }),
+    );
     expect(res.status).toBe(200);
     expect(weatherStepsResponseSchema.parse(await res.json())).toEqual({ steps: [] });
   });
@@ -636,7 +611,10 @@ describe('GET /api/weather/steps', () => {
       },
     ]);
 
-    const res = await request('/api/weather/steps?date=2026-11-12', await seedToken('MEMBER'));
+    const res = await request(
+      '/api/weather/steps?date=2026-11-12',
+      await seedToken({ role: 'MEMBER' }),
+    );
     expect(res.status).toBe(200);
     const body = weatherStepsResponseSchema.parse(await res.json());
     expect(body.steps.map((s) => [s.time.getTime() - start, s.stepHours, s.temperatureC])).toEqual([

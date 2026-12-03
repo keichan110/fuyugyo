@@ -6,7 +6,6 @@ import {
   certificationRequirementUpdateSchema,
 } from '../src/features/certification-requirements/schema';
 import app from '../src/index';
-import { signJwt } from '../src/server/auth/jwt';
 import { selectInstructorIdsWithFrameCertification } from '../src/server/db/certification-requirements';
 import { createDb } from '../src/server/db/client';
 import {
@@ -19,6 +18,7 @@ import {
   users,
 } from '../src/server/db/schema';
 import type { Env } from '../src/server/types';
+import { authHeader, seedToken } from './fixtures/auth';
 
 function envWith(overrides: Partial<Env>): Env {
   // cloudflare:test の env はテスト用の Binding 型であり、アプリの Env と構造的に一致しない
@@ -27,34 +27,9 @@ function envWith(overrides: Partial<Env>): Env {
 
 function authRequest(token: string, body?: unknown): RequestInit {
   return {
-    headers: { cookie: `auth-token=${token}`, 'Content-Type': 'application/json' },
+    ...authHeader(token, { json: true }),
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   };
-}
-
-async function seedToken(role: 'ADMIN' | 'MEMBER'): Promise<string> {
-  const db = createDb(env.DB);
-  const [user] = await db
-    .insert(users)
-    .values({
-      lineUserId: `line-${crypto.randomUUID()}`,
-      displayName: `テスト${role}`,
-      role,
-      isActive: true,
-    })
-    .returning();
-  if (!user) throw new Error('ユーザーの作成に失敗しました');
-
-  return signJwt(
-    {
-      userId: user.id,
-      displayName: user.displayName,
-      role,
-      isActive: true,
-    },
-    env.JWT_SECRET,
-    env.JWT_EXPIRES_IN,
-  );
 }
 
 async function seedFrame() {
@@ -93,7 +68,7 @@ beforeEach(async () => {
 describe('GET /api/certification-requirements/:departmentCode/:shiftTypeId', () => {
   it('未設定の枠を空配列として返す', async () => {
     const { shiftType } = await seedFrame();
-    const token = await seedToken('ADMIN');
+    const token = await seedToken({ role: 'ADMIN' });
 
     const res = await app.request(
       `/api/certification-requirements/ski/${shiftType.id}`,
@@ -107,7 +82,7 @@ describe('GET /api/certification-requirements/:departmentCode/:shiftTypeId', () 
 
   it('MEMBER を 403 で拒否する', async () => {
     const { shiftType } = await seedFrame();
-    const token = await seedToken('MEMBER');
+    const token = await seedToken({ role: 'MEMBER' });
 
     const res = await app.request(
       `/api/certification-requirements/ski/${shiftType.id}`,
@@ -127,7 +102,7 @@ describe('PUT /api/certification-requirements/:departmentCode/:shiftTypeId', () 
       seedCertification('準指導員'),
       seedCertification('認定指導員'),
     ]);
-    const token = await seedToken('ADMIN');
+    const token = await seedToken({ role: 'ADMIN' });
     const input = certificationRequirementUpdateSchema.parse({
       certifications: [
         { certificationId: first.id, tierRank: 100 },
@@ -162,7 +137,7 @@ describe('PUT /api/certification-requirements/:departmentCode/:shiftTypeId', () 
   it('別部門または未知の資格を 400 で拒否する', async () => {
     const { shiftType } = await seedFrame();
     const otherDepartmentCertification = await seedCertification('ボード指導員', 'snowboard');
-    const token = await seedToken('ADMIN');
+    const token = await seedToken({ role: 'ADMIN' });
 
     const res = await app.request(
       `/api/certification-requirements/ski/${shiftType.id}`,
@@ -183,7 +158,7 @@ describe('PUT /api/certification-requirements/:departmentCode/:shiftTypeId', () 
 
   it('未認証と MEMBER を拒否する', async () => {
     const { shiftType } = await seedFrame();
-    const memberToken = await seedToken('MEMBER');
+    const memberToken = await seedToken({ role: 'MEMBER' });
     const path = `/api/certification-requirements/ski/${shiftType.id}`;
 
     const [unauthenticatedRes, memberRes] = await Promise.all([

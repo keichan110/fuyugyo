@@ -6,10 +6,10 @@ import {
   certificationSchema,
 } from '../src/features/certifications/schema';
 import app from '../src/index';
-import { signJwt } from '../src/server/auth/jwt';
 import { createDb } from '../src/server/db/client';
 import { certifications, users } from '../src/server/db/schema';
 import type { Env } from '../src/server/types';
+import { authHeader, seedToken } from './fixtures/auth';
 
 /**
  * Certification CRUD の統合テスト（実 D1）。
@@ -20,67 +20,16 @@ function envWith(overrides: Partial<Env>): Env {
   return { ...(env as unknown as Env), ...overrides };
 }
 
-function authHeader(token: string): RequestInit {
-  return { headers: { cookie: `auth-token=${token}`, 'Content-Type': 'application/json' } };
-}
-
 function authJsonRequest(token: string, body: unknown): RequestInit {
-  return {
-    headers: { cookie: `auth-token=${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  };
+  return { ...authHeader(token, { json: true }), body: JSON.stringify(body) };
 }
 
-/** seed: MANAGER ロールの User を1件作成し、JWT を発行して返す */
 async function seedManagerToken(): Promise<string> {
-  const db = createDb(env.DB);
-  const [user] = await db
-    .insert(users)
-    .values({
-      lineUserId: `line-${crypto.randomUUID()}`,
-      displayName: 'テストマネージャー',
-      role: 'MANAGER',
-      isActive: true,
-    })
-    .returning();
-  if (!user) throw new Error('seedManagerToken: user insert failed');
-
-  return await signJwt(
-    {
-      userId: user.id,
-      displayName: user.displayName,
-      role: 'MANAGER',
-      isActive: true,
-    },
-    env.JWT_SECRET,
-    env.JWT_EXPIRES_IN,
-  );
+  return seedToken({ role: 'MANAGER', displayName: 'テストマネージャー' });
 }
 
-/** seed: MEMBER ロールの User を1件作成し、JWT を発行して返す */
 async function seedMemberToken(): Promise<string> {
-  const db = createDb(env.DB);
-  const [user] = await db
-    .insert(users)
-    .values({
-      lineUserId: `line-${crypto.randomUUID()}`,
-      displayName: 'テストメンバー',
-      role: 'MEMBER',
-      isActive: true,
-    })
-    .returning();
-  if (!user) throw new Error('seedMemberToken: user insert failed');
-
-  return await signJwt(
-    {
-      userId: user.id,
-      displayName: user.displayName,
-      role: 'MEMBER',
-      isActive: true,
-    },
-    env.JWT_SECRET,
-    env.JWT_EXPIRES_IN,
-  );
+  return seedToken({ role: 'MEMBER', displayName: 'テストメンバー' });
 }
 
 /** seed: Department コードを返す */
@@ -103,7 +52,11 @@ describe('GET /api/certifications', () => {
 
   it('資格が0件のとき空配列を返す', async () => {
     const token = await seedManagerToken();
-    const res = await app.request('/api/certifications', authHeader(token), envWith({}));
+    const res = await app.request(
+      '/api/certifications',
+      authHeader(token, { json: true }),
+      envWith({}),
+    );
 
     expect(res.status).toBe(200);
     const body = certificationListSchema.parse(await res.json());
@@ -129,7 +82,11 @@ describe('GET /api/certifications', () => {
     });
 
     const token = await seedManagerToken();
-    const res = await app.request('/api/certifications', authHeader(token), envWith({}));
+    const res = await app.request(
+      '/api/certifications',
+      authHeader(token, { json: true }),
+      envWith({}),
+    );
 
     expect(res.status).toBe(200);
     const body = certificationListSchema.parse(await res.json());
@@ -157,7 +114,7 @@ describe('GET /api/certifications', () => {
     const token = await seedManagerToken();
     const res = await app.request(
       '/api/certifications?active=false',
-      authHeader(token),
+      authHeader(token, { json: true }),
       envWith({}),
     );
 
@@ -187,7 +144,7 @@ describe('GET /api/certifications', () => {
     const token = await seedManagerToken();
     const res = await app.request(
       `/api/certifications?departmentCode=${deptId1}`,
-      authHeader(token),
+      authHeader(token, { json: true }),
       envWith({}),
     );
 
@@ -214,7 +171,11 @@ describe('GET /api/certifications/:id', () => {
     if (!cert) throw new Error('insert failed');
 
     const token = await seedManagerToken();
-    const res = await app.request(`/api/certifications/${cert.id}`, authHeader(token), envWith({}));
+    const res = await app.request(
+      `/api/certifications/${cert.id}`,
+      authHeader(token, { json: true }),
+      envWith({}),
+    );
 
     expect(res.status).toBe(200);
     const body = certificationSchema.parse(await res.json());
@@ -228,7 +189,7 @@ describe('GET /api/certifications/:id', () => {
     const token = await seedManagerToken();
     const res = await app.request(
       '/api/certifications/nonexistent-id',
-      authHeader(token),
+      authHeader(token, { json: true }),
       envWith({}),
     );
     expect(res.status).toBe(404);
@@ -437,7 +398,7 @@ describe('POST /api/certifications/:id/deactivate', () => {
     const token = await seedManagerToken();
     const res = await app.request(
       `/api/certifications/${cert.id}/deactivate`,
-      { method: 'POST', ...authHeader(token) },
+      { method: 'POST', ...authHeader(token, { json: true }) },
       envWith({}),
     );
 
@@ -446,7 +407,11 @@ describe('POST /api/certifications/:id/deactivate', () => {
     expect(body.isActive).toBe(false);
 
     // 無効化後は通常の一覧（アクティブのみ）に出ない
-    const listRes = await app.request('/api/certifications', authHeader(token), envWith({}));
+    const listRes = await app.request(
+      '/api/certifications',
+      authHeader(token, { json: true }),
+      envWith({}),
+    );
     const list = certificationListSchema.parse(await listRes.json());
     expect(list.find((c) => c.id === cert.id)).toBeUndefined();
   });
@@ -455,7 +420,7 @@ describe('POST /api/certifications/:id/deactivate', () => {
     const token = await seedManagerToken();
     const res = await app.request(
       '/api/certifications/nonexistent-id/deactivate',
-      { method: 'POST', ...authHeader(token) },
+      { method: 'POST', ...authHeader(token, { json: true }) },
       envWith({}),
     );
     expect(res.status).toBe(404);
@@ -478,7 +443,7 @@ describe('POST /api/certifications/:id/deactivate', () => {
     const token = await seedMemberToken();
     const res = await app.request(
       `/api/certifications/${cert.id}/deactivate`,
-      { method: 'POST', ...authHeader(token) },
+      { method: 'POST', ...authHeader(token, { json: true }) },
       envWith({}),
     );
     expect(res.status).toBe(403);

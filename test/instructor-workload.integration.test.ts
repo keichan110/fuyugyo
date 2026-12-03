@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { instructorWorkloadSchema } from '../src/features/shifts/schema';
 import app from '../src/index';
-import { signJwt } from '../src/server/auth/jwt';
 import { createDb } from '../src/server/db/client';
 import {
   certificationRequirements,
@@ -18,6 +17,7 @@ import {
   users,
 } from '../src/server/db/schema';
 import type { Env } from '../src/server/types';
+import { authHeader, seedToken as seedUserJwt } from './fixtures/auth';
 
 function envWith(overrides: Partial<Env>): Env {
   return { ...(env as unknown as Env), ...overrides };
@@ -28,30 +28,7 @@ function date(value: string): Date {
 }
 
 async function seedToken(role: 'MANAGER' | 'MEMBER'): Promise<string> {
-  const [user] = await createDb(env.DB)
-    .insert(users)
-    .values({
-      lineUserId: `line-${crypto.randomUUID()}`,
-      displayName: role,
-      role,
-      isActive: true,
-    })
-    .returning();
-  if (!user) throw new Error('ユーザーの作成に失敗しました');
-  return signJwt(
-    {
-      userId: user.id,
-      displayName: user.displayName,
-      role,
-      isActive: user.isActive,
-    },
-    env.JWT_SECRET,
-    env.JWT_EXPIRES_IN,
-  );
-}
-
-function authHeader(token: string): RequestInit {
-  return { headers: { cookie: `auth-token=${token}` } };
+  return seedUserJwt({ role, displayName: role });
 }
 
 beforeEach(async () => {

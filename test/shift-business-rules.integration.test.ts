@@ -3,7 +3,6 @@ import { and, eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import app from '../src/index';
-import { signJwt } from '../src/server/auth/jwt';
 import { createDb } from '../src/server/db/client';
 import {
   departmentShiftTypes,
@@ -14,6 +13,7 @@ import {
   shiftTypes,
   users,
 } from '../src/server/db/schema';
+import { authHeader, seedToken as seedUserJwt } from './fixtures/auth';
 
 /**
  * 手動割当・公開・勤務可否の業務ルールのうち、他のテストが扱わない境界を実 D1 で検証する。
@@ -32,22 +32,7 @@ const month = '2027-02';
 type Token = string;
 
 async function seedToken(role: 'MANAGER' | 'MEMBER', instructorId?: string): Promise<Token> {
-  const [user] = await db
-    .insert(users)
-    .values({
-      lineUserId: `line-${crypto.randomUUID()}`,
-      displayName: role,
-      role,
-      isActive: true,
-      instructorId,
-    })
-    .returning();
-  if (!user) throw new Error('ユーザー作成失敗');
-  return signJwt(
-    { userId: user.id, displayName: role, role, isActive: true },
-    env.JWT_SECRET,
-    env.JWT_EXPIRES_IN,
-  );
+  return seedUserJwt({ role, displayName: role, instructorId });
 }
 
 async function seedInstructor(
@@ -77,7 +62,7 @@ function put(path: string, token: Token, body: unknown) {
     `/api/${path}`,
     {
       method: 'PUT',
-      headers: { cookie: `auth-token=${token}`, 'Content-Type': 'application/json' },
+      ...authHeader(token, { json: true }),
       body: JSON.stringify(body),
     },
     env,

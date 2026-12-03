@@ -8,7 +8,6 @@ import {
   shiftViewResponseSchema,
 } from '../src/features/shifts/schema';
 import app from '../src/index';
-import { signJwt } from '../src/server/auth/jwt';
 import { createDb } from '../src/server/db/client';
 import {
   certificationRequirements,
@@ -22,6 +21,7 @@ import {
   users,
 } from '../src/server/db/schema';
 import type { Env } from '../src/server/types';
+import { authHeader, seedToken } from './fixtures/auth';
 
 /**
  * シフト表示ビュー（週次/月次）の統合テスト（実 D1）。
@@ -45,41 +45,8 @@ function makeRateLimiter(limit: number) {
   };
 }
 
-function authHeader(token: string): RequestInit {
-  return { headers: { cookie: `auth-token=${token}` } };
-}
-
 function authJsonRequest(token: string, body: unknown): RequestInit {
-  return {
-    headers: { cookie: `auth-token=${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  };
-}
-
-async function seedToken(role: 'ADMIN' | 'MANAGER' | 'MEMBER' = 'MEMBER'): Promise<string> {
-  const db = createDb(env.DB);
-  const [user] = await db
-    .insert(users)
-    .values({
-      lineUserId: `line-${crypto.randomUUID()}`,
-      displayName: `テスト${role}`,
-      role,
-      isActive: true,
-    })
-    .returning();
-  if (!user) {
-    throw new Error('seedToken: user insert failed');
-  }
-  return await signJwt(
-    {
-      userId: user.id,
-      displayName: user.displayName,
-      role,
-      isActive: true,
-    },
-    env.JWT_SECRET,
-    env.JWT_EXPIRES_IN,
-  );
+  return { ...authHeader(token, { json: true }), body: JSON.stringify(body) };
 }
 
 async function seedDepartment(name: string, code: string): Promise<string> {
@@ -221,9 +188,9 @@ describe('閲覧と割り当ての表示条件', () => {
       .update(shifts)
       .set({ description: '備考', requiredCount: 2 })
       .where(eq(shifts.id, empty));
-    const member = await seedToken('MEMBER');
-    const manager = await seedToken('MANAGER');
-    const admin = await seedToken('ADMIN');
+    const member = await seedToken({ role: 'MEMBER' });
+    const manager = await seedToken({ role: 'MANAGER' });
+    const admin = await seedToken({ role: 'ADMIN' });
     for (const path of [
       '/api/shifts/calendar?month=2026-01',
       '/api/shifts/agenda?cursor=2026-01-10&direction=future&limit=7',
@@ -267,7 +234,7 @@ describe('閲覧と割り当ての表示条件', () => {
       .where(eq(shifts.id, empty));
 
     for (const role of ['MEMBER', 'MANAGER', 'ADMIN'] as const) {
-      const token = await seedToken(role);
+      const token = await seedToken({ role });
       const response = await app.request(
         '/api/shifts/agenda?cursor=2026-01-10&direction=future&limit=1',
         authHeader(token),
@@ -293,7 +260,7 @@ describe('GET /api/shifts/calendar', () => {
     await seedShift('2026-01-31', ski, st, [inst]);
     await seedShift('2025-12-31', ski, st, [inst]); // 前月
     await seedShift('2026-02-01', ski, st, [inst]); // 翌月
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
 
     const res = await app.request(
       '/api/shifts/calendar?month=2026-01',
@@ -325,7 +292,7 @@ describe('GET /api/shifts/calendar', () => {
       seedShiftType('夜間'),
     ]);
     const inst = await seedInstructor('山田', '太郎');
-    const managerToken = await seedToken('MANAGER');
+    const managerToken = await seedToken({ role: 'MANAGER' });
 
     const cells = [];
     for (let day = 1; day <= 31; day++) {
@@ -374,7 +341,7 @@ describe('GET /api/shifts/calendar', () => {
         envWith({}),
       );
     }
-    const memberToken = await seedToken('MEMBER');
+    const memberToken = await seedToken({ role: 'MEMBER' });
     const res = await app.request(
       '/api/shifts/calendar?month=2026-01',
       authHeader(memberToken),
@@ -396,7 +363,7 @@ describe('GET /api/shifts/calendar', () => {
   });
 
   it('month が不正形式・範囲外は 400 を返す', async () => {
-    const token = await seedToken('MEMBER');
+    const token = await seedToken({ role: 'MEMBER' });
     const bad = await app.request(
       '/api/shifts/calendar?month=2026-1',
       authHeader(token),
@@ -425,7 +392,7 @@ describe('GET /api/shifts/calendar', () => {
     await seedShift('2026-01-15', ski, morning, [inst]);
     await seedShift('2026-01-15', ski, fullDay, [inst]);
     await seedShift('2026-01-15', ski, afternoon, [inst]);
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
 
     const res = await app.request(
       '/api/shifts/calendar?month=2026-01',
@@ -451,7 +418,7 @@ describe('GET /api/shifts/calendar', () => {
     await requireCertification(ski, shiftTypeId, lowerCertification, 2);
     await requireCertification(ski, shiftTypeId, topCertification, 1);
     await seedShift('2026-01-10', ski, shiftTypeId, [unqualified, lower, top]);
-    const token = await seedToken('MEMBER');
+    const token = await seedToken({ role: 'MEMBER' });
 
     const res = await app.request(
       '/api/shifts/calendar?month=2026-01',
@@ -522,7 +489,7 @@ describe('GET /api/shifts/agenda', () => {
     await seedShift('2026-01-10', ski, morning, [inst]);
     await seedShift('2026-01-10', ski, fullDay, [inst]);
     await seedShift('2026-01-10', ski, afternoon, [inst]);
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
 
     const res = await app.request(
       '/api/shifts/agenda?cursor=2026-01-10&direction=future',
@@ -551,7 +518,7 @@ describe('GET /api/shifts/agenda', () => {
     await seedShift('2026-01-12', ski, morning, [inst2]);
     await seedShift('2026-01-12', snb, fullDay, [inst1, inst2]);
     await seedShift('2026-01-15', ski, fullDay, []);
-    const token = await seedToken('MEMBER');
+    const token = await seedToken({ role: 'MEMBER' });
 
     const res = await app.request(
       '/api/shifts/agenda?cursor=2026-01-10&direction=future&limit=2',
@@ -584,7 +551,7 @@ describe('GET /api/shifts/agenda', () => {
     await seedShift('2026-01-05', ski, fullDay, [inst]);
     await seedShift('2026-01-10', ski, fullDay, [inst]);
     await seedShift('2026-01-20', ski, fullDay, [inst]);
-    const token = await seedToken('MEMBER');
+    const token = await seedToken({ role: 'MEMBER' });
 
     const res = await app.request(
       '/api/shifts/agenda?cursor=2026-01-20&direction=past&limit=2',
@@ -607,7 +574,7 @@ describe('GET /api/shifts/agenda', () => {
     await seedShift('2026-01-10', ski, fullDay, [inst]);
     await seedShift('2026-01-11', snb, fullDay, [inst]);
     await seedShift('2026-01-12', ski, fullDay, [inst]);
-    const token = await seedToken('MEMBER');
+    const token = await seedToken({ role: 'MEMBER' });
 
     const res = await app.request(
       `/api/shifts/agenda?cursor=2026-01-10&direction=future&limit=3&departmentCode=${ski}`,
@@ -635,7 +602,7 @@ describe('GET /api/shifts/attendance', () => {
     const inst2 = await seedInstructor('鈴木', '花子');
     await seedShift('2026-01-10', ski, fullDay, [inst1, inst2]);
     await seedShift('2026-01-11', ski, fullDay, [inst2]);
-    const token = await seedToken('MEMBER');
+    const token = await seedToken({ role: 'MEMBER' });
 
     const res = await app.request(
       '/api/shifts/attendance?dates=2026-01-10,2026-01-11',
@@ -660,7 +627,7 @@ describe('GET /api/shifts/attendance', () => {
     const inst = await seedInstructor('山田', '太郎');
     await seedShift('2026-01-10', ski, fullDay, [inst]);
     await seedShift('2026-01-10', snb, fullDay, [inst]);
-    const token = await seedToken('MEMBER');
+    const token = await seedToken({ role: 'MEMBER' });
 
     const res = await app.request(
       `/api/shifts/attendance?dates=2026-01-10&departmentCode=${ski}`,
@@ -679,7 +646,7 @@ describe('GET /api/shifts/attendance', () => {
     const fullDay = await seedShiftType('終日');
     const inst = await seedInstructor('山田', '太郎');
     await seedShift('2026-01-10', ski, fullDay, [inst]);
-    const token = await seedToken('MEMBER');
+    const token = await seedToken({ role: 'MEMBER' });
 
     const res = await app.request(
       '/api/shifts/attendance?dates=2026-01-10,2026-01-11',
@@ -693,7 +660,7 @@ describe('GET /api/shifts/attendance', () => {
   });
 
   it('dates が不正形式・件数超過・未指定は 400 を返す', async () => {
-    const token = await seedToken('MEMBER');
+    const token = await seedToken({ role: 'MEMBER' });
 
     const missing = await app.request('/api/shifts/attendance', authHeader(token), envWith({}));
     expect(missing.status).toBe(400);
@@ -723,7 +690,7 @@ describe('GET /api/shifts/attendance', () => {
 
 describe('認証済み高コスト read の Rate Limit', () => {
   it('同一ユーザーが上限を超えて agenda を連続で取得すると 429 を返す', async () => {
-    const token = await seedToken('MEMBER');
+    const token = await seedToken({ role: 'MEMBER' });
     const reqEnv = envWith({ READ_RATE_LIMITER: makeRateLimiter(2) });
     const path = '/api/shifts/agenda?cursor=2026-01-10&direction=future';
 
@@ -737,8 +704,8 @@ describe('認証済み高コスト read の Rate Limit', () => {
   });
 
   it('ユーザーごとに別の上限を使う', async () => {
-    const tokenA = await seedToken('MEMBER');
-    const tokenB = await seedToken('MEMBER');
+    const tokenA = await seedToken({ role: 'MEMBER' });
+    const tokenB = await seedToken({ role: 'MEMBER' });
     const reqEnv = envWith({ READ_RATE_LIMITER: makeRateLimiter(1) });
     const path = '/api/shifts/agenda?cursor=2026-01-10&direction=future';
 
@@ -750,7 +717,7 @@ describe('認証済み高コスト read の Rate Limit', () => {
   });
 
   it('対象外の calendar は read limiter を参照しない', async () => {
-    const token = await seedToken('MEMBER');
+    const token = await seedToken({ role: 'MEMBER' });
     const reqEnv = envWith({ READ_RATE_LIMITER: makeRateLimiter(0) });
 
     const res = await app.request('/api/shifts/calendar?month=2026-01', authHeader(token), reqEnv);

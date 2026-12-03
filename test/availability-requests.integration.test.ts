@@ -9,7 +9,6 @@ import {
 import { availabilityRequestResponseSchema } from '../src/features/availability-requests/schema';
 import type { DepartmentCode } from '../src/features/departments/schema';
 import app from '../src/index';
-import { signJwt } from '../src/server/auth/jwt';
 import { createDb } from '../src/server/db/client';
 import {
   availabilityRequests,
@@ -24,20 +23,12 @@ import {
   users,
 } from '../src/server/db/schema';
 import type { Env } from '../src/server/types';
+import { authHeader, seedToken as seedUserJwt } from './fixtures/auth';
 
 const db = createDb(env.DB);
 
 async function seedToken(role: 'ADMIN' | 'MANAGER' | 'MEMBER'): Promise<string> {
-  const [user] = await db
-    .insert(users)
-    .values({ lineUserId: `line-${crypto.randomUUID()}`, displayName: role, role, isActive: true })
-    .returning();
-  if (!user) throw new Error('ユーザー作成失敗');
-  return signJwt(
-    { userId: user.id, displayName: user.displayName, role, isActive: true },
-    env.JWT_SECRET,
-    env.JWT_EXPIRES_IN,
-  );
+  return seedUserJwt({ role, displayName: role });
 }
 
 function call(token: string | null, method: string, path: string, body?: unknown) {
@@ -45,10 +36,9 @@ function call(token: string | null, method: string, path: string, body?: unknown
     path,
     {
       method,
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { cookie: `auth-token=${token}` } : {}),
-      },
+      ...(token
+        ? authHeader(token, { json: true })
+        : { headers: { 'Content-Type': 'application/json' } }),
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     },
     env as unknown as Env,

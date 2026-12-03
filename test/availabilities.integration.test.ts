@@ -7,7 +7,6 @@ import {
   availabilityStatusResponseSchema,
 } from '../src/features/availabilities/schema';
 import app from '../src/index';
-import { signJwt } from '../src/server/auth/jwt';
 import { createDb } from '../src/server/db/client';
 import {
   certifications,
@@ -21,17 +20,14 @@ import {
 } from '../src/server/db/schema';
 import type { Env } from '../src/server/types';
 import { interruptBeforeBatch } from './d1-interrupt';
+import { authHeader, seedToken } from './fixtures/auth';
 
 function envWith(overrides: Partial<Env>): Env {
   return { ...(env as unknown as Env), ...overrides };
 }
 
-function authHeader(token: string): RequestInit {
-  return { headers: { cookie: `auth-token=${token}`, 'Content-Type': 'application/json' } };
-}
-
 function authJsonRequest(token: string, body: unknown): RequestInit {
-  return { ...authHeader(token), body: JSON.stringify(body) };
+  return { ...authHeader(token, { json: true }), body: JSON.stringify(body) };
 }
 
 function dateOffset(days: number): string {
@@ -47,33 +43,6 @@ async function seedInstructor(): Promise<string> {
     .returning();
   if (!instructor) throw new Error('インストラクター作成失敗');
   return instructor.id;
-}
-
-async function seedToken(
-  role: 'ADMIN' | 'MANAGER' | 'MEMBER',
-  instructorId?: string,
-): Promise<string> {
-  const [user] = await createDb(env.DB)
-    .insert(users)
-    .values({
-      lineUserId: `line-${crypto.randomUUID()}`,
-      displayName: `テスト${role}`,
-      role,
-      isActive: true,
-      instructorId,
-    })
-    .returning();
-  if (!user) throw new Error('ユーザー作成失敗');
-  return signJwt(
-    {
-      userId: user.id,
-      displayName: user.displayName,
-      role,
-      isActive: true,
-    },
-    env.JWT_SECRET,
-    env.JWT_EXPIRES_IN,
-  );
 }
 
 async function assignInstructor(instructorId: string, date: string): Promise<void> {
@@ -114,7 +83,7 @@ describe('PUT /api/availabilities/me', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-11-13T03:00:00Z'));
     const instructorId = await seedInstructor();
-    const token = await seedToken('MEMBER', instructorId);
+    const token = await seedToken({ role: 'MEMBER', instructorId: instructorId });
     const changes = Array.from({ length: count }, (_, index) => ({
       date: new Date(Date.UTC(2027, 0, index + 1)).toISOString().slice(0, 10),
       type: 'AVAILABLE',
@@ -141,7 +110,7 @@ describe('PUT /api/availabilities/me', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-11-12T15:00:00Z'));
     const instructorId = await seedInstructor();
-    const token = await seedToken('MEMBER', instructorId);
+    const token = await seedToken({ role: 'MEMBER', instructorId: instructorId });
     const response = await app.request(
       '/api/availabilities/me',
       {
@@ -162,7 +131,7 @@ describe('PUT /api/availabilities/me', () => {
 
   it('本人の申告を差分で原子的に作成・更新する', async () => {
     const instructorId = await seedInstructor();
-    const token = await seedToken('MEMBER', instructorId);
+    const token = await seedToken({ role: 'MEMBER', instructorId: instructorId });
     const firstDate = dateOffset(3);
     const secondDate = dateOffset(4);
 
@@ -198,7 +167,7 @@ describe('PUT /api/availabilities/me', () => {
 
     const list = await app.request(
       `/api/availabilities/me?from=${firstDate}&to=${secondDate}`,
-      authHeader(token),
+      authHeader(token, { json: true }),
       envWith({}),
     );
     expect(list.status).toBe(200);
@@ -211,7 +180,7 @@ describe('PUT /api/availabilities/me', () => {
 
   it('3状態の間で切り替えてもメモを保持できる', async () => {
     const instructorId = await seedInstructor();
-    const token = await seedToken('MEMBER', instructorId);
+    const token = await seedToken({ role: 'MEMBER', instructorId: instructorId });
     const date = dateOffset(3);
     const put = (type: string, note?: string | null) =>
       app.request(
@@ -222,7 +191,7 @@ describe('PUT /api/availabilities/me', () => {
     const read = async () => {
       const res = await app.request(
         `/api/availabilities/me?from=${date}&to=${date}`,
-        authHeader(token),
+        authHeader(token, { json: true }),
         envWith({}),
       );
       return availabilityListResponseSchema.parse(await res.json()).availabilities;
@@ -236,7 +205,7 @@ describe('PUT /api/availabilities/me', () => {
 
   it('type: null による解除は拒否し、既存の申告とメモを変えない', async () => {
     const instructorId = await seedInstructor();
-    const token = await seedToken('MEMBER', instructorId);
+    const token = await seedToken({ role: 'MEMBER', instructorId: instructorId });
     const date = dateOffset(3);
     await app.request(
       '/api/availabilities/me',
@@ -256,7 +225,7 @@ describe('PUT /api/availabilities/me', () => {
 
     const list = await app.request(
       `/api/availabilities/me?from=${date}&to=${date}`,
-      authHeader(token),
+      authHeader(token, { json: true }),
       envWith({}),
     );
     expect(availabilityListResponseSchema.parse(await list.json()).availabilities).toEqual([
@@ -266,7 +235,7 @@ describe('PUT /api/availabilities/me', () => {
 
   it('過去日と本人の割当済み日は拒否し、書き込みを残さない', async () => {
     const instructorId = await seedInstructor();
-    const token = await seedToken('MEMBER', instructorId);
+    const token = await seedToken({ role: 'MEMBER', instructorId: instructorId });
     const lockedDate = dateOffset(5);
     await assignInstructor(instructorId, lockedDate);
 
@@ -298,7 +267,7 @@ describe('PUT /api/availabilities/me', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-11-13T03:00:00Z'));
     const instructorId = await seedInstructor();
-    const token = await seedToken('MEMBER', instructorId);
+    const token = await seedToken({ role: 'MEMBER', instructorId: instructorId });
     await createDb(env.DB)
       .insert(instructorAvailabilities)
       .values({
@@ -333,7 +302,7 @@ describe('PUT /api/availabilities/me', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-11-13T03:00:00Z'));
     const instructorId = await seedInstructor();
-    const token = await seedToken('MEMBER', instructorId);
+    const token = await seedToken({ role: 'MEMBER', instructorId: instructorId });
     const db = createDb(env.DB);
     await db.insert(instructorAvailabilities).values([
       { instructorId, date: new Date('2026-11-14T00:00:00Z'), type: 'AVOID', note: '先頭の日' },
@@ -384,7 +353,7 @@ describe('PUT /api/availabilities/me', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-11-13T03:00:00Z'));
     const instructorId = await seedInstructor();
-    const token = await seedToken('MEMBER', instructorId);
+    const token = await seedToken({ role: 'MEMBER', instructorId: instructorId });
     const interruption = interruptBeforeBatch(env.DB, async () => {
       await env.DB.exec(
         "CREATE TRIGGER test_unknown_availability_error BEFORE INSERT ON instructor_availabilities BEGIN SELECT RAISE(ABORT, 'test_unknown_db_error'); END",
@@ -413,7 +382,7 @@ describe('PUT /api/availabilities/me', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-07-17T14:59:59.999Z'));
     const instructorId = await seedInstructor();
-    const token = await seedToken('MEMBER', instructorId);
+    const token = await seedToken({ role: 'MEMBER', instructorId: instructorId });
 
     const beforeMidnight = await app.request(
       '/api/availabilities/me',
@@ -444,7 +413,7 @@ describe('PUT /api/availabilities/me', () => {
   it('ボディの instructorId を無視し、JWT に紐づく本人だけを更新する', async () => {
     const instructorId = await seedInstructor();
     const otherInstructorId = await seedInstructor();
-    const token = await seedToken('MEMBER', instructorId);
+    const token = await seedToken({ role: 'MEMBER', instructorId: instructorId });
     const date = dateOffset(3);
 
     const res = await app.request(
@@ -470,8 +439,8 @@ describe('GET /api/availabilities', () => {
   it('本人取得には lockedDates を含め、管理者は全員分を閲覧できる', async () => {
     const instructorId = await seedInstructor();
     const otherInstructorId = await seedInstructor();
-    const memberToken = await seedToken('MEMBER', instructorId);
-    const managerToken = await seedToken('MANAGER');
+    const memberToken = await seedToken({ role: 'MEMBER', instructorId: instructorId });
+    const managerToken = await seedToken({ role: 'MANAGER' });
     const date = dateOffset(3);
     const lockedDate = dateOffset(4);
     await createDb(env.DB)
@@ -494,7 +463,7 @@ describe('GET /api/availabilities', () => {
 
     const me = await app.request(
       `/api/availabilities/me?from=${date}&to=${lockedDate}`,
-      authHeader(memberToken),
+      authHeader(memberToken, { json: true }),
       envWith({}),
     );
     expect(me.status).toBe(200);
@@ -504,7 +473,7 @@ describe('GET /api/availabilities', () => {
 
     const all = await app.request(
       `/api/availabilities?from=${date}&to=${lockedDate}`,
-      authHeader(managerToken),
+      authHeader(managerToken, { json: true }),
       envWith({}),
     );
     expect(all.status).toBe(200);
@@ -512,7 +481,7 @@ describe('GET /api/availabilities', () => {
 
     const filtered = await app.request(
       `/api/availabilities?from=${date}&to=${lockedDate}&instructorId=${otherInstructorId}`,
-      authHeader(managerToken),
+      authHeader(managerToken, { json: true }),
       envWith({}),
     );
     expect(filtered.status).toBe(200);
@@ -523,13 +492,13 @@ describe('GET /api/availabilities', () => {
 
   it('MEMBER の全員閲覧とインストラクター未連携の本人操作を拒否する', async () => {
     const instructorId = await seedInstructor();
-    const memberToken = await seedToken('MEMBER', instructorId);
-    const unlinkedToken = await seedToken('MEMBER');
+    const memberToken = await seedToken({ role: 'MEMBER', instructorId: instructorId });
+    const unlinkedToken = await seedToken({ role: 'MEMBER' });
     const date = dateOffset(3);
 
     const all = await app.request(
       `/api/availabilities?from=${date}&to=${date}`,
-      authHeader(memberToken),
+      authHeader(memberToken, { json: true }),
       envWith({}),
     );
     expect(all.status).toBe(403);
@@ -538,7 +507,7 @@ describe('GET /api/availabilities', () => {
 
     const me = await app.request(
       `/api/availabilities/me?from=${date}&to=${date}`,
-      authHeader(unlinkedToken),
+      authHeader(unlinkedToken, { json: true }),
       envWith({}),
     );
     expect(me.status).toBe(403);
@@ -628,7 +597,11 @@ describe('GET /api/availabilities/status', () => {
   }
 
   async function requestStatus(token: string, query: string): Promise<Response> {
-    return app.request(`/api/availabilities/status?${query}`, authHeader(token), envWith({}));
+    return app.request(
+      `/api/availabilities/status?${query}`,
+      authHeader(token, { json: true }),
+      envWith({}),
+    );
   }
 
   async function fetchStatus(token: string, from: string, to: string) {
@@ -642,7 +615,7 @@ describe('GET /api/availabilities/status', () => {
     ['MANAGER', 200],
     ['MEMBER', 403],
   ] as const)('%s には %i を返す', async (role, status) => {
-    const token = await seedToken(role);
+    const token = await seedToken({ role });
     const response = await requestStatus(token, 'departmentCode=ski&from=2026-12-01&to=2026-12-31');
     expect(response.status).toBe(status);
   });
@@ -669,12 +642,12 @@ describe('GET /api/availabilities/status', () => {
     ['部門なし', 'from=2026-12-01&to=2026-12-10', 400],
     ['未知の部門', 'departmentCode=skate&from=2026-12-01&to=2026-12-10', 400],
   ])('%s は %i を返す', async (_label, query, status) => {
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
     expect((await requestStatus(token, query)).status).toBe(status);
   });
 
   it('対象は部門の資格を持つ ACTIVE のインストラクターで、複数資格でも1人1行にする', async () => {
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
     const ski = await seedCertification('ski');
     const skiSecond = await seedCertification('ski');
     const snowboard = await seedCertification('snowboard');
@@ -697,7 +670,7 @@ describe('GET /api/availabilities/status', () => {
   });
 
   it('申告日と全部門の公開済み配置日を、重複なく除いて数える', async () => {
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
     const ski = await seedCertification('ski');
     const instructorId = await seedMember({}, [ski]);
     // 申告のみ
@@ -719,7 +692,7 @@ describe('GET /api/availabilities/status', () => {
   });
 
   it('日本時間の当日から終了日までを数え、0日の人も返す', async () => {
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
     const ski = await seedCertification('ski');
     const instructorId = await seedMember({}, [ski]);
     await declare(instructorId, '2026-12-03');
@@ -735,7 +708,7 @@ describe('GET /api/availabilities/status', () => {
   });
 
   it('期間がすべて過去なら集計対象日なしを返す', async () => {
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
     await seedMember({}, [await seedCertification('ski')]);
 
     const body = await fetchStatus(token, '2026-12-01', '2026-12-02');
@@ -744,12 +717,12 @@ describe('GET /api/availabilities/status', () => {
   });
 
   it('有効ユーザーが紐づく場合だけ LINE 連携済みにする', async () => {
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
     const ski = await seedCertification('ski');
     const linked = await seedMember({}, [ski]);
     const unlinked = await seedMember({}, [ski]);
     const inactive = await seedMember({}, [ski]);
-    await seedToken('MEMBER', linked);
+    await seedToken({ role: 'MEMBER', instructorId: linked });
     await createDb(env.DB).insert(users).values({
       lineUserId: 'line-inactive',
       displayName: '無効ユーザー',
@@ -765,7 +738,7 @@ describe('GET /api/availabilities/status', () => {
   });
 
   it('未入力の多い順、氏名の読み順、ID 順に並べる', async () => {
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
     const ski = await seedCertification('ski');
     // 漢字の並びと読みの並びが一致しないデータにする
     await seedMember(

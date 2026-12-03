@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { staffingRequirementListSchema } from '../src/features/shifts/schema';
 import app from '../src/index';
-import { signJwt } from '../src/server/auth/jwt';
 import { createDb } from '../src/server/db/client';
 import {
   departmentShiftTypes,
@@ -14,6 +13,7 @@ import {
   users,
 } from '../src/server/db/schema';
 import type { Env } from '../src/server/types';
+import { authHeader, seedToken } from './fixtures/auth';
 
 /**
  * 必要人数（shift_staffing_requirements）の統合テスト（実 D1）。
@@ -27,39 +27,13 @@ function envWith(): Env {
 function jsonRequest(token: string, body: unknown): RequestInit {
   return {
     method: 'PUT',
-    headers: { cookie: `auth-token=${token}`, 'Content-Type': 'application/json' },
+    ...authHeader(token, { json: true }),
     body: JSON.stringify(body),
   };
 }
 
 function getRequest(token: string): RequestInit {
-  return { headers: { cookie: `auth-token=${token}` } };
-}
-
-async function seedToken(role: 'MANAGER' | 'MEMBER'): Promise<string> {
-  const db = createDb(env.DB);
-  const [user] = await db
-    .insert(users)
-    .values({
-      lineUserId: `line-${crypto.randomUUID()}`,
-      displayName: `テスト${role}`,
-      role,
-      isActive: true,
-    })
-    .returning();
-  if (!user) {
-    throw new Error('seedToken: user insert failed');
-  }
-  return await signJwt(
-    {
-      userId: user.id,
-      displayName: user.displayName,
-      role,
-      isActive: true,
-    },
-    env.JWT_SECRET,
-    env.JWT_EXPIRES_IN,
-  );
+  return authHeader(token);
 }
 
 async function seedShiftType(name = '一般レッスン', skiOnly = false): Promise<string> {
@@ -117,7 +91,7 @@ beforeEach(async () => {
 
 describe('必要人数の保存と取得', () => {
   it('保存した必要人数を月指定で再取得できる（他月は含まれない）', async () => {
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
     const shiftTypeId = await seedShiftType();
     const res = await put(token, {
       month: '2027-01',
@@ -142,7 +116,7 @@ describe('必要人数の保存と取得', () => {
   });
 
   it('同じ枠への再保存は更新になり、null で行が消える', async () => {
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
     const shiftTypeId = await seedShiftType();
     const base = { month: '2027-01', departmentCode: 'ski', cells: [] };
     await put(token, {
@@ -164,7 +138,7 @@ describe('必要人数の保存と取得', () => {
   });
 
   it('必要人数だけの保存は既存の割り当てに触れない', async () => {
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
     const shiftTypeId = await seedShiftType();
     const instructorId = await seedInstructor();
     const month = { month: '2027-01', departmentCode: 'ski' };
@@ -184,7 +158,7 @@ describe('必要人数の保存と取得', () => {
   });
 
   it('全員を外しても必要人数のある Shift は残る', async () => {
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
     const shiftTypeId = await seedShiftType();
     const instructorId = await seedInstructor();
     const month = { month: '2027-01', departmentCode: 'ski' };
@@ -204,7 +178,7 @@ describe('必要人数の保存と取得', () => {
   });
 
   it('必要人数の行がない既存 Shift は未設定のまま（0名や充足とみなされない）', async () => {
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
     const shiftTypeId = await seedShiftType();
     const instructorId = await seedInstructor();
     await put(token, {
@@ -225,7 +199,7 @@ describe('必要人数の入力検証と認可', () => {
   ];
 
   it.each(invalidCases)('%s は 400 で拒否し何も保存しない', async (_name, build) => {
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
     const shiftTypeId = await seedShiftType();
     const res = await put(token, {
       month: '2027-01',
@@ -238,7 +212,7 @@ describe('必要人数の入力検証と認可', () => {
   });
 
   it('部門で利用できないシフト種別は 400', async () => {
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
     const shiftTypeId = await seedShiftType('スキー専用', true);
     const res = await put(token, {
       month: '2027-01',
@@ -249,7 +223,7 @@ describe('必要人数の入力検証と認可', () => {
   });
 
   it('MEMBER は取得も保存も拒否される', async () => {
-    const token = await seedToken('MEMBER');
+    const token = await seedToken({ role: 'MEMBER' });
     const shiftTypeId = await seedShiftType();
     const getRes = await app.request(
       '/api/shifts/requirements?month=2027-01',
@@ -266,7 +240,7 @@ describe('必要人数の入力検証と認可', () => {
   });
 
   it('month が不正なら 400', async () => {
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
     const res = await app.request(
       '/api/shifts/requirements?month=2027-13',
       getRequest(token),
@@ -284,7 +258,7 @@ describe('シフト保存・公開の上限', () => {
   afterEach(() => vi.useRealTimers());
 
   it.each(['cells', 'requirements'] as const)('%s は31件まで保存できる', async (field) => {
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
     const shiftTypeId = await seedShiftType();
     const items = Array.from({ length: 31 }, (_, index) => ({
       date: `2027-01-${String(index + 1).padStart(2, '0')}`,
@@ -304,7 +278,7 @@ describe('シフト保存・公開の上限', () => {
   });
 
   it.each(['cells', 'requirements'] as const)('%s の32件以上は保存せず400', async (field) => {
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
     const shiftTypeId = await seedShiftType();
     const items = Array.from({ length: 101 }, (_, index) => ({
       date: `2027-01-${String((index % 31) + 1).padStart(2, '0')}`,
@@ -330,7 +304,7 @@ describe('シフト保存・公開の上限', () => {
   it.each(['cells', 'requirements', 'both'])(
     '複数種別が %s にある場合は保存せず400',
     async (field) => {
-      const token = await seedToken('MANAGER');
+      const token = await seedToken({ role: 'MANAGER' });
       const first = await seedShiftType('午前');
       const second = await seedShiftType('午後');
       const cells = [first, second].map((shiftTypeId) => ({
@@ -357,7 +331,7 @@ describe('シフト保存・公開の上限', () => {
   );
 
   it('同一種別の割当と必要人数を31件ずつ同時に保存できる', async () => {
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
     const shiftTypeId = await seedShiftType();
     const items = Array.from({ length: 31 }, (_, index) => ({
       date: `2027-01-${String(index + 1).padStart(2, '0')}`,
@@ -379,7 +353,7 @@ describe('シフト保存・公開の上限', () => {
     ['2027-12-01', 400],
     ['9999-12-31', 400],
   ] as const)('%s の割当・必要人数保存と公開は %i', async (date, status) => {
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
     const shiftTypeId = await seedShiftType();
     const base = { month: date.slice(0, 7), departmentCode: 'ski' };
     const save = await put(token, {
@@ -421,7 +395,7 @@ describe('必要人数だけの保存でも古い画面の内容は上書きし�
 
   /** 2日分の枠（1日目は担当者・備考つき）を保存しておく */
   async function seedDays() {
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
     const shiftTypeId = await seedShiftType();
     const instructorId = await seedInstructor();
     const saved = await put(token, {

@@ -2,6 +2,7 @@
  * お知らせの返信メッセージを組み立てる。
  */
 
+import { JST_OFFSET_MS, WEEKDAY_LABELS } from '@/lib/date';
 import type { FlexBox, FlexComponent, LineMessage } from '@/server/line/message';
 
 /** タイトルの上限（UTF-16 コード単位） */
@@ -9,8 +10,6 @@ const MAX_TITLE_LENGTH = 100;
 /** 本文の上限（UTF-16 コード単位） */
 const MAX_BODY_LENGTH = 500;
 const ELLIPSIS = '…';
-const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
-const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
 
 /** 返信に表示する通知1件。リンクは返信に含めないため受け取らない */
 type Announcement = { title: string; body: string; createdAt: Date };
@@ -43,7 +42,7 @@ function formatDateTime(date: Date): string {
   // UTC の各値が日本時間の値になるようにずらす
   const jst = new Date(date.getTime() + JST_OFFSET_MS);
   const time = jst.toISOString().slice(11, 16);
-  return `${jst.getUTCMonth() + 1}/${jst.getUTCDate()}（${WEEKDAYS[jst.getUTCDay()]}）${time}`;
+  return `${jst.getUTCMonth() + 1}/${jst.getUTCDate()}（${WEEKDAY_LABELS[jst.getUTCDay()]}）${time}`;
 }
 
 /** 通知1件分（タイトル、通知日時、本文）を作る。 */

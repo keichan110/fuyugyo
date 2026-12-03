@@ -4,6 +4,7 @@ import type { BatchItem } from 'drizzle-orm/batch';
 import { loadUnansweredSummary } from '@/features/availabilities/answer-status/api';
 import { DEPARTMENT_LABELS, departmentCodeSchema } from '@/features/departments/schema';
 import { notificationInputSchema, type NotificationInput } from '@/features/notifications/schema';
+import { formatDate, parseDate } from '@/lib/date';
 import { scheduleToday } from '@/lib/schedule-date-range';
 import type { Database } from '@/server/db/client';
 import { availabilityRequests, notifications } from '@/server/db/schema';
@@ -16,11 +17,7 @@ const BATCH_SIZE = 50;
 
 /** 今日が締切の何日前かを返す。 */
 function daysUntil(deadline: string, today: string): number {
-  return (
-    (new Date(`${deadline}T00:00:00.000Z`).getTime() -
-      new Date(`${today}T00:00:00.000Z`).getTime()) /
-    (24 * 60 * 60 * 1000)
-  );
+  return (parseDate(deadline).getTime() - parseDate(today).getTime()) / (24 * 60 * 60 * 1000);
 }
 
 /**
@@ -108,12 +105,12 @@ export async function runAvailabilityReminders(
   const requests = await db.select().from(availabilityRequests);
   const results = await Promise.all(
     requests.map(async (request) => {
-      const deadline = request.deadlineDate.toISOString().slice(0, 10);
+      const deadline = formatDate(request.deadlineDate);
       const stage = resolveReminderStage(deadline, today);
       if (!stage) return null;
 
-      const startDate = request.startDate.toISOString().slice(0, 10);
-      const endDate = request.endDate.toISOString().slice(0, 10);
+      const startDate = formatDate(request.startDate);
+      const endDate = formatDate(request.endDate);
       const departmentCode = departmentCodeSchema.parse(request.departmentCode);
       const countFrom = startDate > today ? startDate : today;
       if (countFrom > endDate) return null;

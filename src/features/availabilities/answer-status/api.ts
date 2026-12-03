@@ -1,7 +1,7 @@
 import { and, eq, gte, lte } from 'drizzle-orm';
 
 import type { DepartmentCode } from '@/features/departments/schema';
-import { addDays } from '@/features/shifts/view-utils';
+import { addDays, formatDate, parseDate } from '@/lib/date';
 import type { Database } from '@/server/db/client';
 import {
   certifications,
@@ -17,16 +17,6 @@ import type { AvailabilityStatusInstructor } from '../schema';
 
 /** 回答状況の1名分。催促の宛先判定のため、連携済みの有効ユーザー ID も持つ。 */
 export type AnswerStatusEntry = AvailabilityStatusInstructor & { linkedUserId: string | null };
-
-/** YYYY-MM-DD 文字列を UTC 0時の Date に正規化する。 */
-export function parseDate(date: string): Date {
-  return new Date(`${date}T00:00:00.000Z`);
-}
-
-/** Date を API 境界で用いる YYYY-MM-DD に整形する（UTC 基準）。 */
-export function formatDate(date: Date): string {
-  return date.toISOString().slice(0, 10);
-}
 
 /** 開始日から終了日まで（両端を含む）の日数を返す。 */
 export function countDays(from: Date, to: Date): number {

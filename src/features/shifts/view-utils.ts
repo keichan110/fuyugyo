@@ -1,26 +1,14 @@
 import JapaneseHolidays from 'japanese-holidays';
 
+import { addDays, formatDate, parseDate, WEEKDAY_LABELS } from '@/lib/date';
+
+// 既存の import 互換性のため、日付ユーティリティを再エクスポートする
+export { addDays, formatDate, parseDate, WEEKDAY_LABELS };
+
 /**
  * 表示ビュー（週次/月次）の日付計算ユーティリティ。
  * 期間計算・整形は UTC 基準で行い、サーバー側の日付正規化（`T00:00:00.000Z`）と一致させる。
  */
-
-/** YYYY-MM-DD を UTC 0時の Date に変換する */
-export function parseDate(dateStr: string): Date {
-  return new Date(`${dateStr}T00:00:00.000Z`);
-}
-
-/** Date を YYYY-MM-DD（UTC 基準）へ整形する */
-export function formatDate(date: Date): string {
-  return date.toISOString().slice(0, 10);
-}
-
-/** YYYY-MM-DD に days 日加算した YYYY-MM-DD を返す */
-export function addDays(dateStr: string, days: number): string {
-  const d = parseDate(dateStr);
-  d.setUTCDate(d.getUTCDate() + days);
-  return formatDate(d);
-}
 
 /** YYYY-MM に months ヶ月加算した YYYY-MM を返す */
 export function addMonths(month: string, months: number): string {
@@ -35,9 +23,6 @@ export function addMonths(month: string, months: number): string {
 export function toMonth(dateStr: string): string {
   return dateStr.slice(0, 7);
 }
-
-/** 曜日ラベル（日〜土） */
-export const WEEKDAY_LABELS = ['日', '月', '火', '水', '木', '金', '土'] as const;
 
 /** YYYY-MM-DD の曜日インデックス（0=日）を返す */
 export function weekdayIndex(dateStr: string): number {

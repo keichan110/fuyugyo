@@ -1,3 +1,5 @@
+import { JST_OFFSET_MS } from '@/lib/date';
+
 import type { Condition, DaySummary } from './daily';
 
 /** 天気の表示ラベル（アイコンのアクセシブルラベルに使う） */
@@ -95,7 +97,7 @@ export function formatFetchedAt(date: Date): string {
  * @returns 時刻ラベル
  */
 export function formatStepTimeLabel(time: Date, stepHours: number): string {
-  const startHour = new Date(time.getTime() + 9 * 60 * 60 * 1000).getUTCHours();
+  const startHour = new Date(time.getTime() + JST_OFFSET_MS).getUTCHours();
   if (stepHours <= 1) return `${startHour}時`;
   return `${startHour}–${(startHour + stepHours) % 24}時`;
 }

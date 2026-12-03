@@ -11,6 +11,8 @@
  *   （目安として割り切る）
  */
 
+import { JST_OFFSET_MS } from '@/lib/date';
+
 export const CONDITIONS = ['clear', 'cloudy', 'rain', 'sleet', 'snow'] as const;
 export type Condition = (typeof CONDITIONS)[number];
 
@@ -86,8 +88,6 @@ export type DaySummary = {
   precipitationMm: number | null;
   windMaxMs: number | null;
 };
-
-const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
 
 // 窓の定義（開始時刻の hour で判定。MORNING_START <= hour < AFTERNOON_START が午前）
 const MORNING_START_HOUR = 8;

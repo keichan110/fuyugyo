@@ -6,6 +6,7 @@ import { validator } from 'hono/validator';
 
 import { departmentCodeSchema } from '@/features/departments/schema';
 import { dateStringSchema } from '@/features/shifts/schema';
+import { formatDate, isValidCalendarDate, parseDate } from '@/lib/date';
 import { scheduleMaximumDate, scheduleToday } from '@/lib/schedule-date-range';
 import { resolveInstructorId } from '@/server/auth/resolve-instructor-id';
 import { createDb } from '@/server/db/client';
@@ -14,20 +15,8 @@ import { rethrowShiftWriteError } from '@/server/db/shift-writes';
 import { requireAuth, requireRole, type AuthVariables } from '@/server/middleware/auth';
 import type { Env } from '@/server/types';
 
-import { countDays, formatDate, loadAnswerStatus, parseDate } from './answer-status/api';
+import { countDays, loadAnswerStatus } from './answer-status/api';
 import { AVAILABILITY_STATUS_MAX_DAYS, updateMyAvailabilitiesSchema } from './schema';
-
-/** YYYY-MM-DD が実在する暦日か判定する。 */
-function isValidCalendarDate(value: string): boolean {
-  const [yearString, monthString, dayString] = value.split('-');
-  const year = Number(yearString);
-  const month = Number(monthString);
-  const day = Number(dayString);
-  const date = new Date(Date.UTC(year, month - 1, day));
-  return (
-    date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
-  );
-}
 
 /** クエリの期間を検証し、UTC 0時に正規化して返す。 */
 function parseRange(from: string | undefined, to: string | undefined): { from: Date; to: Date } {

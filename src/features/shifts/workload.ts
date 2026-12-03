@@ -1,3 +1,5 @@
+import { addDays, formatDate, parseDate } from '@/lib/date';
+
 import { SEASON_END_MONTH, SEASON_START_MONTH } from './season';
 
 /**
@@ -145,12 +147,12 @@ export function computeWorkStreak(
   let from = baseDate;
   let to = baseDate;
   for (;;) {
-    const prev = addDaysToDate(from, -1);
+    const prev = addDays(from, -1);
     if (prev < season.from || !dates.has(prev)) break;
     from = prev;
   }
   for (;;) {
-    const next = addDaysToDate(to, 1);
+    const next = addDays(to, 1);
     if (next > season.to || !dates.has(next)) break;
     to = next;
   }
@@ -180,11 +182,11 @@ export function computeWorkWeekStreak(
   let fromWeekStart = base;
   let toWeekStart = base;
   // 週の月曜日同士を7日刻みで辿り、勤務のない週で止める
-  while (weekStarts.has(addDaysToDate(fromWeekStart, -7))) {
-    fromWeekStart = addDaysToDate(fromWeekStart, -7);
+  while (weekStarts.has(addDays(fromWeekStart, -7))) {
+    fromWeekStart = addDays(fromWeekStart, -7);
   }
-  while (weekStarts.has(addDaysToDate(toWeekStart, 7))) {
-    toWeekStart = addDaysToDate(toWeekStart, 7);
+  while (weekStarts.has(addDays(toWeekStart, 7))) {
+    toWeekStart = addDays(toWeekStart, 7);
   }
   return { weeks: daysBetween(fromWeekStart, toWeekStart) / 7 + 1, fromWeekStart, toWeekStart };
 }
@@ -330,21 +332,6 @@ function cellAssignmentKey(departmentCode: string, date: string, shiftTypeId: st
   return `${departmentCode}:${date}:${shiftTypeId}`;
 }
 
-function parseDate(dateStr: string): Date {
-  return new Date(`${dateStr}T00:00:00.000Z`);
-}
-
-function formatDate(date: Date): string {
-  return date.toISOString().slice(0, 10);
-}
-
-/** YYYY-MM-DD に日数を加算した YYYY-MM-DD を返す（UTC 基準） */
-function addDaysToDate(dateStr: string, days: number): string {
-  const date = parseDate(dateStr);
-  date.setUTCDate(date.getUTCDate() + days);
-  return formatDate(date);
-}
-
 /** 2つの YYYY-MM-DD の暦日差（to - from） */
 function daysBetween(from: string, to: string): number {
   return Math.round((parseDate(to).getTime() - parseDate(from).getTime()) / 86_400_000);
@@ -353,5 +340,5 @@ function daysBetween(from: string, to: string): number {
 /** 日付を含む週の月曜日（月曜始まり）を返す */
 function weekStartOf(dateStr: string): string {
   const weekday = parseDate(dateStr).getUTCDay();
-  return addDaysToDate(dateStr, -((weekday + 6) % 7));
+  return addDays(dateStr, -((weekday + 6) % 7));
 }

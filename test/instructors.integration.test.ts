@@ -10,7 +10,6 @@ import {
   instructorWithCertificationsSchema,
 } from '../src/features/instructors/schema';
 import app from '../src/index';
-import { signJwt } from '../src/server/auth/jwt';
 import { createDb } from '../src/server/db/client';
 import {
   certifications,
@@ -19,6 +18,7 @@ import {
   users,
 } from '../src/server/db/schema';
 import type { Env } from '../src/server/types';
+import { authHeader, seedToken } from './fixtures/auth';
 
 /**
  * Instructor CRUD・M:N・部門別抽出の統合テスト（実 D1）。
@@ -29,65 +29,16 @@ function envWith(overrides: Partial<Env>): Env {
   return { ...(env as unknown as Env), ...overrides };
 }
 
-function authHeader(token: string): RequestInit {
-  return { headers: { cookie: `auth-token=${token}`, 'Content-Type': 'application/json' } };
-}
-
 function authJsonRequest(token: string, body: unknown): RequestInit {
-  return {
-    headers: { cookie: `auth-token=${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  };
+  return { ...authHeader(token, { json: true }), body: JSON.stringify(body) };
 }
 
 async function seedManagerToken(): Promise<string> {
-  const db = createDb(env.DB);
-  const [user] = await db
-    .insert(users)
-    .values({
-      lineUserId: `line-${crypto.randomUUID()}`,
-      displayName: 'テストマネージャー',
-      role: 'MANAGER',
-      isActive: true,
-    })
-    .returning();
-  if (!user) throw new Error('seedManagerToken: user insert failed');
-
-  return await signJwt(
-    {
-      userId: user.id,
-      displayName: user.displayName,
-      role: 'MANAGER',
-      isActive: true,
-    },
-    env.JWT_SECRET,
-    env.JWT_EXPIRES_IN,
-  );
+  return seedToken({ role: 'MANAGER', displayName: 'テストマネージャー' });
 }
 
 async function seedMemberToken(): Promise<string> {
-  const db = createDb(env.DB);
-  const [user] = await db
-    .insert(users)
-    .values({
-      lineUserId: `line-${crypto.randomUUID()}`,
-      displayName: 'テストメンバー',
-      role: 'MEMBER',
-      isActive: true,
-    })
-    .returning();
-  if (!user) throw new Error('seedMemberToken: user insert failed');
-
-  return await signJwt(
-    {
-      userId: user.id,
-      displayName: user.displayName,
-      role: 'MEMBER',
-      isActive: true,
-    },
-    env.JWT_SECRET,
-    env.JWT_EXPIRES_IN,
-  );
+  return seedToken({ role: 'MEMBER', displayName: 'テストメンバー' });
 }
 
 async function seedDepartment(name = 'スキー'): Promise<string> {
@@ -140,7 +91,11 @@ describe('GET /api/instructors', () => {
 
   it('インストラクターが0件のとき空配列を返す', async () => {
     const token = await seedManagerToken();
-    const res = await app.request('/api/instructors', authHeader(token), envWith({}));
+    const res = await app.request(
+      '/api/instructors',
+      authHeader(token, { json: true }),
+      envWith({}),
+    );
 
     expect(res.status).toBe(200);
     const body = instructorListSchema.parse(await res.json());
@@ -152,7 +107,11 @@ describe('GET /api/instructors', () => {
     await seedInstructor('鈴木', '花子', 'INACTIVE');
 
     const token = await seedManagerToken();
-    const res = await app.request('/api/instructors', authHeader(token), envWith({}));
+    const res = await app.request(
+      '/api/instructors',
+      authHeader(token, { json: true }),
+      envWith({}),
+    );
 
     expect(res.status).toBe(200);
     const body = instructorListSchema.parse(await res.json());
@@ -167,7 +126,7 @@ describe('GET /api/instructors', () => {
     const token = await seedManagerToken();
     const res = await app.request(
       '/api/instructors?status=INACTIVE',
-      authHeader(token),
+      authHeader(token, { json: true }),
       envWith({}),
     );
 
@@ -186,7 +145,11 @@ describe('GET /api/instructors', () => {
     await db.insert(instructorCertifications).values({ instructorId, certificationId: certId });
 
     const token = await seedManagerToken();
-    const res = await app.request('/api/instructors', authHeader(token), envWith({}));
+    const res = await app.request(
+      '/api/instructors',
+      authHeader(token, { json: true }),
+      envWith({}),
+    );
 
     expect(res.status).toBe(200);
     const body = instructorListSchema.parse(await res.json());
@@ -204,7 +167,11 @@ describe('GET /api/instructors', () => {
     await seedInstructor();
 
     const token = await seedManagerToken();
-    const res = await app.request('/api/instructors', authHeader(token), envWith({}));
+    const res = await app.request(
+      '/api/instructors',
+      authHeader(token, { json: true }),
+      envWith({}),
+    );
 
     expect(res.status).toBe(200);
     const body = instructorListSchema.parse(await res.json());
@@ -222,7 +189,11 @@ describe('GET /api/instructors', () => {
     await db.update(certifications).set({ isActive: false }).where(eq(certifications.id, certId));
 
     const token = await seedManagerToken();
-    const res = await app.request('/api/instructors', authHeader(token), envWith({}));
+    const res = await app.request(
+      '/api/instructors',
+      authHeader(token, { json: true }),
+      envWith({}),
+    );
 
     expect(res.status).toBe(200);
     const body = instructorListSchema.parse(await res.json());
@@ -244,7 +215,7 @@ describe('GET /api/instructors/:id', () => {
     const token = await seedManagerToken();
     const res = await app.request(
       `/api/instructors/${instructorId}`,
-      authHeader(token),
+      authHeader(token, { json: true }),
       envWith({}),
     );
 
@@ -260,7 +231,7 @@ describe('GET /api/instructors/:id', () => {
     const token = await seedManagerToken();
     const res = await app.request(
       '/api/instructors/nonexistent-id',
-      authHeader(token),
+      authHeader(token, { json: true }),
       envWith({}),
     );
     expect(res.status).toBe(404);
@@ -540,7 +511,7 @@ describe('DELETE /api/instructors/:id/certifications/:certId', () => {
     const token = await seedManagerToken();
     const res = await app.request(
       `/api/instructors/${instructorId}/certifications/${certId}`,
-      { method: 'DELETE', ...authHeader(token) },
+      { method: 'DELETE', ...authHeader(token, { json: true }) },
       envWith({}),
     );
     expect(res.status).toBe(200);
@@ -548,7 +519,7 @@ describe('DELETE /api/instructors/:id/certifications/:certId', () => {
     // 解除後は再度 GET /:id で certifications が空になる
     const detailRes = await app.request(
       `/api/instructors/${instructorId}`,
-      authHeader(token),
+      authHeader(token, { json: true }),
       envWith({}),
     );
     const detail = instructorWithCertificationsSchema.parse(await detailRes.json());
@@ -567,7 +538,7 @@ describe('DELETE /api/instructors/:id/certifications/:certId', () => {
 
     const res = await app.request(
       `/api/instructors/${instructorId}/certifications/nonexistent-cert-id`,
-      { method: 'DELETE', ...authHeader(token) },
+      { method: 'DELETE', ...authHeader(token, { json: true }) },
       envWith({}),
     );
     expect(res.status).toBe(404);
@@ -584,7 +555,7 @@ describe('DELETE /api/instructors/:id/certifications/:certId', () => {
     const token = await seedMemberToken();
     const res = await app.request(
       `/api/instructors/${instructorId}/certifications/${certId}`,
-      { method: 'DELETE', ...authHeader(token) },
+      { method: 'DELETE', ...authHeader(token, { json: true }) },
       envWith({}),
     );
     expect(res.status).toBe(403);
@@ -606,7 +577,7 @@ describe('GET /api/instructors/by-department/:departmentCode/active', () => {
     const token = await seedManagerToken();
     const res = await app.request(
       `/api/instructors/by-department/${deptId}/active`,
-      authHeader(token),
+      authHeader(token, { json: true }),
       envWith({}),
     );
 
@@ -627,7 +598,7 @@ describe('GET /api/instructors/by-department/:departmentCode/active', () => {
     const token = await seedManagerToken();
     const res = await app.request(
       `/api/instructors/by-department/${deptId}/active`,
-      authHeader(token),
+      authHeader(token, { json: true }),
       envWith({}),
     );
 
@@ -654,7 +625,7 @@ describe('GET /api/instructors/by-department/:departmentCode/active', () => {
     const token = await seedManagerToken();
     const res = await app.request(
       `/api/instructors/by-department/${deptId1}/active`,
-      authHeader(token),
+      authHeader(token, { json: true }),
       envWith({}),
     );
 
@@ -687,7 +658,7 @@ describe('GET /api/instructors/by-department/:departmentCode/active', () => {
     const token = await seedManagerToken();
     const res = await app.request(
       `/api/instructors/by-department/${deptId}/active`,
-      authHeader(token),
+      authHeader(token, { json: true }),
       envWith({}),
     );
 
@@ -700,7 +671,7 @@ describe('GET /api/instructors/by-department/:departmentCode/active', () => {
     const token = await seedManagerToken();
     const res = await app.request(
       '/api/instructors/by-department/nonexistent-dept/active',
-      authHeader(token),
+      authHeader(token, { json: true }),
       envWith({}),
     );
 

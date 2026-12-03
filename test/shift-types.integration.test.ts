@@ -3,10 +3,10 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { shiftTypeListSchema, shiftTypeSchema } from '../src/features/shift-types/schema';
 import app from '../src/index';
-import { signJwt } from '../src/server/auth/jwt';
 import { createDb } from '../src/server/db/client';
 import { departmentShiftTypes, shiftTypes, users } from '../src/server/db/schema';
 import type { Env } from '../src/server/types';
+import { authHeader, seedToken } from './fixtures/auth';
 
 /**
  * ShiftType CRUD の統合テスト（実 D1）。
@@ -17,93 +17,20 @@ function envWith(overrides: Partial<Env>): Env {
   return { ...(env as unknown as Env), ...overrides };
 }
 
-function authHeader(token: string): RequestInit {
-  return { headers: { cookie: `auth-token=${token}`, 'Content-Type': 'application/json' } };
-}
-
 function authJsonRequest(token: string, body: unknown): RequestInit {
-  return {
-    headers: { cookie: `auth-token=${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  };
+  return { ...authHeader(token, { json: true }), body: JSON.stringify(body) };
 }
 
-/** seed: MANAGER ロールの User を1件作成し、JWT を発行して返す */
 async function seedManagerToken(): Promise<string> {
-  const db = createDb(env.DB);
-  const [user] = await db
-    .insert(users)
-    .values({
-      lineUserId: `line-${crypto.randomUUID()}`,
-      displayName: 'テストマネージャー',
-      role: 'MANAGER',
-      isActive: true,
-    })
-    .returning();
-  if (!user) throw new Error('seedManagerToken: user insert failed');
-
-  return await signJwt(
-    {
-      userId: user.id,
-      displayName: user.displayName,
-      role: 'MANAGER',
-      isActive: true,
-    },
-    env.JWT_SECRET,
-    env.JWT_EXPIRES_IN,
-  );
+  return seedToken({ role: 'MANAGER', displayName: 'テストマネージャー' });
 }
 
-/** seed: ADMIN ロールの User を1件作成し、JWT を発行して返す */
 async function seedAdminToken(): Promise<string> {
-  const db = createDb(env.DB);
-  const [user] = await db
-    .insert(users)
-    .values({
-      lineUserId: `line-${crypto.randomUUID()}`,
-      displayName: 'テスト管理者',
-      role: 'ADMIN',
-      isActive: true,
-    })
-    .returning();
-  if (!user) throw new Error('seedAdminToken: user insert failed');
-
-  return await signJwt(
-    {
-      userId: user.id,
-      displayName: user.displayName,
-      role: 'ADMIN',
-      isActive: true,
-    },
-    env.JWT_SECRET,
-    env.JWT_EXPIRES_IN,
-  );
+  return seedToken({ role: 'ADMIN', displayName: 'テスト管理者' });
 }
 
-/** seed: MEMBER ロールの User を1件作成し、JWT を発行して返す */
 async function seedMemberToken(): Promise<string> {
-  const db = createDb(env.DB);
-  const [user] = await db
-    .insert(users)
-    .values({
-      lineUserId: `line-${crypto.randomUUID()}`,
-      displayName: 'テストメンバー',
-      role: 'MEMBER',
-      isActive: true,
-    })
-    .returning();
-  if (!user) throw new Error('seedMemberToken: user insert failed');
-
-  return await signJwt(
-    {
-      userId: user.id,
-      displayName: user.displayName,
-      role: 'MEMBER',
-      isActive: true,
-    },
-    env.JWT_SECRET,
-    env.JWT_EXPIRES_IN,
-  );
+  return seedToken({ role: 'MEMBER', displayName: 'テストメンバー' });
 }
 
 beforeEach(async () => {
@@ -121,7 +48,11 @@ describe('GET /api/shift-types', () => {
 
   it('シフト種別が0件のとき空配列を返す', async () => {
     const token = await seedManagerToken();
-    const res = await app.request('/api/shift-types', authHeader(token), envWith({}));
+    const res = await app.request(
+      '/api/shift-types',
+      authHeader(token, { json: true }),
+      envWith({}),
+    );
 
     expect(res.status).toBe(200);
     const body = shiftTypeListSchema.parse(await res.json());
@@ -134,7 +65,11 @@ describe('GET /api/shift-types', () => {
     await db.insert(shiftTypes).values({ name: '午前', isActive: true });
 
     const token = await seedManagerToken();
-    const res = await app.request('/api/shift-types', authHeader(token), envWith({}));
+    const res = await app.request(
+      '/api/shift-types',
+      authHeader(token, { json: true }),
+      envWith({}),
+    );
 
     expect(res.status).toBe(200);
     const body = shiftTypeListSchema.parse(await res.json());
@@ -159,7 +94,11 @@ describe('GET /api/shift-types', () => {
     ]);
 
     const token = await seedManagerToken();
-    const res = await app.request('/api/shift-types', authHeader(token), envWith({}));
+    const res = await app.request(
+      '/api/shift-types',
+      authHeader(token, { json: true }),
+      envWith({}),
+    );
 
     expect(res.status).toBe(200);
     const body = shiftTypeListSchema.parse(await res.json());
@@ -180,7 +119,11 @@ describe('GET /api/shift-types', () => {
     await db.insert(shiftTypes).values({ name: '廃止種別', isActive: false });
 
     const token = await seedManagerToken();
-    const res = await app.request('/api/shift-types?active=false', authHeader(token), envWith({}));
+    const res = await app.request(
+      '/api/shift-types?active=false',
+      authHeader(token, { json: true }),
+      envWith({}),
+    );
 
     expect(res.status).toBe(200);
     const body = shiftTypeListSchema.parse(await res.json());
@@ -195,7 +138,11 @@ describe('GET /api/shift-types/:id', () => {
     if (!st) throw new Error('insert failed');
 
     const token = await seedManagerToken();
-    const res = await app.request(`/api/shift-types/${st.id}`, authHeader(token), envWith({}));
+    const res = await app.request(
+      `/api/shift-types/${st.id}`,
+      authHeader(token, { json: true }),
+      envWith({}),
+    );
 
     expect(res.status).toBe(200);
     const body = shiftTypeSchema.parse(await res.json());
@@ -208,7 +155,7 @@ describe('GET /api/shift-types/:id', () => {
     const token = await seedManagerToken();
     const res = await app.request(
       '/api/shift-types/nonexistent-id',
-      authHeader(token),
+      authHeader(token, { json: true }),
       envWith({}),
     );
     expect(res.status).toBe(404);

@@ -10,7 +10,6 @@ import {
   upsertMonthlyAssignmentsResultSchema,
 } from '../src/features/shifts/schema';
 import app from '../src/index';
-import { signJwt } from '../src/server/auth/jwt';
 import { createDb } from '../src/server/db/client';
 import {
   certificationRequirements,
@@ -24,6 +23,7 @@ import {
   users,
 } from '../src/server/db/schema';
 import type { Env } from '../src/server/types';
+import { authHeader, seedToken } from './fixtures/auth';
 
 /**
  * Shift + ShiftAssignment の統合テスト（実 D1）。
@@ -35,44 +35,8 @@ function envWith(overrides: Partial<Env>): Env {
   return { ...(env as unknown as Env), ...overrides };
 }
 
-function authHeader(token: string): RequestInit {
-  return {
-    headers: { cookie: `auth-token=${token}`, 'Content-Type': 'application/json' },
-  };
-}
-
 function authJsonRequest(token: string, body: unknown): RequestInit {
-  return {
-    headers: { cookie: `auth-token=${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  };
-}
-
-async function seedToken(role: 'MANAGER' | 'MEMBER', instructorId?: string): Promise<string> {
-  const db = createDb(env.DB);
-  const [user] = await db
-    .insert(users)
-    .values({
-      lineUserId: `line-${crypto.randomUUID()}`,
-      displayName: `テスト${role}`,
-      role,
-      isActive: true,
-      instructorId,
-    })
-    .returning();
-  if (!user) {
-    throw new Error('seedToken: user insert failed');
-  }
-  return await signJwt(
-    {
-      userId: user.id,
-      displayName: user.displayName,
-      role,
-      isActive: true,
-    },
-    env.JWT_SECRET,
-    env.JWT_EXPIRES_IN,
-  );
+  return { ...authHeader(token, { json: true }), body: JSON.stringify(body) };
 }
 
 async function seedDepartment(name = 'スキー', _isActive = true, code?: string): Promise<string> {
@@ -259,7 +223,7 @@ describe('PUT /api/shifts/assignments', () => {
     const departmentCode = await seedDepartment();
     const shiftTypeId = await seedShiftType();
     const instructorId = await seedInstructor();
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
     const staged = applyAutoAssignProposals({
       stagedCells: new Map(),
       proposals: [
@@ -296,7 +260,7 @@ describe('PUT /api/shifts/assignments', () => {
 
     const inst1 = await seedInstructor('山田', '太郎');
     const inst2 = await seedInstructor('鈴木', '花子');
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
 
     const res = await app.request(
       '/api/shifts/assignments',
@@ -343,7 +307,7 @@ describe('PUT /api/shifts/assignments', () => {
     const inst1 = await seedInstructor('山田', '太郎');
     const inst2 = await seedInstructor('鈴木', '花子');
     const inst3 = await seedInstructor('佐藤', '三郎');
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
 
     // 事前に2セル分の既存 Shift を用意する
     await upsertShift(token, '2026-02-01', deptId, stId, [inst1]);
@@ -386,7 +350,7 @@ describe('PUT /api/shifts/assignments', () => {
     const deptId = await seedDepartment();
     const stId = await seedShiftType();
     const inst = await seedInstructor();
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
     await upsertShift(token, '2026-02-05', deptId, stId, [inst]);
 
     const res = await app.request(
@@ -420,7 +384,7 @@ describe('PUT /api/shifts/assignments', () => {
 
   it('cells が空でも 200 で 0 件返す', async () => {
     const deptId = await seedDepartment();
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
 
     const res = await app.request(
       '/api/shifts/assignments',
@@ -445,7 +409,7 @@ describe('PUT /api/shifts/assignments', () => {
     const available = await seedShiftType('午前');
     const unavailable = await seedShiftType('午後');
     const inst = await seedInstructor();
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
     await db.delete(departmentShiftTypes);
     await db.insert(departmentShiftTypes).values({
       departmentCode: 'ski',
@@ -477,7 +441,7 @@ describe('PUT /api/shifts/assignments', () => {
     const deptId = await seedDepartment();
     const stId = await seedShiftType();
     const inst = await seedInstructor();
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
 
     const res = await app.request(
       '/api/shifts/assignments',
@@ -508,7 +472,7 @@ describe('PUT /api/shifts/assignments', () => {
     const deptId = await seedDepartment();
     const stId = await seedShiftType();
     const inst = await seedInstructor();
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
 
     const res = await app.request(
       '/api/shifts/assignments',
@@ -539,7 +503,7 @@ describe('PUT /api/shifts/assignments', () => {
     const deptId = await seedDepartment();
     const stId = await seedShiftType();
     const inst = await seedInstructor();
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
 
     const res = await app.request(
       '/api/shifts/assignments',
@@ -570,7 +534,7 @@ describe('PUT /api/shifts/assignments', () => {
     const deptB = await seedDepartment('スノボ');
     const stId = await seedShiftType();
     const inst = await seedInstructor();
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
 
     // 別部門で同日に Shift を用意しておく
     await upsertShift(token, '2026-02-01', deptB, stId, [inst]);
@@ -609,7 +573,7 @@ describe('PUT /api/shifts/assignments', () => {
     const deptId = await seedDepartment();
     const stId = await seedShiftType();
     const inst = await seedInstructor();
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
 
     // 同一キーを重複指定しても、先頭の枠を含めて何も保存しない。
     const res = await app.request(
@@ -642,7 +606,7 @@ describe('PUT /api/shifts/assignments', () => {
     const shiftTypeId = await seedShiftType();
     const requiredCertificationId = await seedCertification(departmentCode);
     const unqualifiedInstructorId = await seedInstructor();
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
     await requireFrameCertification(departmentCode, shiftTypeId, requiredCertificationId);
 
     const res = await app.request(
@@ -667,7 +631,7 @@ describe('PUT /api/shifts/assignments', () => {
     const shiftTypeId = await seedShiftType();
     const requiredCertificationId = await seedCertification(departmentCode);
     const unqualifiedInstructorId = await seedInstructor();
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
     await upsertShift(token, '2026-02-01', departmentCode, shiftTypeId, [unqualifiedInstructorId]);
     await requireFrameCertification(departmentCode, shiftTypeId, requiredCertificationId);
 
@@ -691,7 +655,7 @@ describe('PUT /api/shifts/assignments', () => {
     const departmentCode = await seedDepartment();
     const shiftTypeId = await seedShiftType();
     const instructorId = await seedInstructor();
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
 
     const res = await app.request(
       '/api/shifts/assignments',
@@ -711,7 +675,7 @@ describe('PUT /api/shifts/assignments', () => {
 
   it('MEMBER は 403 で拒否される', async () => {
     const deptId = await seedDepartment();
-    const token = await seedToken('MEMBER');
+    const token = await seedToken({ role: 'MEMBER' });
 
     const res = await app.request(
       '/api/shifts/assignments',
@@ -737,11 +701,11 @@ describe('GET /api/shifts', () => {
     const deptId = await seedDepartment();
     const stId = await seedShiftType();
     const inst = await seedInstructor();
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
     await upsertShift(token, '2026-01-15', deptId, stId, [inst]);
     await publishAllShifts();
 
-    const res = await app.request('/api/shifts', authHeader(token), envWith({}));
+    const res = await app.request('/api/shifts', authHeader(token, { json: true }), envWith({}));
     expect(res.status).toBe(200);
     const body = shiftListSchema.parse(await res.json());
     expect(body).toHaveLength(1);
@@ -751,7 +715,7 @@ describe('GET /api/shifts', () => {
   it('dateFrom / dateTo で期間を絞り込める', async () => {
     const deptId = await seedDepartment();
     const stId = await seedShiftType();
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
     const inst = await seedInstructor();
     await upsertShift(token, '2026-01-10', deptId, stId, [inst]);
     await upsertShift(token, '2026-01-20', deptId, stId, [inst]);
@@ -760,7 +724,7 @@ describe('GET /api/shifts', () => {
 
     const res = await app.request(
       '/api/shifts?dateFrom=2026-01-15&dateTo=2026-01-31',
-      authHeader(token),
+      authHeader(token, { json: true }),
       envWith({}),
     );
     expect(res.status).toBe(200);
@@ -771,7 +735,7 @@ describe('GET /api/shifts', () => {
   it('limit で返却件数を絞り込める（date 昇順の先頭のみ・割り当ても対応するシフトの分だけ返る）', async () => {
     const deptId = await seedDepartment();
     const stId = await seedShiftType();
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
     const inst1 = await seedInstructor('山田', '太郎');
     const inst2 = await seedInstructor('鈴木', '花子');
     const inst3 = await seedInstructor('佐藤', '三郎');
@@ -780,7 +744,11 @@ describe('GET /api/shifts', () => {
     await upsertShift(token, '2026-01-30', deptId, stId, [inst3]);
     await publishAllShifts();
 
-    const res = await app.request('/api/shifts?limit=2', authHeader(token), envWith({}));
+    const res = await app.request(
+      '/api/shifts?limit=2',
+      authHeader(token, { json: true }),
+      envWith({}),
+    );
     expect(res.status).toBe(200);
     const body = shiftListSchema.parse(await res.json());
     // date 昇順で先頭2件（01-10, 01-20）のみ返り、01-30 は含まれない
@@ -802,7 +770,7 @@ describe('GET /api/shifts', () => {
       seedShiftType('夜間'),
     ]);
     const inst = await seedInstructor('山田', '太郎');
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
 
     for (const shiftTypeId of shiftTypeIds) {
       const cells = Array.from({ length: 31 }, (_, index) => ({
@@ -822,7 +790,7 @@ describe('GET /api/shifts', () => {
     }
     await publishAllShifts();
 
-    const res = await app.request('/api/shifts', authHeader(token), envWith({}));
+    const res = await app.request('/api/shifts', authHeader(token, { json: true }), envWith({}));
     expect(res.status).toBe(200);
     const body = shiftListSchema.parse(await res.json());
     expect(body).toHaveLength(100);
@@ -836,12 +804,12 @@ describe('GET /api/shifts', () => {
   it('部門名・部門コード・シフト種別名を JOIN で同梱する', async () => {
     const deptId = await seedDepartment('スキー', true, 'ski');
     const stId = await seedShiftType('終日');
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
     const inst = await seedInstructor();
     await upsertShift(token, '2026-01-15', deptId, stId, [inst]);
     await publishAllShifts();
 
-    const res = await app.request('/api/shifts', authHeader(token), envWith({}));
+    const res = await app.request('/api/shifts', authHeader(token, { json: true }), envWith({}));
     expect(res.status).toBe(200);
     const body = shiftListSchema.parse(await res.json());
     expect(body[0]?.departmentName).toBe('スキー');
@@ -854,14 +822,14 @@ describe('GET /api/shifts', () => {
     const stId = await seedShiftType();
     const inst1 = await seedInstructor('山田', '太郎');
     const inst2 = await seedInstructor('鈴木', '花子');
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
     const shift1Id = await upsertShift(token, '2026-01-10', deptId, stId, [inst1]);
     await upsertShift(token, '2026-01-20', deptId, stId, [inst2]);
     await publishAllShifts();
 
     const res = await app.request(
       `/api/shifts?instructorId=${inst1}`,
-      authHeader(token),
+      authHeader(token, { json: true }),
       envWith({}),
     );
     expect(res.status).toBe(200);
@@ -874,14 +842,14 @@ describe('GET /api/shifts', () => {
     const deptId = await seedDepartment();
     const stId = await seedShiftType();
     const inst = await seedInstructor();
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
     const assignedInst = await seedInstructor('佐藤', '次郎');
     await upsertShift(token, '2026-01-10', deptId, stId, [assignedInst]);
     await publishAllShifts();
 
     const res = await app.request(
       `/api/shifts?instructorId=${inst}`,
-      authHeader(token),
+      authHeader(token, { json: true }),
       envWith({}),
     );
     expect(res.status).toBe(200);
@@ -913,11 +881,11 @@ describe('GET /api/shifts/creation-context', () => {
     ]);
     await seedInstructor('山田', '太郎', 'ACTIVE');
     await seedInstructor('鈴木', '花子', 'INACTIVE');
-    const token = await seedToken('MEMBER');
+    const token = await seedToken({ role: 'MEMBER' });
 
     const res = await app.request(
       '/api/shifts/creation-context?departmentCode=ski',
-      authHeader(token),
+      authHeader(token, { json: true }),
       envWith({}),
     );
     expect(res.status).toBe(200);
@@ -946,11 +914,11 @@ describe('GET /api/shifts/assignment-editor', () => {
     const certId = await seedCertification(deptId);
     const inst = await seedInstructor('山田', '太郎');
     await linkCertification(inst, certId);
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
 
     const res = await app.request(
       `/api/shifts/assignment-editor?date=2026-01-15&departmentCode=${deptId}&shiftTypeId=${stId}`,
-      authHeader(token),
+      authHeader(token, { json: true }),
       envWith({}),
     );
     expect(res.status).toBe(200);
@@ -969,13 +937,13 @@ describe('GET /api/shifts/assignment-editor', () => {
     const certId = await seedCertification(deptId);
     const inst = await seedInstructor('山田', '太郎');
     await linkCertification(inst, certId);
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
 
     await upsertShift(token, '2026-01-15', deptId, stId, [inst]);
 
     const res = await app.request(
       `/api/shifts/assignment-editor?date=2026-01-15&departmentCode=${deptId}&shiftTypeId=${stId}`,
-      authHeader(token),
+      authHeader(token, { json: true }),
       envWith({}),
     );
     expect(res.status).toBe(200);
@@ -992,7 +960,7 @@ describe('GET /api/shifts/assignment-editor', () => {
     const otherCertificationId = await seedCertification(departmentCode, '別資格');
     const qualifiedInstructorId = await seedInstructor('山田', '太郎');
     const otherInstructorId = await seedInstructor('鈴木', '花子');
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
     await linkCertification(qualifiedInstructorId, requiredCertificationId);
     await linkCertification(qualifiedInstructorId, otherCertificationId);
     await linkCertification(otherInstructorId, otherCertificationId);
@@ -1000,7 +968,7 @@ describe('GET /api/shifts/assignment-editor', () => {
 
     const res = await app.request(
       `/api/shifts/assignment-editor?date=2026-01-15&departmentCode=${departmentCode}&shiftTypeId=${shiftTypeId}`,
-      authHeader(token),
+      authHeader(token, { json: true }),
       envWith({}),
     );
 
@@ -1020,7 +988,7 @@ describe('GET /api/shifts/assignment-editor', () => {
     const lowerCertificationId = await seedCertification(departmentCode, '準指導員', '準指導員');
     const unrelatedCertificationId = await seedCertification(departmentCode, '検定員', '検定員');
     const instructorId = await seedInstructor('山田', '太郎');
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
     await linkCertification(instructorId, lowerCertificationId);
     await linkCertification(instructorId, unrelatedCertificationId);
     await linkCertification(instructorId, topCertificationId);
@@ -1029,7 +997,7 @@ describe('GET /api/shifts/assignment-editor', () => {
 
     const res = await app.request(
       `/api/shifts/assignment-editor?date=2026-01-15&departmentCode=${departmentCode}&shiftTypeId=${shiftTypeId}`,
-      authHeader(token),
+      authHeader(token, { json: true }),
       envWith({}),
     );
 
@@ -1045,13 +1013,13 @@ describe('GET /api/shifts/assignment-editor', () => {
     const shiftTypeId = await seedShiftType();
     const requiredCertificationId = await seedCertification(departmentCode);
     const unqualifiedInstructorId = await seedInstructor();
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
     await upsertShift(token, '2026-01-15', departmentCode, shiftTypeId, [unqualifiedInstructorId]);
     await requireFrameCertification(departmentCode, shiftTypeId, requiredCertificationId);
 
     const res = await app.request(
       `/api/shifts/assignment-editor?date=2026-01-15&departmentCode=${departmentCode}&shiftTypeId=${shiftTypeId}`,
-      authHeader(token),
+      authHeader(token, { json: true }),
       envWith({}),
     );
 
@@ -1071,11 +1039,11 @@ describe('GET /api/shifts/assignment-editor', () => {
     const certSb = await seedCertification(deptSb, 'SB インストラクター');
     const inst = await seedInstructor('鈴木', '花子');
     await linkCertification(inst, certSb);
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
 
     const res = await app.request(
       `/api/shifts/assignment-editor?date=2026-01-15&departmentCode=${deptSki}&shiftTypeId=${stId}`,
-      authHeader(token),
+      authHeader(token, { json: true }),
       envWith({}),
     );
     const body = shiftEditDataSchema.parse(await res.json());
@@ -1089,7 +1057,7 @@ describe('GET /api/shifts/assignment-editor', () => {
     const certId = await seedCertification(deptId);
     const inst = await seedInstructor('山田', '太郎');
     await linkCertification(inst, certId);
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
 
     // 午前シフトに割り当てておく
     await upsertShift(token, '2026-01-15', deptId, stMorning, [inst]);
@@ -1097,7 +1065,7 @@ describe('GET /api/shifts/assignment-editor', () => {
     // 午後シフトの編集データでは午前が競合として現れる
     const res = await app.request(
       `/api/shifts/assignment-editor?date=2026-01-15&departmentCode=${deptId}&shiftTypeId=${stAfternoon}`,
-      authHeader(token),
+      authHeader(token, { json: true }),
       envWith({}),
     );
     const body = shiftEditDataSchema.parse(await res.json());
@@ -1113,7 +1081,7 @@ describe('GET /api/shifts/assignment-editor', () => {
     const certId = await seedCertification(deptId);
     const inst = await seedInstructor('山田', '太郎');
     await linkCertification(inst, certId);
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
 
     // 対象月（2026-01）内の3件は当月ライブ計算（フロント側）の担当のため API 集計からは除外され、
     // 月外の 2025-12-20 のみがシーズン累計の土台として返る。
@@ -1124,7 +1092,7 @@ describe('GET /api/shifts/assignment-editor', () => {
 
     const res = await app.request(
       `/api/shifts/assignment-editor?date=2026-01-15&departmentCode=${deptId}&shiftTypeId=${stId}`,
-      authHeader(token),
+      authHeader(token, { json: true }),
       envWith({}),
     );
     const body = shiftEditDataSchema.parse(await res.json());
@@ -1133,10 +1101,10 @@ describe('GET /api/shifts/assignment-editor', () => {
   });
 
   it('パラメータ不足は 400 を返す', async () => {
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
     const res = await app.request(
       '/api/shifts/assignment-editor?date=2026-01-15',
-      authHeader(token),
+      authHeader(token, { json: true }),
       envWith({}),
     );
     expect(res.status).toBe(400);
@@ -1145,10 +1113,10 @@ describe('GET /api/shifts/assignment-editor', () => {
   it('MEMBER は 403 で拒否される', async () => {
     const deptId = await seedDepartment();
     const stId = await seedShiftType();
-    const token = await seedToken('MEMBER');
+    const token = await seedToken({ role: 'MEMBER' });
     const res = await app.request(
       `/api/shifts/assignment-editor?date=2026-01-15&departmentCode=${deptId}&shiftTypeId=${stId}`,
-      authHeader(token),
+      authHeader(token, { json: true }),
       envWith({}),
     );
     expect(res.status).toBe(403);
@@ -1163,9 +1131,13 @@ describe('GET /api/shifts/me/season-stats', () => {
   });
 
   it('Instructor 未連携のユーザーには 403 を返す', async () => {
-    const token = await seedToken('MEMBER');
+    const token = await seedToken({ role: 'MEMBER' });
 
-    const res = await app.request('/api/shifts/me/season-stats', authHeader(token), envWith({}));
+    const res = await app.request(
+      '/api/shifts/me/season-stats',
+      authHeader(token, { json: true }),
+      envWith({}),
+    );
 
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({
@@ -1179,7 +1151,7 @@ describe('GET /api/shifts/me/season-stats', () => {
     const stId = await seedShiftType('終日');
     const me = await seedInstructor('山田', '太郎');
     const other = await seedInstructor('鈴木', '花子');
-    const token = await seedToken('MEMBER', me);
+    const token = await seedToken({ role: 'MEMBER', instructorId: me });
     const db = createDb(env.DB);
     const [ownPublished, ownDraft, otherPublished] = await db
       .insert(shifts)
@@ -1211,7 +1183,11 @@ describe('GET /api/shifts/me/season-stats', () => {
       { shiftId: otherPublished.id, instructorId: other },
     ]);
 
-    const res = await app.request('/api/shifts/me/season-stats', authHeader(token), envWith({}));
+    const res = await app.request(
+      '/api/shifts/me/season-stats',
+      authHeader(token, { json: true }),
+      envWith({}),
+    );
 
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
@@ -1247,13 +1223,21 @@ describe('GET /api/shifts/me/season-stats', () => {
     // 境界の1ms 前に設定してからトークンを発行する
     vi.setSystemTime(new Date('2026-08-31T14:59:59.999Z'));
     const me = await seedInstructor('山田', '太郎');
-    const token = await seedToken('MEMBER', me);
+    const token = await seedToken({ role: 'MEMBER', instructorId: me });
 
-    const before = await app.request('/api/shifts/me/season-stats', authHeader(token), envWith({}));
+    const before = await app.request(
+      '/api/shifts/me/season-stats',
+      authHeader(token, { json: true }),
+      envWith({}),
+    );
     const beforeBody = await before.json();
 
     vi.setSystemTime(new Date('2026-08-31T15:00:00.000Z'));
-    const after = await app.request('/api/shifts/me/season-stats', authHeader(token), envWith({}));
+    const after = await app.request(
+      '/api/shifts/me/season-stats',
+      authHeader(token, { json: true }),
+      envWith({}),
+    );
     const afterBody = await after.json();
 
     expect(before.status).toBe(200);

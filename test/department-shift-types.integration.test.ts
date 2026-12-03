@@ -7,7 +7,6 @@ import {
   departmentShiftTypeUpdateSchema,
 } from '../src/features/department-shift-types/schema';
 import app from '../src/index';
-import { signJwt } from '../src/server/auth/jwt';
 import { createDb } from '../src/server/db/client';
 import {
   certificationRequirements,
@@ -17,6 +16,7 @@ import {
   users,
 } from '../src/server/db/schema';
 import type { Env } from '../src/server/types';
+import { authHeader, seedToken } from './fixtures/auth';
 
 function envWith(overrides: Partial<Env>): Env {
   return { ...(env as unknown as Env), ...overrides };
@@ -24,36 +24,9 @@ function envWith(overrides: Partial<Env>): Env {
 
 function authRequest(token: string, body?: unknown): RequestInit {
   return {
-    headers: { cookie: `auth-token=${token}`, 'Content-Type': 'application/json' },
+    ...authHeader(token, { json: true }),
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   };
-}
-
-async function seedToken(role: 'ADMIN' | 'MANAGER' | 'MEMBER'): Promise<string> {
-  const db = createDb(env.DB);
-  const [user] = await db
-    .insert(users)
-    .values({
-      lineUserId: `line-${crypto.randomUUID()}`,
-      displayName: `テスト${role}`,
-      role,
-      isActive: true,
-    })
-    .returning();
-  if (!user) {
-    throw new Error('ユーザーの作成に失敗しました');
-  }
-
-  return signJwt(
-    {
-      userId: user.id,
-      displayName: user.displayName,
-      role,
-      isActive: true,
-    },
-    env.JWT_SECRET,
-    env.JWT_EXPIRES_IN,
-  );
 }
 
 /** 部門・種別の設定テーブルの全内容と、種別マスタ。拒否された書き込みの前後比較に使う */
@@ -106,7 +79,7 @@ describe('GET /api/department-shift-types/:departmentCode', () => {
       { departmentCode: 'snowboard', shiftTypeId: morning.id, sortOrder: 1 },
     ]);
 
-    const token = await seedToken('MEMBER');
+    const token = await seedToken({ role: 'MEMBER' });
     const res = await app.request(
       '/api/department-shift-types/ski',
       authRequest(token),
@@ -122,7 +95,7 @@ describe('GET /api/department-shift-types/:departmentCode', () => {
   });
 
   it('未知の部門コードを 400 で拒否する', async () => {
-    const token = await seedToken('MEMBER');
+    const token = await seedToken({ role: 'MEMBER' });
     const res = await app.request(
       '/api/department-shift-types/unknown',
       authRequest(token),
@@ -147,7 +120,7 @@ describe('PUT /api/department-shift-types/:departmentCode', () => {
       { departmentCode: 'ski', shiftTypeId: second.id, sortOrder: 2 },
     ]);
 
-    const token = await seedToken('ADMIN');
+    const token = await seedToken({ role: 'ADMIN' });
     const input = departmentShiftTypeUpdateSchema.parse({
       shiftTypeIds: [second.id, first.id],
     });
@@ -187,7 +160,7 @@ describe('PUT /api/department-shift-types/:departmentCode', () => {
       { departmentCode: 'ski', shiftTypeId: first.id, sortOrder: 1 },
       { departmentCode: 'ski', shiftTypeId: second.id, sortOrder: 2 },
     ]);
-    const token = await seedToken('ADMIN');
+    const token = await seedToken({ role: 'ADMIN' });
 
     const requirementsRes = await app.request(
       `/api/certification-requirements/ski/${first.id}`,
@@ -220,7 +193,7 @@ describe('PUT /api/department-shift-types/:departmentCode', () => {
   });
 
   it('MEMBER を 403 で拒否し、部門の設定を変えない', async () => {
-    const token = await seedToken('MEMBER');
+    const token = await seedToken({ role: 'MEMBER' });
     await seedLinkedType();
     const before = await snapshotSettings();
     // 成功し得る入力（全種別の割当解除）。認可が外れれば既存の割当が消える
@@ -234,7 +207,7 @@ describe('PUT /api/department-shift-types/:departmentCode', () => {
   });
 
   it('MANAGER を 403 で拒否し、部門の設定を変えない', async () => {
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
     await seedLinkedType();
     const before = await snapshotSettings();
     // 成功し得る入力（全種別の割当解除）。認可が外れれば既存の割当が消える
@@ -248,7 +221,7 @@ describe('PUT /api/department-shift-types/:departmentCode', () => {
   });
 
   it('重複したシフト種別 ID を 400 で拒否する', async () => {
-    const token = await seedToken('ADMIN');
+    const token = await seedToken({ role: 'ADMIN' });
     const res = await app.request(
       '/api/department-shift-types/ski',
       { method: 'PUT', ...authRequest(token, { shiftTypeIds: ['same', 'same'] }) },
@@ -258,7 +231,7 @@ describe('PUT /api/department-shift-types/:departmentCode', () => {
   });
 
   it('存在しない種別 ID を含む更新は 400 で、有効な種別を含めて部門設定を変えない', async () => {
-    const token = await seedToken('ADMIN');
+    const token = await seedToken({ role: 'ADMIN' });
     const keptId = await seedLinkedType();
     const [another] = await createDb(env.DB)
       .insert(shiftTypes)
@@ -292,7 +265,7 @@ describe('PUT /api/department-shift-types/:departmentCode', () => {
       shiftTypeId: assigned.id,
       sortOrder: 1,
     });
-    const token = await seedToken('ADMIN');
+    const token = await seedToken({ role: 'ADMIN' });
 
     const addRes = await app.request(
       '/api/department-shift-types/ski',
@@ -334,7 +307,7 @@ describe('POST /api/department-shift-types/:departmentCode/assignments', () => {
       sortOrder: 1,
     });
 
-    const token = await seedToken('ADMIN');
+    const token = await seedToken({ role: 'ADMIN' });
     const input = assignDepartmentShiftTypeSchema.parse({ shiftTypeId: assigned.id });
     const res = await app.request(
       '/api/department-shift-types/ski/assignments',
@@ -354,7 +327,7 @@ describe('POST /api/department-shift-types/:departmentCode/assignments', () => {
     ['存在しない', undefined],
     ['無効化された', false],
   ])('%s種別の割当は 400 で拒否し、部門設定を変えない', async (_name, isActive) => {
-    const token = await seedToken('ADMIN');
+    const token = await seedToken({ role: 'ADMIN' });
     await seedLinkedType();
     let shiftTypeId = 'unknown-shift-type';
     if (isActive !== undefined) {
@@ -387,7 +360,7 @@ describe('POST /api/department-shift-types/:departmentCode/assignments', () => {
       sortOrder: 1,
     });
 
-    const token = await seedToken('ADMIN');
+    const token = await seedToken({ role: 'ADMIN' });
     const res = await app.request(
       '/api/department-shift-types/ski/assignments',
       { method: 'POST', ...authRequest(token, { shiftTypeId: assigned.id }) },
@@ -413,7 +386,7 @@ describe('DELETE /api/department-shift-types/:departmentCode/assignments/:shiftT
       { departmentCode: 'ski', shiftTypeId: removed.id, sortOrder: 2 },
     ]);
 
-    const token = await seedToken('ADMIN');
+    const token = await seedToken({ role: 'ADMIN' });
     const res = await app.request(
       `/api/department-shift-types/ski/assignments/${removed.id}`,
       { method: 'DELETE', ...authRequest(token) },
@@ -437,7 +410,7 @@ describe('POST /api/department-shift-types/:departmentCode', () => {
       sortOrder: 1,
     });
 
-    const token = await seedToken('ADMIN');
+    const token = await seedToken({ role: 'ADMIN' });
     const res = await app.request(
       '/api/department-shift-types/ski',
       { method: 'POST', ...authRequest(token, { name: '午後' }) },
@@ -453,7 +426,7 @@ describe('POST /api/department-shift-types/:departmentCode', () => {
   });
 
   it('MANAGER を 403 で拒否し、種別も部門設定も作らない', async () => {
-    const token = await seedToken('MANAGER');
+    const token = await seedToken({ role: 'MANAGER' });
     await seedLinkedType();
     const before = await snapshotSettings();
     const res = await app.request(

@@ -8,6 +8,7 @@ import { signJwt } from '../src/server/auth/jwt';
 import { createDb } from '../src/server/db/client';
 import { instructors, users } from '../src/server/db/schema';
 import type { Env } from '../src/server/types';
+import { authHeader, seedUserToken } from './fixtures/auth';
 
 /**
  * User 管理（一覧・ロール変更・無効化・Instructor リンク）の統合テスト（実 D1）。
@@ -55,69 +56,16 @@ function envWith(overrides: Partial<Env>): Env {
   };
 }
 
-function authHeader(token: string): RequestInit {
-  return { headers: { cookie: `auth-token=${token}`, 'Content-Type': 'application/json' } };
-}
-
 function authJsonRequest(token: string, body: unknown): RequestInit {
-  return {
-    headers: { cookie: `auth-token=${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  };
+  return { ...authHeader(token, { json: true }), body: JSON.stringify(body) };
 }
 
-/** seed: ADMIN ロールの User を1件作成し、JWT を発行して返す */
 async function seedAdminToken(): Promise<{ token: string; userId: string }> {
-  const db = createDb(env.DB);
-  const [user] = await db
-    .insert(users)
-    .values({
-      lineUserId: `line-${crypto.randomUUID()}`,
-      displayName: 'テスト管理者',
-      role: 'ADMIN',
-      isActive: true,
-    })
-    .returning();
-  if (!user) throw new Error('seedAdminToken: user insert failed');
-
-  const token = await signJwt(
-    {
-      userId: user.id,
-      displayName: user.displayName,
-      role: 'ADMIN',
-      isActive: true,
-    },
-    env.JWT_SECRET,
-    env.JWT_EXPIRES_IN,
-  );
-  return { token, userId: user.id };
+  return seedUserToken({ role: 'ADMIN', displayName: 'テスト管理者' });
 }
 
-/** seed: MANAGER ロールの User を1件作成し、JWT を発行して返す */
 async function seedManagerToken(): Promise<{ token: string; userId: string }> {
-  const db = createDb(env.DB);
-  const [user] = await db
-    .insert(users)
-    .values({
-      lineUserId: `line-${crypto.randomUUID()}`,
-      displayName: 'テストマネージャー',
-      role: 'MANAGER',
-      isActive: true,
-    })
-    .returning();
-  if (!user) throw new Error('seedManagerToken: user insert failed');
-
-  const token = await signJwt(
-    {
-      userId: user.id,
-      displayName: user.displayName,
-      role: 'MANAGER',
-      isActive: true,
-    },
-    env.JWT_SECRET,
-    env.JWT_EXPIRES_IN,
-  );
-  return { token, userId: user.id };
+  return seedUserToken({ role: 'MANAGER', displayName: 'テストマネージャー' });
 }
 
 /** seed: User を1件作成して ID を返す（ロール省略時は MEMBER） */
@@ -173,7 +121,7 @@ describe('GET /api/users', () => {
   it('MANAGER もユーザー一覧を取得できる', async () => {
     const { token } = await seedManagerToken();
     await seedUser('メンバー1');
-    const res = await app.request('/api/users', authHeader(token), envWith({}));
+    const res = await app.request('/api/users', authHeader(token, { json: true }), envWith({}));
     expect(res.status).toBe(200);
     expect(userListSchema.parse(await res.json()).length).toBeGreaterThanOrEqual(2);
   });
@@ -185,7 +133,7 @@ describe('GET /api/users', () => {
       env.JWT_SECRET,
       env.JWT_EXPIRES_IN,
     );
-    const res = await app.request('/api/users', authHeader(token), envWith({}));
+    const res = await app.request('/api/users', authHeader(token, { json: true }), envWith({}));
     expect(res.status).toBe(403);
   });
 
@@ -194,7 +142,7 @@ describe('GET /api/users', () => {
     await seedUser('メンバー1');
     await seedUser('メンバー2');
 
-    const res = await app.request('/api/users', authHeader(token), envWith({}));
+    const res = await app.request('/api/users', authHeader(token, { json: true }), envWith({}));
     expect(res.status).toBe(200);
 
     const json: unknown = await res.json();
@@ -213,7 +161,11 @@ describe('GET /api/users/:id', () => {
     const { token } = await seedAdminToken();
     const userId = await seedUser('対象ユーザー');
 
-    const res = await app.request(`/api/users/${userId}`, authHeader(token), envWith({}));
+    const res = await app.request(
+      `/api/users/${userId}`,
+      authHeader(token, { json: true }),
+      envWith({}),
+    );
     expect(res.status).toBe(200);
 
     const json: unknown = await res.json();
@@ -225,7 +177,11 @@ describe('GET /api/users/:id', () => {
 
   it('存在しない ID は 404 を返す', async () => {
     const { token } = await seedAdminToken();
-    const res = await app.request('/api/users/nonexistent-id', authHeader(token), envWith({}));
+    const res = await app.request(
+      '/api/users/nonexistent-id',
+      authHeader(token, { json: true }),
+      envWith({}),
+    );
     expect(res.status).toBe(404);
   });
 
@@ -233,7 +189,11 @@ describe('GET /api/users/:id', () => {
     const { token } = await seedManagerToken();
     const userId = await seedUser('対象ユーザー');
 
-    const res = await app.request(`/api/users/${userId}`, authHeader(token), envWith({}));
+    const res = await app.request(
+      `/api/users/${userId}`,
+      authHeader(token, { json: true }),
+      envWith({}),
+    );
     expect(res.status).toBe(200);
     expect(userSchema.parse(await res.json()).id).toBe(userId);
   });
@@ -246,7 +206,11 @@ describe('GET /api/users/:id', () => {
       env.JWT_SECRET,
       env.JWT_EXPIRES_IN,
     );
-    const res = await app.request(`/api/users/${targetId}`, authHeader(token), envWith({}));
+    const res = await app.request(
+      `/api/users/${targetId}`,
+      authHeader(token, { json: true }),
+      envWith({}),
+    );
     expect(res.status).toBe(403);
   });
 });
@@ -329,7 +293,7 @@ describe('POST /api/users/:id/deactivate', () => {
 
     const res = await app.request(
       `/api/users/${userId}/deactivate`,
-      { method: 'POST', ...authHeader(token) },
+      { method: 'POST', ...authHeader(token, { json: true }) },
       envWith({}),
     );
     expect(res.status).toBe(200);
@@ -344,7 +308,7 @@ describe('POST /api/users/:id/deactivate', () => {
       const userId = await seedUser(`対象-${role}`, role);
       const res = await app.request(
         `/api/users/${userId}/deactivate`,
-        { method: 'POST', ...authHeader(token) },
+        { method: 'POST', ...authHeader(token, { json: true }) },
         envWith({}),
       );
       expect(res.status).toBe(200);
@@ -358,7 +322,7 @@ describe('POST /api/users/:id/deactivate', () => {
 
     const res = await app.request(
       `/api/users/${userId}/deactivate`,
-      { method: 'POST', ...authHeader(token) },
+      { method: 'POST', ...authHeader(token, { json: true }) },
       envWith({}),
     );
     expect(res.status).toBe(200);
@@ -372,7 +336,7 @@ describe('POST /api/users/:id/deactivate', () => {
       const before = await snapshotUsers();
       const res = await app.request(
         `/api/users/${userId}/deactivate`,
-        { method: 'POST', ...authHeader(token) },
+        { method: 'POST', ...authHeader(token, { json: true }) },
         envWith({}),
       );
       expect(res.status).toBe(403);
@@ -385,7 +349,7 @@ describe('POST /api/users/:id/deactivate', () => {
     const before = await snapshotUsers();
     const res = await app.request(
       `/api/users/${userId}/deactivate`,
-      { method: 'POST', ...authHeader(token) },
+      { method: 'POST', ...authHeader(token, { json: true }) },
       envWith({}),
     );
     expect(res.status).toBe(400);
@@ -396,7 +360,7 @@ describe('POST /api/users/:id/deactivate', () => {
     const { token } = await seedAdminToken();
     const res = await app.request(
       '/api/users/nonexistent-id/deactivate',
-      { method: 'POST', ...authHeader(token) },
+      { method: 'POST', ...authHeader(token, { json: true }) },
       envWith({}),
     );
     expect(res.status).toBe(404);
@@ -406,7 +370,7 @@ describe('POST /api/users/:id/deactivate', () => {
     const { token, userId } = await seedAdminToken();
     const res = await app.request(
       `/api/users/${userId}/deactivate`,
-      { method: 'POST', ...authHeader(token) },
+      { method: 'POST', ...authHeader(token, { json: true }) },
       envWith({}),
     );
     expect(res.status).toBe(400);
@@ -423,13 +387,13 @@ describe('POST /api/users/:id/activate', () => {
     // API 経由で無効化してからアクティブ化する
     await app.request(
       `/api/users/${userId}/deactivate`,
-      { method: 'POST', ...authHeader(token) },
+      { method: 'POST', ...authHeader(token, { json: true }) },
       envWith({}),
     );
 
     const res = await app.request(
       `/api/users/${userId}/activate`,
-      { method: 'POST', ...authHeader(token) },
+      { method: 'POST', ...authHeader(token, { json: true }) },
       envWith({}),
     );
     expect(res.status).toBe(200);
@@ -445,7 +409,7 @@ describe('POST /api/users/:id/activate', () => {
 
     const res = await app.request(
       `/api/users/${userId}/activate`,
-      { method: 'POST', ...authHeader(token) },
+      { method: 'POST', ...authHeader(token, { json: true }) },
       envWith({}),
     );
     expect(res.status).toBe(200);
@@ -460,7 +424,7 @@ describe('POST /api/users/:id/activate', () => {
       const before = await snapshotUsers();
       const res = await app.request(
         `/api/users/${userId}/activate`,
-        { method: 'POST', ...authHeader(token) },
+        { method: 'POST', ...authHeader(token, { json: true }) },
         envWith({}),
       );
       expect(res.status).toBe(403);
@@ -472,7 +436,7 @@ describe('POST /api/users/:id/activate', () => {
     const { token } = await seedAdminToken();
     const res = await app.request(
       '/api/users/nonexistent-id/activate',
-      { method: 'POST', ...authHeader(token) },
+      { method: 'POST', ...authHeader(token, { json: true }) },
       envWith({}),
     );
     expect(res.status).toBe(404);
@@ -550,7 +514,7 @@ describe('POST /api/users/:id/link-instructor', () => {
     await seedUser('リンクなしB');
     await seedInstructor('未リンク', 'インストラクター');
 
-    const res = await app.request('/api/users', authHeader(token), envWith({}));
+    const res = await app.request('/api/users', authHeader(token, { json: true }), envWith({}));
     expect(res.status).toBe(200);
 
     const body = userListSchema.parse(await res.json());
@@ -629,7 +593,7 @@ describe('DELETE /api/users/:id/link-instructor', () => {
     // 解除する
     const res = await app.request(
       `/api/users/${userId}/link-instructor`,
-      { method: 'DELETE', ...authHeader(token) },
+      { method: 'DELETE', ...authHeader(token, { json: true }) },
       envWith({}),
     );
     expect(res.status).toBe(200);
@@ -644,7 +608,7 @@ describe('DELETE /api/users/:id/link-instructor', () => {
 
     const res = await app.request(
       `/api/users/${userId}/link-instructor`,
-      { method: 'DELETE', ...authHeader(token) },
+      { method: 'DELETE', ...authHeader(token, { json: true }) },
       envWith({}),
     );
     expect(res.status).toBe(409);
@@ -654,7 +618,7 @@ describe('DELETE /api/users/:id/link-instructor', () => {
     const { token } = await seedAdminToken();
     const res = await app.request(
       '/api/users/nonexistent-id/link-instructor',
-      { method: 'DELETE', ...authHeader(token) },
+      { method: 'DELETE', ...authHeader(token, { json: true }) },
       envWith({}),
     );
     expect(res.status).toBe(404);
@@ -668,7 +632,7 @@ describe('DELETE /api/users/:id/link-instructor', () => {
 
     const res = await app.request(
       `/api/users/${userId}/link-instructor`,
-      { method: 'DELETE', ...authHeader(token) },
+      { method: 'DELETE', ...authHeader(token, { json: true }) },
       envWith({}),
     );
     expect(res.status).toBe(200);
@@ -705,7 +669,7 @@ describe('Instructor リンクに応じたリッチメニューの切り替え',
     const { token } = await seedAdminToken();
     return app.request(
       `/api/users/${userId}/link-instructor`,
-      { method: 'DELETE', ...authHeader(token) },
+      { method: 'DELETE', ...authHeader(token, { json: true }) },
       envWith(overrides),
     );
   }

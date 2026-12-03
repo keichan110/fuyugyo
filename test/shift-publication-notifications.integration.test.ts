@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { notificationListResponseSchema } from '../src/features/notifications/schema';
 import { shiftAttendanceSchema } from '../src/features/shifts/schema';
 import app from '../src/index';
-import { signJwt, type UserRole } from '../src/server/auth/jwt';
+import type { UserRole } from '../src/server/auth/jwt';
 import { createDb } from '../src/server/db/client';
 import {
   departmentShiftTypes,
@@ -17,6 +17,7 @@ import {
   users,
 } from '../src/server/db/schema';
 import { interruptBeforeBatch } from './d1-interrupt';
+import { authHeader, seedUserToken } from './fixtures/auth';
 
 const db = createDb(env.DB);
 const first = '2027-01-10';
@@ -37,7 +38,7 @@ function put(path: string, token: string, body: unknown, d1: D1Database = env.DB
       `/api/${path}`,
       {
         method: 'PUT',
-        headers: { cookie: `auth-token=${token}`, 'Content-Type': 'application/json' },
+        ...authHeader(token, { json: true }),
         body: JSON.stringify(body),
       },
       { ...env, DB: d1 },
@@ -46,7 +47,7 @@ function put(path: string, token: string, body: unknown, d1: D1Database = env.DB
 }
 
 function get(path: string, token: string) {
-  return app.request(`/api/${path}`, { headers: { cookie: `auth-token=${token}` } }, env);
+  return app.request(`/api/${path}`, authHeader(token), env);
 }
 
 async function createInstructor(firstName: string): Promise<string> {
@@ -59,23 +60,14 @@ async function createInstructor(firstName: string): Promise<string> {
 }
 
 async function createUser(role: UserRole, instructorId: string | null, isActive = true) {
-  const [user] = await db
-    .insert(users)
-    .values({
-      lineUserId: crypto.randomUUID(),
-      displayName: role,
-      role,
-      instructorId,
-      isActive,
-    })
-    .returning();
-  if (!user) throw new Error('ユーザー作成失敗');
-  const token = await signJwt(
-    { userId: user.id, displayName: role, role, isActive },
-    env.JWT_SECRET,
-    env.JWT_EXPIRES_IN,
-  );
-  return { id: user.id, token };
+  const { token, userId } = await seedUserToken({
+    role,
+    instructorId,
+    displayName: role,
+    isActive,
+    lineUserId: crypto.randomUUID(),
+  });
+  return { id: userId, token };
 }
 
 /**

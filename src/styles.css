@@ -39,6 +39,18 @@ body {
   box-shadow: inset 0 0 0 1px var(--mantine-primary-color-filled);
 }
 
+/*
+ * iPhone の Safari は 16px 未満の入力欄をタップすると画面を自動でズームする。
+ * モバイル幅（ナビゲーションと同じ 48em 未満）では入力文字を最低 16px にする。
+ * 元の文字サイズが 16px を超える場合はそれを維持するため、Mantine の変数を max() で参照する。
+ */
+@media screen and (width < 48em) {
+  input.mantine-Input-input,
+  textarea.mantine-Input-input {
+    font-size: max(16px, var(--_input-fz, var(--input-fz, var(--mantine-font-size-md))));
+  }
+}
+
 /* 紙面はインクを使わないよう白に戻す */
 @media print {
   :root[data-mantine-color-scheme='light'] body,

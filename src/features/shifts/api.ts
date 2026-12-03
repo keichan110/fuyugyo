@@ -20,6 +20,7 @@ import { HTTPException } from 'hono/http-exception';
 import { validator } from 'hono/validator';
 
 import { DEPARTMENT_LABELS, departmentCodeSchema } from '@/features/departments/schema';
+import { addDays, formatDate, isValidCalendarDate, parseDate } from '@/lib/date';
 import { scheduleMaximumDate, scheduleToday } from '@/lib/schedule-date-range';
 import { resolveInstructorId } from '@/server/auth/resolve-instructor-id';
 import { selectInstructorIdsWithFrameCertification } from '@/server/db/certification-requirements';
@@ -69,43 +70,6 @@ function validateWritableMonth(month: string): void {
   if (month > maximumDate.slice(0, 7)) {
     throw new HTTPException(400, { message: `シフトは ${maximumDate} まで指定できます` });
   }
-}
-
-/**
- * YYYY-MM-DD 文字列を UTC 0時の Date に変換する。
- * Shift の一意キー（date × 部門 × 種別）が常に同一タイムスタンプで比較されるよう、
- * 作成・検索の両経路でこの関数を通して正規化する。
- */
-function parseShiftDate(dateStr: string): Date {
-  return new Date(`${dateStr}T00:00:00.000Z`);
-}
-
-/**
- * YYYY-MM-DD 文字列が実在する暦日か検証する。
- * `dateStringSchema` は形式のみを見るため、`2026-02-31` のような値が
- * `new Date()` の正規化で別月に丸められ、境界チェックをすり抜けるのを防ぐ。
- */
-function isValidCalendarDate(dateStr: string): boolean {
-  const [yearStr, monthStr, dayStr] = dateStr.split('-');
-  const year = Number(yearStr);
-  const month = Number(monthStr);
-  const day = Number(dayStr);
-  const date = new Date(Date.UTC(year, month - 1, day));
-  return (
-    date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
-  );
-}
-
-/** Date を YYYY-MM-DD 文字列へ整形する（UTC 基準・assignment-editor 出力用） */
-function formatDate(date: Date): string {
-  return date.toISOString().slice(0, 10);
-}
-
-/** YYYY-MM-DD に指定日数を加算した YYYY-MM-DD を返す（UTC 基準） */
-function addDays(dateStr: string, days: number): string {
-  const date = parseShiftDate(dateStr);
-  date.setUTCDate(date.getUTCDate() + days);
-  return formatDate(date);
 }
 
 /** インストラクター表示名（姓 名） */
@@ -494,8 +458,8 @@ export async function loadPublishedSchedule(
 ): Promise<PublishedShift[]> {
   const items = await loadShiftView(
     db,
-    parseShiftDate(from),
-    parseShiftDate(to),
+    parseDate(from),
+    parseDate(to),
     publishedShiftVisibility(db),
   );
   return items.map(toPublishedShift);
@@ -534,7 +498,7 @@ export async function loadUpcomingWorkingDates(
     .where(
       and(
         eq(shiftAssignments.instructorId, instructorId),
-        gte(shifts.date, parseShiftDate(from)),
+        gte(shifts.date, parseDate(from)),
         publishedShiftVisibility(db),
       ),
     )
@@ -557,7 +521,7 @@ export async function loadPublishedScheduleByDates(
 ): Promise<PublishedShift[]> {
   const items = await loadShiftViewByDates(
     db,
-    dates.map(parseShiftDate),
+    dates.map(parseDate),
     undefined,
     publishedShiftVisibility(db),
   );
@@ -786,8 +750,8 @@ export const shiftsRoute = new Hono<{
       }
     }
     const candidateIds = [...instructorById.keys()];
-    const targetFrom = parseShiftDate(from);
-    const targetTo = parseShiftDate(to);
+    const targetFrom = parseDate(from);
+    const targetTo = parseDate(to);
     const availabilityRows = (
       await Promise.all(
         chunkArray(candidateIds).map((chunk) =>
@@ -856,8 +820,8 @@ export const shiftsRoute = new Hono<{
             .where(
               and(
                 inArray(shiftAssignments.instructorId, chunk),
-                gte(shifts.date, parseShiftDate(seasonRange.from)),
-                lte(shifts.date, parseShiftDate(seasonRange.to)),
+                gte(shifts.date, parseDate(seasonRange.from)),
+                lte(shifts.date, parseDate(seasonRange.to)),
               ),
             ),
         ),
@@ -890,8 +854,8 @@ export const shiftsRoute = new Hono<{
       .where(
         and(
           eq(shifts.status, 'PUBLISHED'),
-          gte(shifts.date, parseShiftDate(from)),
-          lte(shifts.date, parseShiftDate(to)),
+          gte(shifts.date, parseDate(from)),
+          lte(shifts.date, parseDate(to)),
         ),
       );
     return c.json({
@@ -981,8 +945,8 @@ export const shiftsRoute = new Hono<{
       .where(
         and(
           eq(shiftAssignments.instructorId, instructorId),
-          gte(shifts.date, parseShiftDate(seasonRange.from)),
-          lte(shifts.date, parseShiftDate(seasonRange.to)),
+          gte(shifts.date, parseDate(seasonRange.from)),
+          lte(shifts.date, parseDate(seasonRange.to)),
         ),
       );
 
@@ -1022,7 +986,7 @@ export const shiftsRoute = new Hono<{
     }
 
     const db = createDb(c.env.DB);
-    const date = parseShiftDate(dateStr);
+    const date = parseDate(dateStr);
 
     // 既存 Shift を引いて mode を判定する
     const [existingShift] = await db
@@ -1215,8 +1179,8 @@ export const shiftsRoute = new Hono<{
             .where(
               and(
                 inArray(shiftAssignments.instructorId, chunk),
-                gte(shifts.date, parseShiftDate(seasonRange.from)),
-                lte(shifts.date, parseShiftDate(seasonRange.to)),
+                gte(shifts.date, parseDate(seasonRange.from)),
+                lte(shifts.date, parseDate(seasonRange.to)),
               ),
             ),
         ),
@@ -1305,7 +1269,7 @@ export const shiftsRoute = new Hono<{
     const direction = directionResult.data;
     const limit = parseAgendaLimit(c.req.query('limit'));
     const db = createDb(c.env.DB);
-    const cursorDate = parseShiftDate(cursor);
+    const cursorDate = parseDate(cursor);
     const dateConditions = [
       publishedShiftVisibility(db),
       direction === 'future' ? gte(shifts.date, cursorDate) : lt(shifts.date, cursorDate),
@@ -1438,7 +1402,7 @@ export const shiftsRoute = new Hono<{
     }
 
     const db = createDb(c.env.DB);
-    const dates = dateStrings.map((d) => parseShiftDate(d));
+    const dates = dateStrings.map((d) => parseDate(d));
     const shiftsView = await loadShiftViewByDates(
       db,
       dates,
@@ -1464,10 +1428,10 @@ export const shiftsRoute = new Hono<{
 
     const conditions = [publishedShiftVisibility(db)];
     if (dateFrom && dateStringSchema.safeParse(dateFrom).success) {
-      conditions.push(gte(shifts.date, parseShiftDate(dateFrom)));
+      conditions.push(gte(shifts.date, parseDate(dateFrom)));
     }
     if (dateTo && dateStringSchema.safeParse(dateTo).success) {
-      conditions.push(lte(shifts.date, parseShiftDate(dateTo)));
+      conditions.push(lte(shifts.date, parseDate(dateTo)));
     }
     if (instructorId) {
       // 割り当て済み Shift ID を全件取得して inArray するのではなく、
@@ -1585,8 +1549,8 @@ export const shiftsRoute = new Hono<{
         and(
           eq(shiftAssignments.instructorId, instructorId),
           eq(shifts.status, 'PUBLISHED'),
-          gte(shifts.date, parseShiftDate(previousSeasonRange.from)),
-          lte(shifts.date, parseShiftDate(currentSeasonRange.to)),
+          gte(shifts.date, parseDate(previousSeasonRange.from)),
+          lte(shifts.date, parseDate(currentSeasonRange.to)),
         ),
       )
       .orderBy(asc(shifts.date));
@@ -1648,13 +1612,13 @@ export const shiftsRoute = new Hono<{
             eq(shifts.shiftTypeId, input.shiftTypeId),
             inArray(
               shifts.date,
-              input.dates.map((item) => parseShiftDate(item.date)),
+              input.dates.map((item) => parseDate(item.date)),
             ),
           ),
         );
       const publishingDates = input.dates
         .filter((item) => (item.status ?? input.status) === 'PUBLISHED')
-        .map((item) => parseShiftDate(item.date));
+        .map((item) => parseDate(item.date));
       if (publishingDates.length > 0) {
         const unavailable = await db
           .select({
@@ -1702,7 +1666,7 @@ export const shiftsRoute = new Hono<{
         const guard = guardShiftWrite(
           db,
           {
-            date: parseShiftDate(item.date),
+            date: parseDate(item.date),
             departmentCode: input.departmentCode,
             shiftTypeId: input.shiftTypeId,
           },
@@ -1960,7 +1924,7 @@ export const shiftsRoute = new Hono<{
         const guard = guardShiftWrite(
           db,
           {
-            date: parseShiftDate(item.date),
+            date: parseDate(item.date),
             departmentCode: input.departmentCode,
             shiftTypeId: item.shiftTypeId,
           },

@@ -10,6 +10,7 @@ import { z } from 'zod';
 
 import { useMe } from '@/features/auth/queries';
 import { throwApiError } from '@/lib/api-error';
+import { lastDateOfMonth } from '@/lib/date';
 import { SEASON_STATS_CACHE_TIME } from '@/lib/query-client';
 import { client } from '@/lib/rpc';
 
@@ -270,10 +271,7 @@ export function useInstructorWorkload(instructorId: string | null, month: string
 
 export function useAutoAssignContext(departmentCode: string, month: string) {
   const from = `${month}-01`;
-  const to = new Date(`${from}T00:00:00.000Z`);
-  to.setUTCMonth(to.getUTCMonth() + 1);
-  to.setUTCDate(0);
-  const end = to.toISOString().slice(0, 10);
+  const end = lastDateOfMonth(month);
 
   return useQuery<AutoAssignContext>({
     queryKey: [...SHIFTS_QUERY_KEY, 'auto-assign-context', departmentCode, month],

@@ -1,11 +1,23 @@
+import { lastDateOfMonth, WEEKDAY_LABELS } from '@/lib/date';
+
 import { weekdayIndex } from '../view-utils';
 
-/** 指定月に含まれる日付を YYYY-MM-DD 形式で列挙する。 */
-export function monthDays(month: string): string[] {
+/** 年が4桁（0100〜9999）の正規の YYYY-MM か。0000〜0099 年と範囲外の月は旧来の計算に任せる。 */
+const REGULAR_MONTH_PATTERN = /^(?!00)\d{4}-(0[1-9]|1[0-2])$/;
+
+/** 共通の月末計算の対象外（年 0000〜0099・不正形式・範囲外の月）の日数を Date.UTC で求める。 */
+function legacyLastDay(month: string): number {
   const [yearText, monthText] = month.split('-');
   const year = Number(yearText);
   const monthIndex = Number(monthText) - 1;
-  const lastDay = new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
+}
+
+/** 指定月に含まれる日付を YYYY-MM-DD 形式で列挙する。 */
+export function monthDays(month: string): string[] {
+  const lastDay = REGULAR_MONTH_PATTERN.test(month)
+    ? Number(lastDateOfMonth(month).slice(8, 10))
+    : legacyLastDay(month);
   return Array.from({ length: lastDay }, (_, index) => {
     const day = String(index + 1).padStart(2, '0');
     return `${month}-${day}`;
@@ -31,5 +43,5 @@ export function splitCellKey(key: string): [string, string] {
 
 /** YYYY-MM-DD 形式の日付に対応する日本語の曜日一文字を返す。 */
 export function weekdayLabel(date: string): string {
-  return ['日', '月', '火', '水', '木', '金', '土'][weekdayIndex(date)] ?? '';
+  return WEEKDAY_LABELS[weekdayIndex(date)] ?? '';
 }

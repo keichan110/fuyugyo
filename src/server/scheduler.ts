@@ -6,11 +6,10 @@
 import { captureCheckIn } from '@sentry/cloudflare';
 
 import { runAvailabilityReminders } from '@/features/availability-requests/reminders/api';
+import { JST_OFFSET_MS } from '@/lib/date';
 
 import type { Database } from './db/client';
 import { runWeatherFetch } from './weather-fetcher';
-
-const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
 
 const JOB_IDS = ['weather-fetch', 'availability-request-reminders'] as const;
 

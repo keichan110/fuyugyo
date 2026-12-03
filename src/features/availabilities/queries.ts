@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { useMe } from '@/features/auth/queries';
 import type { DepartmentCode } from '@/features/departments/schema';
 import { throwApiError } from '@/lib/api-error';
+import { lastDateOfMonth } from '@/lib/date';
 import { client } from '@/lib/rpc';
 
 import {
@@ -99,10 +100,7 @@ export function useAvailabilityStatus(departmentCode: DepartmentCode, from: stri
 export function useMyAvailabilities(month: string, enabled = true) {
   const userId = useMe().data?.id;
   const from = `${month}-01`;
-  const nextMonth = new Date(`${from}T00:00:00.000Z`);
-  nextMonth.setUTCMonth(nextMonth.getUTCMonth() + 1);
-  nextMonth.setUTCDate(0);
-  const to = nextMonth.toISOString().slice(0, 10);
+  const to = lastDateOfMonth(month);
 
   return useQuery({
     queryKey: myAvailabilitiesQueryKey(userId ?? '', month),

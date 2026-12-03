@@ -3,6 +3,7 @@ import type { BatchItem } from 'drizzle-orm/batch';
 
 import { DEPARTMENT_LABELS, type DepartmentCode } from '@/features/departments/schema';
 import { buildNotificationInserts } from '@/features/notifications/api';
+import { formatDate } from '@/lib/date';
 import type { Database } from '@/server/db/client';
 import { shiftAssignments, shifts, shiftTypes, users } from '@/server/db/schema';
 
@@ -64,7 +65,7 @@ export async function buildShiftPublicationNotificationInserts(
   // 日付の昇順で取得しているため、各ユーザーの先頭がリンク先の最初の対象日になる
   const targetsByUserId = new Map<string, { firstDate: string; lines: string[] }>();
   for (const row of rows) {
-    const date = row.date.toISOString().slice(0, 10);
+    const date = formatDate(row.date);
     const target = targetsByUserId.get(row.userId) ?? { firstDate: date, lines: [] };
     target.lines.push(`${date} / ${DEPARTMENT_LABELS[departmentCode]} / ${row.shiftTypeName}`);
     targetsByUserId.set(row.userId, target);

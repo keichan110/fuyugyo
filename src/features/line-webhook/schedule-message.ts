@@ -4,6 +4,7 @@
 
 import { DEPARTMENT_LABELS, type DepartmentCode } from '@/features/departments/schema';
 import type { PublishedShift } from '@/features/shifts/api';
+import { parseDate, WEEKDAY_LABELS } from '@/lib/date';
 import type {
   FlexBox,
   FlexBubble,
@@ -20,7 +21,6 @@ const MAX_NAME_BYTES = 150;
 const ELLIPSIS = '…';
 const MEMBER_SEPARATOR = '、';
 const BODY_TEXT_COLOR = '#425567';
-const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
 
 const DEPARTMENT_COLORS: Record<DepartmentCode, { background: string; text: string }> = {
   ski: { background: '#E7F5FF', text: '#1864AB' },
@@ -61,8 +61,8 @@ function truncateName(name: string): string {
 
 /** YYYY-MM-DD の暦日を「11/28（土）」の形にする。 */
 function formatDate(date: string): string {
-  const day = new Date(`${date}T00:00:00.000Z`);
-  return `${day.getUTCMonth() + 1}/${day.getUTCDate()}（${WEEKDAYS[day.getUTCDay()]}）`;
+  const day = parseDate(date);
+  return `${day.getUTCMonth() + 1}/${day.getUTCDate()}（${WEEKDAY_LABELS[day.getUTCDay()]}）`;
 }
 
 /** 本文の通常のテキストを作る。 */

@@ -5,6 +5,7 @@ import { HTTPException } from 'hono/http-exception';
 import { departmentCodeSchema, type DepartmentCode } from '@/features/departments/schema';
 import { SEASON_START_MONTH } from '@/features/shifts/season';
 import { seasonRangeForDate } from '@/features/shifts/workload';
+import { scheduleToday } from '@/lib/schedule-date-range';
 import { createDb } from '@/server/db/client';
 import {
   certificationRequirements,
@@ -198,7 +199,7 @@ export const seasonAnalysisRoute = new Hono<{
 
   const response: SeasonAnalysis = {
     seasonRange,
-    today: formatDate(new Date()),
+    today: scheduleToday(),
     instructors: instructorRows.map((row) => ({
       id: row.id,
       displayName: `${row.lastName} ${row.firstName}`,

@@ -2,7 +2,7 @@ import { Container } from '@mantine/core';
 import { createFileRoute } from '@tanstack/react-router';
 
 import { ShiftAgendaViewer } from '@/features/shifts/components/ShiftAgendaViewer';
-import { todayString } from '@/features/shifts/view-utils';
+import { scheduleToday } from '@/lib/schedule-date-range';
 
 /** 表示ビューの検索パラメータ（共有可能な深いリンクの状態を URL に保持する） */
 type ShiftsSearch = {
@@ -17,7 +17,7 @@ export const Route = createFileRoute('/shifts/')({
     date:
       typeof search.date === 'string' && DATE_PATTERN.test(search.date)
         ? search.date
-        : todayString(),
+        : scheduleToday(),
   }),
   component: ShiftsIndexPage,
 });

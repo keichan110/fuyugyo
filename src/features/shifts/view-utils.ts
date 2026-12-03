@@ -3,7 +3,6 @@ import JapaneseHolidays from 'japanese-holidays';
 /**
  * 表示ビュー（週次/月次）の日付計算ユーティリティ。
  * 期間計算・整形は UTC 基準で行い、サーバー側の日付正規化（`T00:00:00.000Z`）と一致させる。
- * `todayString()` のみユーザーのローカルタイムゾーンで「今日」を返す（UI の初期値用）。
  */
 
 /** YYYY-MM-DD を UTC 0時の Date に変換する */
@@ -30,15 +29,6 @@ export function addMonths(month: string, months: number): string {
   const monthIndex = Number(parts[1]) - 1;
   const d = new Date(Date.UTC(year, monthIndex + months, 1));
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
-}
-
-/** 今日（ローカル）の YYYY-MM-DD を返す */
-export function todayString(): string {
-  const d = new Date();
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
 }
 
 /** YYYY-MM-DD から YYYY-MM を取り出す */

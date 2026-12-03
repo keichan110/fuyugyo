@@ -4,10 +4,12 @@ import {
   useMutation,
   useQuery,
   useQueryClient,
+  type QueryClient,
 } from '@tanstack/react-query';
 import { z } from 'zod';
 
 import { useMe } from '@/features/auth/queries';
+import { throwApiError } from '@/lib/api-error';
 import { lastDateOfMonth } from '@/lib/date';
 import { SEASON_STATS_CACHE_TIME } from '@/lib/query-client';
 import { client } from '@/lib/rpc';
@@ -39,9 +41,6 @@ import {
   type UpsertMonthlyAssignmentsInput,
   type UpsertMonthlyAssignmentsResult,
 } from './schema';
-
-/** API エラーレスポンスのスキーマ（型アサーションを避けるためランタイム検証する） */
-const apiErrorSchema = z.object({ message: z.string().optional() });
 
 /** Shift 関連クエリキー */
 export const SHIFTS_QUERY_KEY = ['shifts'] as const;
@@ -119,10 +118,7 @@ export function useShiftCalendar(month: string | undefined) {
       const res = await client.api.shifts.calendar.$get({
         query: { month: month ?? '' },
       });
-      if (!res.ok) {
-        const body = apiErrorSchema.parse(await res.json());
-        throw new Error(body.message ?? '月次カレンダーの取得に失敗しました');
-      }
+      if (!res.ok) await throwApiError(res, '月次カレンダーの取得に失敗しました');
       return shiftViewResponseSchema.parse(await res.json());
     },
     enabled: !!month,
@@ -140,10 +136,7 @@ export function useShiftAssignmentCalendar(month: string | undefined) {
       const res = await client.api.shifts['assignment-calendar'].$get({
         query: { month: month ?? '' },
       });
-      if (!res.ok) {
-        const body = apiErrorSchema.parse(await res.json());
-        throw new Error(body.message ?? '月次カレンダーの取得に失敗しました');
-      }
+      if (!res.ok) await throwApiError(res, '月次カレンダーの取得に失敗しました');
       return shiftViewResponseSchema.parse(await res.json());
     },
     enabled: !!month,
@@ -165,10 +158,7 @@ export function useShiftAttendance(dates: string[], departmentCode?: string) {
         query['departmentCode'] = departmentCode;
       }
       const res = await client.api.shifts.attendance.$get({ query });
-      if (!res.ok) {
-        const body = apiErrorSchema.parse(await res.json());
-        throw new Error(body.message ?? '出勤状況の取得に失敗しました');
-      }
+      if (!res.ok) await throwApiError(res, '出勤状況の取得に失敗しました');
       return shiftAttendanceSchema.parse(await res.json());
     },
     enabled: dates.length > 0,
@@ -194,10 +184,7 @@ export async function fetchShiftAgendaPage(
   }
 
   const res = await client.api.shifts.agenda.$get({ query });
-  if (!res.ok) {
-    const body = apiErrorSchema.parse(await res.json());
-    throw new Error(body.message ?? 'アジェンダの取得に失敗しました');
-  }
+  if (!res.ok) await throwApiError(res, 'アジェンダの取得に失敗しました');
   return shiftAgendaResponseSchema.parse(await res.json());
 }
 
@@ -255,10 +242,7 @@ export function useShiftStaffingRequirements(month: string) {
     queryKey: [...SHIFTS_QUERY_KEY, 'requirements', month],
     queryFn: async () => {
       const res = await client.api.shifts.requirements.$get({ query: { month } });
-      if (!res.ok) {
-        const body = apiErrorSchema.parse(await res.json());
-        throw new Error(body.message ?? '必要人数の取得に失敗しました');
-      }
+      if (!res.ok) await throwApiError(res, '必要人数の取得に失敗しました');
       return staffingRequirementListSchema.parse(await res.json());
     },
     enabled: !!month,
@@ -278,14 +262,7 @@ export function useInstructorWorkload(instructorId: string | null, month: string
       const res = await client.api.shifts['instructor-workload'].$get({
         query: { instructorId: instructorId ?? '', month },
       });
-      if (!res.ok) {
-        const body = apiErrorSchema.safeParse(await res.json());
-        throw new Error(
-          body.success
-            ? (body.data.message ?? '勤務日の取得に失敗しました')
-            : '勤務日の取得に失敗しました',
-        );
-      }
+      if (!res.ok) await throwApiError(res, '勤務日の取得に失敗しました');
       return instructorWorkloadSchema.parse(await res.json());
     },
     enabled: instructorId !== null && !!month,
@@ -302,14 +279,7 @@ export function useAutoAssignContext(departmentCode: string, month: string) {
       const res = await client.api.shifts['auto-assign-context'].$get({
         query: { departmentCode, from, to: end },
       });
-      if (!res.ok) {
-        const body = apiErrorSchema.safeParse(await res.json());
-        throw new Error(
-          body.success
-            ? (body.data.message ?? '自動割当データの取得に失敗しました')
-            : '自動割当データの取得に失敗しました',
-        );
-      }
+      if (!res.ok) await throwApiError(res, '自動割当データの取得に失敗しました');
       return autoAssignContextSchema.parse(await res.json());
     },
     enabled: !!departmentCode && !!month,
@@ -332,10 +302,7 @@ export function useShiftAssignmentEditor(params: Partial<ShiftEditDataParams>) {
           shiftTypeId: params.shiftTypeId ?? '',
         },
       });
-      if (!res.ok) {
-        const body = apiErrorSchema.parse(await res.json());
-        throw new Error(body.message ?? 'シフト編集データの取得に失敗しました');
-      }
+      if (!res.ok) await throwApiError(res, 'シフト編集データの取得に失敗しました');
       return shiftEditDataSchema.parse(await res.json());
     },
     enabled,
@@ -365,16 +332,21 @@ export function mySeasonStatsQueryOptions(userId: string | undefined) {
     queryKey: seasonStatsQueryKey(userId ?? ''),
     queryFn: async () => {
       const res = await client.api.shifts.me['season-stats'].$get();
-      if (!res.ok) {
-        const body = apiErrorSchema.parse(await res.json());
-        throw new Error(body.message ?? '今シーズンの集計取得に失敗しました');
-      }
+      if (!res.ok) await throwApiError(res, '今シーズンの集計取得に失敗しました');
       return seasonStatsResponseSchema.parse(await res.json());
     },
     enabled: !!userId,
     staleTime: SEASON_STATS_CACHE_TIME,
     gcTime: SEASON_STATS_CACHE_TIME,
   });
+}
+
+/** シフトと勤務可否の両キャッシュの無効化を並行に開始し、完了まで待つ。 */
+async function invalidateShiftsAndAvailabilities(queryClient: QueryClient): Promise<void> {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: SHIFTS_QUERY_KEY }),
+    queryClient.invalidateQueries({ queryKey: ['availabilities'] }),
+  ]);
 }
 
 /**
@@ -386,16 +358,10 @@ export function useUpsertAssignments() {
   return useMutation<UpsertMonthlyAssignmentsResult, Error, UpsertMonthlyAssignmentsInput>({
     mutationFn: async (input) => {
       const res = await client.api.shifts.assignments.$put({ json: input });
-      if (!res.ok) {
-        const body = apiErrorSchema.parse(await res.json());
-        throw new Error(body.message ?? '月次割り当ての保存に失敗しました');
-      }
+      if (!res.ok) await throwApiError(res, '月次割り当ての保存に失敗しました');
       return upsertMonthlyAssignmentsResultSchema.parse(await res.json());
     },
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: SHIFTS_QUERY_KEY });
-      await queryClient.invalidateQueries({ queryKey: ['availabilities'] });
-    },
+    onSuccess: () => invalidateShiftsAndAvailabilities(queryClient),
   });
 }
 
@@ -405,15 +371,9 @@ export function usePublishShifts() {
   return useMutation({
     mutationFn: async (input: PublishShiftsInput) => {
       const response = await client.api.shifts.publication.$put({ json: input });
-      if (!response.ok) {
-        const body = apiErrorSchema.parse(await response.json());
-        throw new Error(body.message ?? '公開状態の変更に失敗しました');
-      }
+      if (!response.ok) await throwApiError(response, '公開状態の変更に失敗しました');
       return z.object({ changedCount: z.number() }).parse(await response.json());
     },
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: SHIFTS_QUERY_KEY });
-      await queryClient.invalidateQueries({ queryKey: ['availabilities'] });
-    },
+    onSuccess: () => invalidateShiftsAndAvailabilities(queryClient),
   });
 }

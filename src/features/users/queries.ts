@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { z } from 'zod';
 
 import { ME_QUERY_KEY } from '@/features/auth/queries';
+import { throwApiError } from '@/lib/api-error';
 import { client } from '@/lib/rpc';
 
 import {
@@ -11,9 +11,6 @@ import {
   type LinkInstructorInput,
   type User,
 } from './schema';
-
-/** API エラーレスポンスのスキーマ（型アサーションを避けるためランタイム検証する） */
-const apiErrorSchema = z.object({ message: z.string().optional() });
 
 /** User 関連クエリキー */
 export const USERS_QUERY_KEY = ['users'] as const;
@@ -44,10 +41,7 @@ export function useChangeRole(id: string) {
         param: { id },
         json: input,
       });
-      if (!res.ok) {
-        const body = apiErrorSchema.parse(await res.json());
-        throw new Error(body.message ?? 'ロールの変更に失敗しました');
-      }
+      if (!res.ok) await throwApiError(res, 'ロールの変更に失敗しました');
       return userSchema.parse(await res.json());
     },
     onSuccess: () => {
@@ -65,10 +59,7 @@ export function useDeactivateUser(id: string) {
   return useMutation<User, Error, void>({
     mutationFn: async () => {
       const res = await client.api.users[':id'].deactivate.$post({ param: { id } });
-      if (!res.ok) {
-        const body = apiErrorSchema.parse(await res.json());
-        throw new Error(body.message ?? 'ユーザーの無効化に失敗しました');
-      }
+      if (!res.ok) await throwApiError(res, 'ユーザーの無効化に失敗しました');
       return userSchema.parse(await res.json());
     },
     onSuccess: () => {
@@ -86,10 +77,7 @@ export function useActivateUser(id: string) {
   return useMutation<User, Error, void>({
     mutationFn: async () => {
       const res = await client.api.users[':id'].activate.$post({ param: { id } });
-      if (!res.ok) {
-        const body = apiErrorSchema.parse(await res.json());
-        throw new Error(body.message ?? 'ユーザーのアクティブ化に失敗しました');
-      }
+      if (!res.ok) await throwApiError(res, 'ユーザーのアクティブ化に失敗しました');
       return userSchema.parse(await res.json());
     },
     onSuccess: () => {
@@ -110,10 +98,7 @@ export function useLinkInstructor(id: string) {
         param: { id },
         json: input,
       });
-      if (!res.ok) {
-        const body = apiErrorSchema.parse(await res.json());
-        throw new Error(body.message ?? 'インストラクターの紐付けに失敗しました');
-      }
+      if (!res.ok) await throwApiError(res, 'インストラクターの紐付けに失敗しました');
       return userSchema.parse(await res.json());
     },
     onSuccess: () => {
@@ -133,10 +118,7 @@ export function useUnlinkInstructor(id: string) {
   return useMutation<User, Error, void>({
     mutationFn: async () => {
       const res = await client.api.users[':id']['link-instructor'].$delete({ param: { id } });
-      if (!res.ok) {
-        const body = apiErrorSchema.parse(await res.json());
-        throw new Error(body.message ?? 'インストラクターの紐付け解除に失敗しました');
-      }
+      if (!res.ok) await throwApiError(res, 'インストラクターの紐付け解除に失敗しました');
       return userSchema.parse(await res.json());
     },
     onSuccess: () => {

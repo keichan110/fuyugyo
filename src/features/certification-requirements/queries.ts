@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { z } from 'zod';
 
 import type { DepartmentCode } from '@/features/departments/schema';
+import { throwApiError } from '@/lib/api-error';
 import { MASTER_DATA_STALE_TIME } from '@/lib/query-client';
 import { client } from '@/lib/rpc';
 
@@ -13,8 +13,6 @@ import {
 
 /** 必要資格のクエリキー。 */
 export const CERTIFICATION_REQUIREMENTS_QUERY_KEY = ['certification-requirements'] as const;
-
-const apiErrorSchema = z.object({ message: z.string().optional() });
 
 /** 指定した部門・シフト種別枠の必要資格を取得する。 */
 export function useCertificationRequirements(
@@ -48,10 +46,7 @@ export function useUpdateCertificationRequirements(
       const res = await client.api['certification-requirements'][':departmentCode'][
         ':shiftTypeId'
       ].$put({ param: { departmentCode, shiftTypeId }, json: input });
-      if (!res.ok) {
-        const body = apiErrorSchema.parse(await res.json());
-        throw new Error(body.message ?? '必要資格の保存に失敗しました');
-      }
+      if (!res.ok) await throwApiError(res, '必要資格の保存に失敗しました');
       return certificationRequirementListSchema.parse(await res.json());
     },
     onSuccess: (data) => {

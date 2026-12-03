@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { z } from 'zod';
 
+import { throwApiError } from '@/lib/api-error';
 import { MASTER_DATA_STALE_TIME } from '@/lib/query-client';
 import { client } from '@/lib/rpc';
 
@@ -11,9 +11,6 @@ import {
   type CreateCertificationInput,
   type UpdateCertificationInput,
 } from './schema';
-
-/** API エラーレスポンスのスキーマ（型アサーションを避けるためランタイム検証する） */
-const apiErrorSchema = z.object({ message: z.string().optional() });
 
 /** Certification 関連クエリキー */
 export const CERTIFICATIONS_QUERY_KEY = ['certifications'] as const;
@@ -68,10 +65,7 @@ export function useCreateCertification() {
   return useMutation<Certification, Error, CreateCertificationInput>({
     mutationFn: async (input) => {
       const res = await client.api.certifications.$post({ json: input });
-      if (!res.ok) {
-        const body = apiErrorSchema.parse(await res.json());
-        throw new Error(body.message ?? '資格の作成に失敗しました');
-      }
+      if (!res.ok) await throwApiError(res, '資格の作成に失敗しました');
       return certificationSchema.parse(await res.json());
     },
     onSuccess: () => {
@@ -92,10 +86,7 @@ export function useUpdateCertification(id: string) {
         param: { id },
         json: input,
       });
-      if (!res.ok) {
-        const body = apiErrorSchema.parse(await res.json());
-        throw new Error(body.message ?? '資格の更新に失敗しました');
-      }
+      if (!res.ok) await throwApiError(res, '資格の更新に失敗しました');
       return certificationSchema.parse(await res.json());
     },
     onSuccess: () => {
@@ -115,10 +106,7 @@ export function useDeactivateCertification() {
       const res = await client.api.certifications[':id'].deactivate.$post({
         param: { id },
       });
-      if (!res.ok) {
-        const body = apiErrorSchema.parse(await res.json());
-        throw new Error(body.message ?? '資格の無効化に失敗しました');
-      }
+      if (!res.ok) await throwApiError(res, '資格の無効化に失敗しました');
       return certificationSchema.parse(await res.json());
     },
     onSuccess: () => {

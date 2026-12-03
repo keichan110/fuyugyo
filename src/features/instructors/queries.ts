@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { z } from 'zod';
 
+import { throwApiError } from '@/lib/api-error';
 import { client } from '@/lib/rpc';
 
 import {
@@ -16,9 +16,6 @@ import {
   type InstructorWithCertifications,
   type UpdateInstructorInput,
 } from './schema';
-
-/** API エラーレスポンスのスキーマ（型アサーションを避けるためランタイム検証する） */
-const apiErrorSchema = z.object({ message: z.string().optional() });
 
 /** Instructor 関連クエリキー */
 export const INSTRUCTORS_QUERY_KEY = ['instructors'] as const;
@@ -70,10 +67,7 @@ export function useCreateInstructor() {
   return useMutation<Instructor, Error, CreateInstructorInput>({
     mutationFn: async (input) => {
       const res = await client.api.instructors.$post({ json: input });
-      if (!res.ok) {
-        const body = apiErrorSchema.parse(await res.json());
-        throw new Error(body.message ?? 'インストラクターの作成に失敗しました');
-      }
+      if (!res.ok) await throwApiError(res, 'インストラクターの作成に失敗しました');
       return instructorSchema.parse(await res.json());
     },
     onSuccess: () => {
@@ -94,10 +88,7 @@ export function useUpdateInstructor(id: string) {
         param: { id },
         json: input,
       });
-      if (!res.ok) {
-        const body = apiErrorSchema.parse(await res.json());
-        throw new Error(body.message ?? 'インストラクターの更新に失敗しました');
-      }
+      if (!res.ok) await throwApiError(res, 'インストラクターの更新に失敗しました');
       return instructorSchema.parse(await res.json());
     },
     onSuccess: () => {
@@ -118,10 +109,7 @@ export function useChangeInstructorStatus(id: string) {
         param: { id },
         json: input,
       });
-      if (!res.ok) {
-        const body = apiErrorSchema.parse(await res.json());
-        throw new Error(body.message ?? 'ステータスの変更に失敗しました');
-      }
+      if (!res.ok) await throwApiError(res, 'ステータスの変更に失敗しました');
       return instructorSchema.parse(await res.json());
     },
     onSuccess: () => {
@@ -147,10 +135,7 @@ export function useAssignCertification() {
         param: { id: instructorId },
         json: { certificationId },
       });
-      if (!res.ok) {
-        const body = apiErrorSchema.parse(await res.json());
-        throw new Error(body.message ?? '資格の割り当てに失敗しました');
-      }
+      if (!res.ok) await throwApiError(res, '資格の割り当てに失敗しました');
       return instructorCertificationSchema.parse(await res.json());
     },
     onSuccess: () => {
@@ -170,10 +155,7 @@ export function useUnassignCertification() {
       const res = await client.api.instructors[':id'].certifications[':certId'].$delete({
         param: { id: instructorId, certId: certificationId },
       });
-      if (!res.ok) {
-        const body = apiErrorSchema.parse(await res.json());
-        throw new Error(body.message ?? '資格の解除に失敗しました');
-      }
+      if (!res.ok) await throwApiError(res, '資格の解除に失敗しました');
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: INSTRUCTORS_QUERY_KEY });

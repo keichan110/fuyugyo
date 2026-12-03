@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { z } from 'zod';
 
 import type { DepartmentCode } from '@/features/departments/schema';
+import { throwApiError } from '@/lib/api-error';
 import { MASTER_DATA_STALE_TIME } from '@/lib/query-client';
 import { client } from '@/lib/rpc';
 
@@ -14,9 +14,6 @@ import {
 
 /** 部門別シフト種別関連クエリの共通キー */
 export const DEPARTMENT_SHIFT_TYPES_QUERY_KEY = ['department-shift-types'] as const;
-
-/** API エラーレスポンスのスキーマ */
-const apiErrorSchema = z.object({ message: z.string().optional() });
 
 /** 指定部門で利用可能なシフト種別を表示順で取得する。 */
 export function useDepartmentShiftTypes(departmentCode: DepartmentCode) {
@@ -48,10 +45,7 @@ export function useUpdateDepartmentShiftTypes(departmentCode: DepartmentCode) {
         param: { departmentCode },
         json: input,
       });
-      if (!res.ok) {
-        const body = apiErrorSchema.parse(await res.json());
-        throw new Error(body.message ?? '部門別シフト種別の更新に失敗しました');
-      }
+      if (!res.ok) await throwApiError(res, '部門別シフト種別の更新に失敗しました');
       return departmentShiftTypeListSchema.parse(await res.json());
     },
     onSuccess: (data) => {
@@ -70,10 +64,7 @@ export function useCreateDepartmentShiftType(departmentCode: DepartmentCode) {
         param: { departmentCode },
         json: input,
       });
-      if (!res.ok) {
-        const body = apiErrorSchema.parse(await res.json());
-        throw new Error(body.message ?? 'シフト種別の作成と割り当てに失敗しました');
-      }
+      if (!res.ok) await throwApiError(res, 'シフト種別の作成と割り当てに失敗しました');
       return departmentShiftTypeListSchema.parse(await res.json());
     },
     onSuccess: (data) => {

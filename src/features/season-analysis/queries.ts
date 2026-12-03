@@ -1,12 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
-import { z } from 'zod';
 
+import { throwApiError } from '@/lib/api-error';
 import { client } from '@/lib/rpc';
 
 import { seasonAnalysisSchema, type SeasonAnalysis } from './schema';
-
-/** API エラーレスポンスのスキーマ（型アサーションを避けるためランタイム検証する） */
-const apiErrorSchema = z.object({ message: z.string().optional() });
 
 /** シーズン分析のクエリキー */
 export const SEASON_ANALYSIS_QUERY_KEY = ['season-analysis'] as const;
@@ -20,14 +17,7 @@ export function useSeasonAnalysis(season: number) {
     queryKey: [...SEASON_ANALYSIS_QUERY_KEY, season],
     queryFn: async () => {
       const res = await client.api['season-analysis'].$get({ query: { season: String(season) } });
-      if (!res.ok) {
-        const body = apiErrorSchema.safeParse(await res.json());
-        throw new Error(
-          body.success
-            ? (body.data.message ?? 'シーズン分析の取得に失敗しました')
-            : 'シーズン分析の取得に失敗しました',
-        );
-      }
+      if (!res.ok) await throwApiError(res, 'シーズン分析の取得に失敗しました');
       return seasonAnalysisSchema.parse(await res.json());
     },
   });

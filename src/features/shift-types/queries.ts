@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { z } from 'zod';
 
+import { throwApiError } from '@/lib/api-error';
 import { MASTER_DATA_STALE_TIME } from '@/lib/query-client';
 import { client } from '@/lib/rpc';
 
@@ -12,9 +12,6 @@ import {
   type ShiftTypeListItem,
   type UpdateShiftTypeInput,
 } from './schema';
-
-/** API エラーレスポンスのスキーマ（型アサーションを避けるためランタイム検証する） */
-const apiErrorSchema = z.object({ message: z.string().optional() });
 
 /** ShiftType 関連クエリキー */
 export const SHIFT_TYPES_QUERY_KEY = ['shift-types'] as const;
@@ -66,10 +63,7 @@ export function useCreateShiftType() {
   return useMutation<ShiftType, Error, CreateShiftTypeInput>({
     mutationFn: async (input) => {
       const res = await client.api['shift-types'].$post({ json: input });
-      if (!res.ok) {
-        const body = apiErrorSchema.parse(await res.json());
-        throw new Error(body.message ?? 'シフト種別の作成に失敗しました');
-      }
+      if (!res.ok) await throwApiError(res, 'シフト種別の作成に失敗しました');
       return shiftTypeSchema.parse(await res.json());
     },
     onSuccess: () => {
@@ -91,10 +85,7 @@ export function useUpdateShiftType(id: string) {
         param: { id },
         json: input,
       });
-      if (!res.ok) {
-        const body = apiErrorSchema.parse(await res.json());
-        throw new Error(body.message ?? 'シフト種別の更新に失敗しました');
-      }
+      if (!res.ok) await throwApiError(res, 'シフト種別の更新に失敗しました');
       return shiftTypeSchema.parse(await res.json());
     },
     onSuccess: () => {

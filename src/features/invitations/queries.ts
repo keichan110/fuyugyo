@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { z } from 'zod';
 
+import { throwApiError } from '@/lib/api-error';
 import { client } from '@/lib/rpc';
 
 import {
@@ -9,15 +9,6 @@ import {
   type Invitation,
   type InvitationListItem,
 } from './schema';
-
-/** API エラーレスポンスのスキーマ */
-const apiErrorSchema = z.object({ message: z.string().optional() });
-
-/** APIエラーレスポンスのメッセージを安全に取り出す。パース失敗時はfallbackを返す */
-async function extractErrorMessage(res: Response, fallback: string): Promise<string> {
-  const parsed = apiErrorSchema.safeParse(await res.json().catch(() => ({})));
-  return parsed.success ? (parsed.data.message ?? fallback) : fallback;
-}
 
 /** Invitation 関連クエリキー */
 export const INVITATIONS_QUERY_KEY = ['invitations'] as const;
@@ -32,9 +23,7 @@ export function useInvitations(enabled: boolean) {
     enabled,
     queryFn: async () => {
       const res = await client.api.invitations.$get();
-      if (!res.ok) {
-        throw new Error(await extractErrorMessage(res, '招待一覧の取得に失敗しました'));
-      }
+      if (!res.ok) await throwApiError(res, '招待一覧の取得に失敗しました');
       return invitationListSchema.parse(await res.json());
     },
   });
@@ -49,9 +38,7 @@ export function useIssueInvitation() {
   return useMutation<Invitation, Error, void>({
     mutationFn: async () => {
       const res = await client.api.invitations.$post();
-      if (!res.ok) {
-        throw new Error(await extractErrorMessage(res, '招待リンクの発行に失敗しました'));
-      }
+      if (!res.ok) await throwApiError(res, '招待リンクの発行に失敗しました');
       return invitationSchema.parse(await res.json());
     },
     onSuccess: async () => {
@@ -69,9 +56,7 @@ export function useDeactivateInvitation() {
   return useMutation<Invitation, Error, string>({
     mutationFn: async (token) => {
       const res = await client.api.invitations[':token'].deactivate.$post({ param: { token } });
-      if (!res.ok) {
-        throw new Error(await extractErrorMessage(res, '招待リンクの停止に失敗しました'));
-      }
+      if (!res.ok) await throwApiError(res, '招待リンクの停止に失敗しました');
       return invitationSchema.parse(await res.json());
     },
     onSuccess: async () => {

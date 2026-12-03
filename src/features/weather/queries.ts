@@ -1,8 +1,8 @@
 import { useMemo } from 'react';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { z } from 'zod';
 
+import { throwApiError } from '@/lib/api-error';
 import { client } from '@/lib/rpc';
 
 import type { DaySummary } from './daily';
@@ -16,9 +16,6 @@ import {
   type WeatherPoint,
   type WeatherStep,
 } from './schema';
-
-/** API エラーレスポンスのスキーマ（型アサーションを避けるためランタイム検証する） */
-const apiErrorSchema = z.object({ message: z.string().optional() });
 
 /** 時間別ステップのクエリキー */
 export const WEATHER_STEPS_QUERY_KEY = ['weather', 'steps'] as const;
@@ -55,10 +52,7 @@ export function useUpdateWeatherPoint() {
   return useMutation<WeatherPoint, Error, UpdateWeatherPointInput>({
     mutationFn: async (input) => {
       const res = await client.api.weather.point.$put({ json: input });
-      if (!res.ok) {
-        const body = apiErrorSchema.parse(await res.json());
-        throw new Error(body.message ?? '天気予報地点の保存に失敗しました');
-      }
+      if (!res.ok) await throwApiError(res, '天気予報地点の保存に失敗しました');
       return weatherPointSchema.parse(await res.json());
     },
     onSuccess: () => {

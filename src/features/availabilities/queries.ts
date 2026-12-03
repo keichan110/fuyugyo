@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import { useMe } from '@/features/auth/queries';
 import type { DepartmentCode } from '@/features/departments/schema';
+import { throwApiError } from '@/lib/api-error';
 import { client } from '@/lib/rpc';
 
 import {
@@ -13,8 +14,6 @@ import {
   type UpdateMyAvailabilitiesInput,
 } from './schema';
 import { mergeStatusResponses, splitStatusRange } from './status-range';
-
-const apiErrorSchema = z.object({ message: z.string().optional() });
 
 /** 本人の可用性申告クエリキー。認証主体・月単位でキャッシュする。 */
 export const MY_AVAILABILITIES_QUERY_KEY = ['availabilities', 'me'] as const;
@@ -31,14 +30,7 @@ export function useAvailabilities(from: string, to: string) {
     queryKey: [...AVAILABILITIES_QUERY_KEY, from, to],
     queryFn: async () => {
       const res = await client.api.availabilities.$get({ query: { from, to } });
-      if (!res.ok) {
-        const body = apiErrorSchema.safeParse(await res.json());
-        throw new Error(
-          body.success
-            ? (body.data.message ?? '勤務可否の取得に失敗しました')
-            : '勤務可否の取得に失敗しました',
-        );
-      }
+      if (!res.ok) await throwApiError(res, '勤務可否の取得に失敗しました');
       return availabilityListSchema.parse(await res.json());
     },
     enabled: !!from && !!to,
@@ -56,14 +48,7 @@ function statusChunkQuery(departmentCode: DepartmentCode, from: string, to: stri
       const res = await client.api.availabilities.status.$get({
         query: { departmentCode, from, to },
       });
-      if (!res.ok) {
-        const body = apiErrorSchema.safeParse(await res.json());
-        throw new Error(
-          body.success
-            ? (body.data.message ?? '回答状況の取得に失敗しました')
-            : '回答状況の取得に失敗しました',
-        );
-      }
+      if (!res.ok) await throwApiError(res, '回答状況の取得に失敗しました');
       return availabilityStatusResponseSchema.parse(await res.json());
     },
     // 公開や申告で変わる値のため、表示のたびに取り直す
@@ -123,14 +108,7 @@ export function useMyAvailabilities(month: string, enabled = true) {
     queryKey: myAvailabilitiesQueryKey(userId ?? '', month),
     queryFn: async () => {
       const res = await client.api.availabilities.me.$get({ query: { from, to } });
-      if (!res.ok) {
-        const body = apiErrorSchema.safeParse(await res.json());
-        throw new Error(
-          body.success
-            ? (body.data.message ?? '勤務可否の取得に失敗しました')
-            : '勤務可否の取得に失敗しました',
-        );
-      }
+      if (!res.ok) await throwApiError(res, '勤務可否の取得に失敗しました');
       return availabilityListResponseSchema.parse(await res.json());
     },
     enabled: enabled && !!userId,
@@ -143,14 +121,7 @@ export function useUpdateMyAvailabilities() {
   return useMutation<{ updatedCount: number }, Error, UpdateMyAvailabilitiesInput>({
     mutationFn: async (input) => {
       const res = await client.api.availabilities.me.$put({ json: input });
-      if (!res.ok) {
-        const body = apiErrorSchema.safeParse(await res.json());
-        throw new Error(
-          body.success
-            ? (body.data.message ?? '勤務可否の保存に失敗しました')
-            : '勤務可否の保存に失敗しました',
-        );
-      }
+      if (!res.ok) await throwApiError(res, '勤務可否の保存に失敗しました');
       return z.object({ updatedCount: z.number() }).parse(await res.json());
     },
     onSuccess: () => {

@@ -19,6 +19,8 @@ import {
 
 const SECRET = 'test-messaging-channel-secret';
 const ACCESS_TOKEN = 'test-messaging-access-token';
+/** 受信側の APP_URL の既定。ローカルの .dev.vars に左右されないよう固定する */
+const DEFAULT_APP_URL = 'http://localhost:5173';
 const REPLY_ENDPOINT = 'https://api.line.me/v2/bot/message/reply';
 /** 日本時間では 2026-11-28 の 0 時（UTC では前日） */
 const NOW = new Date('2026-11-27T15:00:00.000Z');
@@ -35,6 +37,7 @@ const NO_UPCOMING_TEXT = '今後の勤務予定はありません';
 type Settings = {
   secret?: string | undefined;
   accessToken?: string | undefined;
+  appUrl?: string | undefined;
 };
 
 const { captureException } = vi.hoisted(() => {
@@ -97,13 +100,15 @@ async function post(
   signature: string | null,
   settings: Settings = {},
 ) {
-  const { secret, accessToken } = {
+  const { secret, accessToken, appUrl } = {
     secret: SECRET,
     accessToken: ACCESS_TOKEN,
+    appUrl: DEFAULT_APP_URL,
     ...settings,
   };
   const requestEnv = {
     ...env,
+    APP_URL: appUrl,
     LINE_MESSAGING_CHANNEL_SECRET: secret,
     LINE_MESSAGING_CHANNEL_ACCESS_TOKEN: accessToken,
     get DB() {
@@ -525,6 +530,7 @@ describe('友だち追加でのリッチメニュー割り当て', () => {
     await db.insert(users).values({ lineUserId, displayName: '対象', isActive, instructorId });
   }
 
+  /** ブロック解除のイベント。割り当てだけを確認するため、ガイドの返信が起きない既定にする */
   function followEvent(userId: string, isRedelivery = false) {
     return {
       type: 'follow',
@@ -532,7 +538,7 @@ describe('友だち追加でのリッチメニュー割り当て', () => {
       replyToken: 'reply-token-follow',
       deliveryContext: { isRedelivery },
       source: { type: 'user', userId },
-      follow: { isUnblocked: false },
+      follow: { isUnblocked: true },
     };
   }
 
@@ -1135,5 +1141,186 @@ describe('直近の勤務予定の内容', () => {
     expect(sent[0]).toContain('直近の勤務予定');
     expect(sent[1]).toContain('reply-token-team');
     expect(sent[1]).toContain('全体の勤務予定');
+  });
+});
+
+describe('初回の友だち追加での使い方ガイドの返信', () => {
+  const ALIAS_URL = 'https://api.line.me/v2/bot/richmenu/alias/fuyugyo-instructor';
+  const MENU_ID = 'richmenu-instructor';
+  const GUIDE_URL = `${DEFAULT_APP_URL}/manual/member/`;
+  const guideText = (url: string) =>
+    [
+      'fuyugyōの友だち追加ありがとうございます。',
+      '',
+      '初めて使う方は、管理者から届いた招待リンクを開いてください。',
+      '',
+      '初回ログインの手順や、勤務予定の確認・シフト希望の出し方は、こちらからご覧いただけます。',
+      '',
+      '▼ fuyugyōの使い方',
+      url,
+    ].join('\n');
+  const guideReply = (id: string, url = GUIDE_URL) => ({
+    replyToken: `reply-token-${id}`,
+    messages: [{ type: 'text', text: guideText(url) }],
+  });
+
+  /** 初回の友だち追加（ブロック解除ではない）を作る。 */
+  function firstFollow(id: string, userId = 'U-new', overrides: Record<string, unknown> = {}) {
+    return {
+      type: 'follow',
+      webhookEventId: `follow-${id}`,
+      replyToken: `reply-token-${id}`,
+      deliveryContext: { isRedelivery: false },
+      source: { type: 'user', userId },
+      follow: { isUnblocked: false },
+      ...overrides,
+    };
+  }
+
+  beforeEach(async () => {
+    await createDb(env.DB).delete(users);
+    fetchMock.mockImplementation(async (input) =>
+      Response.json(String(input) === ALIAS_URL ? { richMenuId: MENU_ID } : {}),
+    );
+  });
+
+  it('紐付け前のユーザーにも、メンバー向けガイドの絶対 URL を含む案内を一通返信する', async () => {
+    const response = await deliver([firstFollow('a')]);
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe('');
+    expect(sentReplies()).toEqual([guideReply('a')]);
+    expect(errorLog).not.toHaveBeenCalled();
+  });
+
+  it('URL は APP_URL に基づく', async () => {
+    await deliver([firstFollow('a')], { appUrl: 'https://fuyugyo.example.com/' });
+
+    expect(sentReplies()).toEqual([guideReply('a', 'https://fuyugyo.example.com/manual/member/')]);
+  });
+
+  it('紐付け済みのユーザーには、リッチメニューの割り当てと案内の返信を両方行う', async () => {
+    const instructorId = crypto.randomUUID();
+    await createDb(env.DB)
+      .insert(instructors)
+      .values({ id: instructorId, lastName: '山田', firstName: '太郎', status: 'ACTIVE' });
+    await createDb(env.DB)
+      .insert(users)
+      .values({ lineUserId: 'U-new', displayName: '対象', instructorId });
+
+    await deliver([firstFollow('a')]);
+
+    expect(
+      fetchMock.mock.calls.map(([url, init]) => `${init?.method ?? 'GET'} ${String(url)}`).sort(),
+    ).toEqual([
+      `GET ${ALIAS_URL}`,
+      `POST ${REPLY_ENDPOINT}`,
+      `POST https://api.line.me/v2/bot/user/U-new/richmenu/${MENU_ID}`,
+    ]);
+    const replies = fetchMock.mock.calls
+      .filter(([url]) => String(url) === REPLY_ENDPOINT)
+      .map(([, init]) => JSON.parse(String(init?.body)));
+    expect(replies).toEqual([guideReply('a')]);
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['ブロック解除', { follow: { isUnblocked: true } }],
+    ['再配信', { deliveryContext: { isRedelivery: true } }],
+    ['reply token なし', { replyToken: undefined }],
+    ['空の reply token', { replyToken: '' }],
+    ['ブロック解除の情報なし', { follow: {} }],
+  ])('%sでは案内を返信しない', async (_label, overrides) => {
+    const response = await deliver([firstFollow('a', 'U-new', overrides)]);
+
+    expect(response.status).toBe(200);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('reply token がなくても、リッチメニューの割り当ては続ける', async () => {
+    const instructorId = crypto.randomUUID();
+    await createDb(env.DB)
+      .insert(instructors)
+      .values({ id: instructorId, lastName: '山田', firstName: '太郎', status: 'ACTIVE' });
+    await createDb(env.DB)
+      .insert(users)
+      .values({ lineUserId: 'U-new', displayName: '対象', instructorId });
+
+    await deliver([firstFollow('a', 'U-new', { replyToken: undefined })]);
+
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([
+      ALIAS_URL,
+      `https://api.line.me/v2/bot/user/U-new/richmenu/${MENU_ID}`,
+    ]);
+  });
+
+  it('グループ由来の友だち追加や友だち追加以外のイベントには返信しない', async () => {
+    await deliver([
+      firstFollow('group', 'U-new', { source: { type: 'group', groupId: 'G', userId: 'U-new' } }),
+      firstFollow('unfollow', 'U-new', { type: 'unfollow' }),
+    ]);
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('同じ配送内で イベント ID か reply token が重複する場合は一回に抑え、メッセージとも共有する', async () => {
+    await deliver([
+      firstFollow('a', 'U-a'),
+      firstFollow('a', 'U-a-copy'),
+      firstFollow('b', 'U-b', { webhookEventId: 'follow-a' }),
+      { ...scheduleEvent('c'), replyToken: 'reply-token-a' },
+      scheduleEvent('d'),
+    ]);
+
+    expect(sortedReplies()).toEqual(
+      [JSON.stringify(guideReply('a')), JSON.stringify(guidance('d'))].sort(),
+    );
+  });
+
+  it('同じ配送のメッセージにも返信する', async () => {
+    await deliver([firstFollow('a'), scheduleEvent('b')]);
+
+    expect(sortedReplies()).toEqual(
+      [JSON.stringify(guideReply('a')), JSON.stringify(guidance('b'))].sort(),
+    );
+  });
+
+  it('アクセストークン未設定でも、友だち追加だけの配送は 503 にせず返信しない', async () => {
+    const response = await deliver([firstFollow('a')], { accessToken: undefined });
+
+    expect(response.status).toBe(200);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('アクセストークン未設定でメッセージへの返信が必要な場合は、従来どおり 503 を返す', async () => {
+    const response = await deliver([firstFollow('a'), scheduleEvent('b')], {
+      accessToken: undefined,
+    });
+
+    expect(response.status).toBe(503);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('署名が不正な場合は返信しない', async () => {
+    const body = JSON.stringify({ events: [firstFollow('a')] });
+
+    const { response, ctx } = await post(body, await sign(body, 'wrong-secret'));
+    await waitOnExecutionContext(ctx);
+
+    expect(response.status).toBe(401);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('Reply API の失敗は 200 のまま、固定の失敗種別だけを記録する', async () => {
+    fetchMock.mockImplementation(async () =>
+      Response.json({ message: 'private' }, { status: 500 }),
+    );
+
+    const response = await deliver([firstFollow('a')]);
+
+    expect(response.status).toBe(200);
+    expect(errorLog).toHaveBeenCalledWith('[line-webhook] reply failed', {
+      kind: 'http_error',
+      status: 500,
+    });
   });
 });

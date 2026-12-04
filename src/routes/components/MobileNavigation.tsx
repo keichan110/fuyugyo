@@ -13,6 +13,7 @@ import { Link, useLocation } from '@tanstack/react-router';
 import { hasMinimumRole, type MeResponse } from '@/features/auth/schema';
 
 import { MobileAccountActions } from './MobileAccountActions';
+import { MobileGuideLinks } from './MobileGuideLinks';
 import classes from './MobileNavigation.module.css';
 import { NavigationMenu } from './NavigationMenu';
 import { useMobileNavigationScroll } from './useMobileNavigationScroll';
@@ -104,6 +105,7 @@ export function MobileNavigation({ user }: { user: MeResponse }) {
         <Stack gap="xs">
           <NavigationMenu user={user} onNavigate={close} excludedPaths={tabs.map(({ to }) => to)} />
           <Divider my="sm" />
+          <MobileGuideLinks user={user} />
           <MobileAccountActions user={user} />
         </Stack>
       </Drawer>

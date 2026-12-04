@@ -293,16 +293,26 @@ const KNOWN_MIDDLEWARE_PATHS: readonly string[] = ['/*'];
 
 const key = (route: { method: string; path: string }) => `${route.method} ${route.path}`;
 
+/**
+ * API ではない配信ルート。マネージャー向け利用ガイドは未ログイン・権限不足を 401/403 ではなく 404 で隠すため、
+ * 上の一覧とは別に `manager-manual.integration.test.ts` で認可を検証する。
+ */
+const MANUAL_ROUTE_PREFIX = '/manual/manager';
+
 describe('API ルートの保護の棚卸し', () => {
   it('Hono に登録された全ルートが、保護一覧か公開例外のどちらか一方にだけ載っている', () => {
     // middleware 登録（method が ALL）は既知の middleware パス集合と一致することを確認して分離する。
     // 同じ method/path の重複は 1 件にまとめる
     const allPaths = new Set(
-      app.routes.filter((route) => route.method === 'ALL').map((route) => route.path),
+      app.routes
+        .filter((route) => route.method === 'ALL' && !route.path.startsWith(MANUAL_ROUTE_PREFIX))
+        .map((route) => route.path),
     );
     expect([...allPaths].sort()).toEqual([...KNOWN_MIDDLEWARE_PATHS].sort());
     const registered = new Set(
-      app.routes.filter((route) => route.method !== 'ALL').map((route) => key(route)),
+      app.routes
+        .filter((route) => route.method !== 'ALL' && !route.path.startsWith(MANUAL_ROUTE_PREFIX))
+        .map((route) => key(route)),
     );
     const protectedKeys = PROTECTED_ROUTES.map(key);
     const publicKeys = PUBLIC_ROUTES.map(key);

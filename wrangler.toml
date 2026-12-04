@@ -10,11 +10,11 @@ database_name = "fuyugyo"
 database_id = "8a945c24-aea6-49f5-aca3-92dcd4203949"
 migrations_dir = "drizzle"
 
-# 静的アセット（Vite ビルド成果物の SPA）配信。/api/* のみ Worker を先に通す
+# 静的アセット（Vite ビルド成果物の SPA）配信。/api/* と、認可が必要なマネージャー向け利用ガイドは Worker を先に通す
 [assets]
 binding = "ASSETS"
 not_found_handling = "single-page-application"
-run_worker_first = ["/api/*"]
+run_worker_first = ["/api/*", "/manual/manager", "/manual/manager/*"]
 
 # 環境変数（非機密情報のみ。JWT_SECRET / LINE_CHANNEL_SECRET は `wrangler secret` で管理）
 [vars]

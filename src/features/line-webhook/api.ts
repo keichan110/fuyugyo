@@ -19,11 +19,14 @@ import {
 import type { Env } from '@/server/types';
 
 import { buildAnnouncementsMessage } from './announcements/api';
+import { buildFollowGuideMessage } from './follow-guide';
 import { buildMyScheduleMessage } from './my-schedule/api';
 import {
   lineFollowEventSchema,
+  lineFollowGuideEventSchema,
   lineMessageEventSchema,
   lineWebhookBodySchema,
+  type LineFollowGuideEvent,
   type LineMessageEvent,
 } from './schema';
 import { buildTeamScheduleMessage } from './team-schedule/api';
@@ -79,19 +82,24 @@ function parseEvents(body: ArrayBuffer): unknown[] {
   return parsed.data.events;
 }
 
+/** 返信対象のイベント。メッセージへの返信と、初回友だち追加の使い方ガイドを区別する */
+type ReplyTarget = LineMessageEvent | LineFollowGuideEvent;
+
 /**
  * 返信対象のイベントを抽出する。
+ * メッセージと初回の友だち追加（ブロック解除・再配信を除く）が対象で、
  * 同一リクエスト内で `webhookEventId` か Reply token が重複するイベントは、最初の1件だけを残す。
  */
-function selectReplyEvents(events: unknown[]): LineMessageEvent[] {
+function selectReplyEvents(events: unknown[]): ReplyTarget[] {
   const eventIds = new Set<string>();
   const replyTokens = new Set<string>();
-  const targets: LineMessageEvent[] = [];
+  const targets: ReplyTarget[] = [];
   for (const event of events) {
     const parsed = lineMessageEventSchema.safeParse(event);
-    if (!parsed.success) continue;
-    const { webhookEventId, replyToken } = parsed.data;
-    if (!eventIds.has(webhookEventId) && !replyTokens.has(replyToken)) targets.push(parsed.data);
+    const target = parsed.success ? parsed : lineFollowGuideEventSchema.safeParse(event);
+    if (!target.success) continue;
+    const { webhookEventId, replyToken } = target.data;
+    if (!eventIds.has(webhookEventId) && !replyTokens.has(replyToken)) targets.push(target.data);
     eventIds.add(webhookEventId);
     replyTokens.add(replyToken);
   }
@@ -112,8 +120,13 @@ function selectFollowerIds(events: unknown[]): string[] {
  * メニュー文言は送信者を認可して返信し、それ以外や認可されないユーザーには案内する。
  * 例外は D1 のクエリ引数（LINE ユーザー ID）を含み得るため、固定の失敗種別だけを記録する。
  */
-async function respond(env: Env, accessToken: string, event: LineMessageEvent): Promise<void> {
+async function respond(env: Env, accessToken: string, event: ReplyTarget): Promise<void> {
   try {
+    if (event.type === 'follow') {
+      // 紐付け前のユーザーにも届くよう、ユーザーの照合はしない
+      await sendLineReply(accessToken, event.replyToken, [buildFollowGuideMessage(env.APP_URL)]);
+      return;
+    }
     if (event.message.type === 'sticker' || !isInstructorMenuText(event.message.text)) {
       await sendLineReply(accessToken, event.replyToken, [{ type: 'text', text: GUIDANCE_TEXT }]);
       return;
@@ -134,7 +147,7 @@ async function respond(env: Env, accessToken: string, event: LineMessageEvent): 
 /**
  * LINE Messaging API の Webhook の Hono ルート。
  * 署名を検証した受信に空本文の 200 を返す。友だち追加では対象ユーザーに個別リッチメニューを
- * 割り当て、個人トークのテキスト・スタンプに返信する。
+ * 割り当て、初回の追加には使い方ガイドを返信する。個人トークのテキスト・スタンプにも返信する。
  */
 export const lineWebhookRoute = new Hono<{ Bindings: Env }>()
   /** Webhook を受信する（認証は `x-line-signature` ヘッダーの署名） */
@@ -166,7 +179,11 @@ export const lineWebhookRoute = new Hono<{ Bindings: Env }>()
 
     const accessToken = c.env.LINE_MESSAGING_CHANNEL_ACCESS_TOKEN;
     if (!accessToken) {
-      throw new HTTPException(503, { message: 'LINE reply is not configured' });
+      // 従来どおりメッセージへの返信が必要なときだけ 503 にし、ガイドだけなら割り当てを活かして 200 にする
+      if (targets.some((event) => event.type === 'message')) {
+        throw new HTTPException(503, { message: 'LINE reply is not configured' });
+      }
+      return c.body(null, 200);
     }
     // LINE への応答を返信内容の取得と Reply API の完了待ちにしない
     c.executionCtx.waitUntil(

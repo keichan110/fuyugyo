@@ -308,11 +308,8 @@ function publishedShiftVisibility(db: Database): SQL | undefined {
   );
 }
 
-/** 月の検証と期間の計算を行う。 */
-function calendarRange(month: string | undefined) {
-  if (!(month && monthStringSchema.safeParse(month).success)) {
-    throw new HTTPException(400, { message: 'month は YYYY-MM 形式で指定してください' });
-  }
+/** `yyyy-MM` 形式の月から、UTC の月初・月末（両端を含む）を求める。入力は検証済みであること。 */
+function monthRange(month: string): { from: Date; to: Date } {
   const [yearStr, monthStr] = month.split('-');
   const year = Number(yearStr);
   const monthNumber = Number(monthStr);
@@ -322,16 +319,27 @@ function calendarRange(month: string | undefined) {
   };
 }
 
+/** 月の検証と期間の計算を行う。 */
+function calendarRange(month: string | undefined) {
+  if (!(month && monthStringSchema.safeParse(month).success)) {
+    throw new HTTPException(400, { message: 'month は YYYY-MM 形式で指定してください' });
+  }
+  return monthRange(month);
+}
+
 /**
- * 指定期間 [from, to]（両端含む）のシフトを表示ビュー用に整形する（3クエリ・N+1 なし）。
- * shifts × shiftTypes を JOIN し、割り当てを別クエリでまとめて付与する。
- * カレンダービュー（月次）が使う読み取りロジック。
+ * 枠・割り当て・資格ランクに同一の条件 `where` を適用し、シフトを表示ビュー用に整形する
+ * （最大4クエリ・N+1 なし）。枠が空なら後続のクエリは発行しない。
+ * 割り当ては shiftId の inArray ではなく、枠本体と同じ条件で shifts へ innerJoin して絞り込む
+ * （バインドパラメータ数を件数に依存させないため）。
+ *
+ * @param orderAssignmentsByName - true なら割り当てを SQL で姓・名順に取得する。
+ * 資格ランク・かな順が同順位のとき、安定ソートでこの順序が残る
  */
-async function loadShiftView(
+async function loadShiftViewWhere(
   db: Database,
-  from: Date,
-  to: Date,
-  visibility: SQL | undefined,
+  where: SQL | undefined,
+  orderAssignmentsByName: boolean,
 ): Promise<ShiftViewItem[]> {
   const shiftRows = await db
     .select({
@@ -354,37 +362,35 @@ async function loadShiftView(
         eq(departmentShiftTypes.shiftTypeId, shifts.shiftTypeId),
       ),
     )
-    .where(and(gte(shifts.date, from), lte(shifts.date, to), visibility))
+    .where(where)
     .orderBy(...shiftViewOrder);
 
-  // 割り当ては shiftId の inArray ではなく、シフト本体と同じ日付範囲条件で shifts へ
-  // innerJoin して絞り込む（バインドパラメータ数を件数に依存させないため）。
-  const assignRows =
-    shiftRows.length > 0
-      ? await db
-          .select({
-            shiftId: shiftAssignments.shiftId,
-            instructorId: instructors.id,
-            lastName: instructors.lastName,
-            firstName: instructors.firstName,
-            lastNameKana: instructors.lastNameKana,
-            firstNameKana: instructors.firstNameKana,
-          })
-          .from(shiftAssignments)
-          .innerJoin(instructors, eq(instructors.id, shiftAssignments.instructorId))
-          .innerJoin(shifts, eq(shifts.id, shiftAssignments.shiftId))
-          .where(and(gte(shifts.date, from), lte(shifts.date, to), visibility))
-      : [];
+  if (shiftRows.length === 0) {
+    return [];
+  }
+
+  const assignQuery = db
+    .select({
+      shiftId: shiftAssignments.shiftId,
+      instructorId: instructors.id,
+      lastName: instructors.lastName,
+      firstName: instructors.firstName,
+      lastNameKana: instructors.lastNameKana,
+      firstNameKana: instructors.firstNameKana,
+    })
+    .from(shiftAssignments)
+    .innerJoin(instructors, eq(instructors.id, shiftAssignments.instructorId))
+    .innerJoin(shifts, eq(shifts.id, shiftAssignments.shiftId))
+    .where(where);
 
   // 枠の資格要件と保有資格が一致する担当者だけを集計し、各担当者の最上位ランクを取得する。
   // 要件外資格しか持たない担当者は結果に含めず、後段で資格なしとしてかな順に並べる。
-  const certificationTierRows =
-    shiftRows.length > 0
-      ? await loadCertificationTierRows(
-          db,
-          and(gte(shifts.date, from), lte(shifts.date, to), visibility),
-        )
-      : [];
+  const [assignRows, certificationTierRows] = await Promise.all([
+    orderAssignmentsByName
+      ? assignQuery.orderBy(asc(instructors.lastName), asc(instructors.firstName))
+      : assignQuery,
+    loadCertificationTierRows(db, where),
+  ]);
 
   const tierRankByAssignment = indexBestCertificationTier(certificationTierRows);
 
@@ -423,6 +429,23 @@ async function loadShiftView(
       })),
     };
   });
+}
+
+/**
+ * 指定期間 [from, to]（両端含む）のシフトを表示ビュー用に整形する。
+ * カレンダービュー（月次）が使う読み取りロジック。
+ */
+function loadShiftView(
+  db: Database,
+  from: Date,
+  to: Date,
+  visibility: SQL | undefined,
+): Promise<ShiftViewItem[]> {
+  return loadShiftViewWhere(
+    db,
+    and(gte(shifts.date, from), lte(shifts.date, to), visibility),
+    false,
+  );
 }
 
 /** 公開済みの勤務枠。備考や下書きの管理情報など、閲覧用の通知に含めない項目は持たない。 */
@@ -529,7 +552,7 @@ export async function loadPublishedScheduleByDates(
 }
 
 /**
- * 指定された日付群のシフトを表示ビュー用に整形する（3クエリ・N+1 なし）。
+ * 指定された日付群のシフトを表示ビュー用に整形する。
  * アジェンダでは先に稼働日だけをページングし、その日付群に属する Shift 詳細だけを取得する。
  */
 async function loadShiftViewByDates(
@@ -542,94 +565,15 @@ async function loadShiftViewByDates(
     return [];
   }
 
-  const conditions = [inArray(shifts.date, dates), visibility];
-  if (departmentCode) {
-    conditions.push(eq(shifts.departmentCode, departmentCode));
-  }
-
-  const shiftRows = await db
-    .select({
-      id: shifts.id,
-      date: shifts.date,
-      description: shifts.description,
-      status: shifts.status,
-      revision: shifts.revision,
-      requiredCount: shifts.requiredCount,
-      departmentCode: shifts.departmentCode,
-      shiftTypeId: shiftTypes.id,
-      shiftTypeName: shiftTypes.name,
-    })
-    .from(shifts)
-    .innerJoin(shiftTypes, eq(shiftTypes.id, shifts.shiftTypeId))
-    .leftJoin(
-      departmentShiftTypes,
-      and(
-        eq(departmentShiftTypes.departmentCode, shifts.departmentCode),
-        eq(departmentShiftTypes.shiftTypeId, shifts.shiftTypeId),
-      ),
-    )
-    .where(and(...conditions))
-    .orderBy(...shiftViewOrder);
-
-  // 割り当ては shiftId の inArray ではなく、シフト本体と同じ絞り込み条件（日付群 + 任意の部門）で
-  // shifts へ innerJoin する（バインドパラメータ数を件数に依存させないため）。
-  const assignRows =
-    shiftRows.length > 0
-      ? await db
-          .select({
-            shiftId: shiftAssignments.shiftId,
-            instructorId: instructors.id,
-            lastName: instructors.lastName,
-            firstName: instructors.firstName,
-            lastNameKana: instructors.lastNameKana,
-            firstNameKana: instructors.firstNameKana,
-          })
-          .from(shiftAssignments)
-          .innerJoin(instructors, eq(instructors.id, shiftAssignments.instructorId))
-          .innerJoin(shifts, eq(shifts.id, shiftAssignments.shiftId))
-          .where(and(...conditions))
-          .orderBy(asc(instructors.lastName), asc(instructors.firstName))
-      : [];
-
-  const certificationTierRows =
-    shiftRows.length > 0 ? await loadCertificationTierRows(db, and(...conditions)) : [];
-
-  const tierRankByAssignment = indexBestCertificationTier(certificationTierRows);
-
-  const assignedByShift = new Map<string, RankedAssignedInstructor[]>();
-  for (const row of assignRows) {
-    const list = assignedByShift.get(row.shiftId) ?? [];
-    list.push({
-      id: row.instructorId,
-      displayName: formatName(row.lastName, row.firstName),
-      displayNameKana: formatNameKana(row.lastNameKana, row.firstNameKana),
-      tierRank: tierRankByAssignment.get(`${row.shiftId}:${row.instructorId}`),
-    });
-    assignedByShift.set(row.shiftId, list);
-  }
-
-  for (const assigned of assignedByShift.values()) sortAssignedInstructors(assigned);
-
-  return shiftRows.map((s) => {
-    const code = departmentCodeSchema.parse(s.departmentCode);
-    return {
-      id: s.id,
-      date: formatDate(s.date),
-      description: s.description,
-      status: s.status,
-      revision: s.revision,
-      requiredCount: s.requiredCount,
-      department: {
-        name: DEPARTMENT_LABELS[code],
-        code,
-      },
-      shiftType: { id: s.shiftTypeId, name: s.shiftTypeName },
-      assignedInstructors: (assignedByShift.get(s.id) ?? []).map(({ id, displayName }) => ({
-        id,
-        displayName,
-      })),
-    };
-  });
+  return loadShiftViewWhere(
+    db,
+    and(
+      inArray(shifts.date, dates),
+      visibility,
+      departmentCode ? eq(shifts.departmentCode, departmentCode) : undefined,
+    ),
+    true,
+  );
 }
 
 /** アジェンダの `limit` クエリを過大取得にならない範囲へ丸める */
@@ -1343,19 +1287,7 @@ export const shiftsRoute = new Hono<{
    * 行がない枠は未設定であり、返却に含めない。
    */
   .get('/requirements', requireAuth, requireRole('MANAGER'), async (c) => {
-    const month = c.req.query('month');
-    if (!(month && monthStringSchema.safeParse(month).success)) {
-      throw new HTTPException(400, {
-        message: 'month は YYYY-MM 形式で指定してください',
-      });
-    }
-
-    // monthStringSchema が形式と月範囲（01〜12）を検証済み
-    const [yearStr, monthStr] = month.split('-');
-    const year = Number(yearStr);
-    const monthNumber = Number(monthStr);
-    const from = new Date(Date.UTC(year, monthNumber - 1, 1));
-    const to = new Date(Date.UTC(year, monthNumber, 0));
+    const { from, to } = calendarRange(c.req.query('month'));
 
     const db = createDb(c.env.DB);
     const rows = await db
@@ -1470,13 +1402,10 @@ export const shiftsRoute = new Hono<{
 
     // date だけだと同日中の順序が不定になるため、id を第2ソートキーにして
     // ページ境界（limit による切り捨て位置）を決定的にする
-    const shiftRows =
-      conditions.length > 0
-        ? await baseQuery
-            .where(and(...conditions))
-            .orderBy(asc(shifts.date), asc(shifts.id))
-            .limit(limit)
-        : await baseQuery.orderBy(asc(shifts.date), asc(shifts.id)).limit(limit);
+    const shiftRows = await baseQuery
+      .where(and(...conditions))
+      .orderBy(asc(shifts.date), asc(shifts.id))
+      .limit(limit);
 
     // 割り当ては期間条件で再絞り込みするのではなく、返却ページに含まれる shiftId だけを
     // 対象にする（limit で絞ったのに割り当て取得だけ期間内全件になってしまうのを防ぐ）。
@@ -1791,11 +1720,7 @@ export const shiftsRoute = new Hono<{
       }
 
       // 対象月×部門の既存 Shift を1クエリで引き、(date × shiftTypeId) → id にマップする
-      const [yearStr, monthStr] = input.month.split('-');
-      const year = Number(yearStr);
-      const monthNumber = Number(monthStr);
-      const monthFrom = new Date(Date.UTC(year, monthNumber - 1, 1));
-      const monthTo = new Date(Date.UTC(year, monthNumber, 0));
+      const { from: monthFrom, to: monthTo } = monthRange(input.month);
 
       const existingRows = await db
         .select()

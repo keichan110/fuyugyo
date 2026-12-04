@@ -25,20 +25,21 @@ pnpm exec tsx scripts/manual/capture.ts manager/shift-management
 
 掲載順はMarkdownで管理します。MEMBER向けの章はLINE公式アカウントのリッチメニューから開く導線を基準にして、操作をスマートフォン画像で説明します。PC画像は章末の補足に掲載します。リッチメニューの画像は版管理済みの公開用素材を参照しています。LINEアプリ内のログイン・トークの撮影と、ブラウザの印刷ダイアログの撮影は実機で行う場合に追加します。
 
-## 配布用PDFの出力
+## 利用ガイドの配信
 
-リポジトリのルートで対象ロールを指定します。撮影済みの画像を使い、`output/pdf/` にロールごとのPDFを生成します。
+`pnpm run build` は、Vite のビルドの後に `scripts/manual/build.ts` を実行し、Markdown をロールごとの1ページのHTMLにして `dist/client/manual/<ロール>/` へ書き出します。開発サーバー（`pnpm run dev`）では生成しません。動作の確認はビルド済みのWorkerで行います。
 
-```sh
-node scripts/manual/export-pdf.ts member
-node scripts/manual/export-pdf.ts manager
-```
+| ロール | URL | 閲覧できる人 |
+| --- | --- | --- |
+| MEMBER向け | `/manual/member/` | 誰でも（ログイン不要）。LINEの友だち追加の案内から開く |
+| MANAGER向け | `/manual/manager/` | MANAGER以上。Workerが認証Cookieを確認し、未ログイン・権限不足は404 |
 
-MEMBER向けとMANAGER向けを、それぞれ目次付きのPDF一冊にします。出力時は対象ロールを指定し、そのロールのREADMEを起点に、自分の目次に載っている章だけを印刷用HTMLに組み立てます。章へのリンクはPDF内のリンクに変換し、PlaywrightのChromiumでPDFに出力します。
-
-MEMBER向けの出力では、MEMBER向けの章・画像と、LINEリッチメニューなど明示的に指定した公開用素材だけを読み込みます。MANAGER向けの章・画像・リンクが参照されていた場合は、出力をエラーにします。
-
-GitHubの「Actions」で「Generate Manual PDFs」を選び、「Run workflow」を押すと、選んだブランチから2冊を生成します。実行結果の「Artifacts」から、`fuyugyo-member-manual` または `fuyugyo-manager-manual` をダウンロードできます。PDFはActionsの成果物として保存されます。ダウンロードにはGitHubへのログインが必要です。利用者に案内する際は、対象ロールのPDFを選んでください。
+- 各ロールのREADMEの目次が章の並びを決めます。目次にない章や、存在しない章・画像への参照があるとビルドが失敗します。
+- 章どうしのリンクは同じページ内のリンクに変換します。MANAGER向けからMEMBER向けへのリンクは `/manual/member/` を指します。
+- 配信するのは本文で使っている画像だけです。MANAGER向けの画像は公開側に含めません。
+- 生のHTMLは使えません。リンクと画像は `docs/manual/<ロール>/` の中、またはMEMBER向けに許可したリッチメニュー画像だけを参照できます。
+- ログイン後のヘッダーの「？」（PC）と「その他」メニュー（スマートフォン）に、ガイドへのリンクがあります。MANAGER以上には「使い方ガイド（マネージャー）」も表示されます。
+- LINEの公式アカウントを初めて友だち追加した人には、MEMBER向けガイドのURLを案内するメッセージを1通返信します。ブロック解除では送りません。LINE Official Account Managerのあいさつメッセージと内容が重ならないよう、リリース前に設定を確認してください。
 
 ## マニュアルの対象
 

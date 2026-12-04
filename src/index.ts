@@ -15,6 +15,7 @@ import { healthRoute } from '@/features/health/api';
 import { instructorsRoute } from '@/features/instructors/api';
 import { invitationsRoute } from '@/features/invitations/api';
 import { lineWebhookRoute } from '@/features/line-webhook/api';
+import { managerManualRoute } from '@/features/manual/api';
 import { notificationsRoute } from '@/features/notifications/api';
 import { seasonAnalysisRoute } from '@/features/season-analysis/api';
 import { shiftTypesRoute } from '@/features/shift-types/api';
@@ -68,6 +69,9 @@ const routes = app
   .route('/api/shifts', shiftsRoute)
   .route('/api/season-analysis', seasonAnalysisRoute)
   .route('/api/weather', weatherRoute);
+
+// マネージャー向け利用ガイドは API ではないため、RPC の型（AppType）に含めない別の mount にする
+app.route('/manual/manager', managerManualRoute);
 
 /** Hono RPC 用のアプリ型。クライアントは `import type { AppType }` でのみ参照する。 */
 export type AppType = typeof routes;

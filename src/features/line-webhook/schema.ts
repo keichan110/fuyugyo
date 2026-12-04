@@ -32,3 +32,19 @@ export const lineFollowEventSchema = z.object({
   type: z.literal('follow'),
   source: z.object({ type: z.literal('user'), userId: z.string().min(1) }),
 });
+
+/**
+ * 初回の友だち追加（ブロック解除と再配信を除く）イベント。
+ * 使い方ガイドの返信対象で、Reply token と重複排除用のイベント ID を持つものに限る。
+ */
+export const lineFollowGuideEventSchema = z.object({
+  type: z.literal('follow'),
+  webhookEventId: z.string().min(1),
+  replyToken: z.string().min(1),
+  deliveryContext: z.object({ isRedelivery: z.literal(false) }),
+  source: z.object({ type: z.literal('user'), userId: z.string().min(1) }),
+  follow: z.object({ isUnblocked: z.literal(false) }),
+});
+
+/** 使い方ガイドを返信する友だち追加イベント */
+export type LineFollowGuideEvent = z.infer<typeof lineFollowGuideEventSchema>;

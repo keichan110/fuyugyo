@@ -7,6 +7,7 @@ import { getUnauthenticatedRedirect } from '@/features/auth/route-policy';
 import { NotificationHeaderLink } from '@/features/notifications/components/NotificationHeaderLink';
 
 import { AppLogo } from './AppLogo';
+import { GuideMenu } from './GuideMenu';
 import { MobileNavigation } from './MobileNavigation';
 import { NavigationMenu } from './NavigationMenu';
 import classes from './RootLayout.module.css';
@@ -70,6 +71,7 @@ export function RootLayout() {
           <Group gap="xs" wrap="nowrap">
             <NotificationHeaderLink />
             <Group visibleFrom="sm" gap={0} wrap="nowrap">
+              <GuideMenu user={user} />
               <UserMenu user={user} />
             </Group>
           </Group>

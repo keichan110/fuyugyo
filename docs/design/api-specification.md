@@ -278,7 +278,7 @@ HTTP/1.1 401 Unauthorized
 
 ### 4.5 招待による登録と招待者
 
-LINE 認可 URL には、通常ログイン・招待付きログインのどちらにも `bot_prompt=normal` を付ける。
+LINE 認可 URL には、通常ログイン・招待付きログインのどちらにも `bot_prompt=aggressive` を付け、同意画面の後に公式アカウントの友だち追加を確認する画面を表示する。
 
 新規ユーザーは有効な招待でのみ作成され、即時に有効な MEMBER になる。ユーザー作成と使用回数の加算は同一 `db.batch` で行い、このとき招待リンクの作成者を `users.invited_by` に記録する。既存ユーザーのログインは招待を消費せず、`invited_by` も設定しない。`invited_by` と `invitation_tokens.created_by` は nullable の外部キー（`ON DELETE SET NULL`）で、作成者を削除してもリンクと登録ユーザーは残り、参照だけが `null` になる。`invited_by` は公開 API・UI には出さない。
 

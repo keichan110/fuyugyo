@@ -364,14 +364,14 @@ describe('GET /api/auth/line/login', () => {
 
 describe('LINE 認可 URL', () => {
   it.each(['/api/auth/line/login', '/api/auth/line/login?invite=test-invitation'])(
-    '通常・招待付きの両方で bot_prompt=normal を付ける（%s）',
+    '通常・招待付きの両方で bot_prompt=aggressive を付ける（%s）',
     async (path) => {
       const res = await app.request(path, {}, envWith({ AUTH_RATE_LIMITER: makeRateLimiter(20) }));
       const location = new URL(res.headers.get('location') ?? '');
       expect(location.origin + location.pathname).toBe(
         'https://access.line.me/oauth2/v2.1/authorize',
       );
-      expect(location.searchParams.get('bot_prompt')).toBe('normal');
+      expect(location.searchParams.get('bot_prompt')).toBe('aggressive');
     },
   );
 });

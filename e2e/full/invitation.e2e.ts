@@ -49,7 +49,7 @@ test.describe('ADMIN の招待リンク', () => {
       expect(login.status()).toBe(302);
       const authorizeUrl = new URL(login.headers().location ?? '');
       expect(authorizeUrl.origin).toBe('https://access.line.me');
-      expect(authorizeUrl.searchParams.get('bot_prompt')).toBe('normal');
+      expect(authorizeUrl.searchParams.get('bot_prompt')).toBe('aggressive');
       expect(login.headers()['set-cookie']).toContain('auth-session=');
     } finally {
       await anonymous.dispose();

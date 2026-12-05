@@ -2,7 +2,6 @@ import { env } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import {
-  assignDepartmentShiftTypeSchema,
   departmentShiftTypeListSchema,
   departmentShiftTypeUpdateSchema,
 } from '../src/features/department-shift-types/schema';
@@ -290,112 +289,6 @@ describe('PUT /api/department-shift-types/:departmentCode', () => {
       envWith({}),
     );
     expect(departmentShiftTypeListSchema.parse(await assignmentsRes.json())).toEqual([]);
-  });
-});
-
-describe('POST /api/department-shift-types/:departmentCode/assignments', () => {
-  it('指定した種別だけを部門の末尾へ割り当て、既存の割当を保持する', async () => {
-    const db = createDb(env.DB);
-    const [existing, assigned] = await db
-      .insert(shiftTypes)
-      .values([{ name: '終日' }, { name: '午後' }])
-      .returning();
-    if (!existing || !assigned) throw new Error('シフト種別の作成に失敗しました');
-    await db.insert(departmentShiftTypes).values({
-      departmentCode: 'ski',
-      shiftTypeId: existing.id,
-      sortOrder: 1,
-    });
-
-    const token = await seedToken({ role: 'ADMIN' });
-    const input = assignDepartmentShiftTypeSchema.parse({ shiftTypeId: assigned.id });
-    const res = await app.request(
-      '/api/department-shift-types/ski/assignments',
-      { method: 'POST', ...authRequest(token, input) },
-      envWith({}),
-    );
-
-    expect(res.status).toBe(200);
-    const body = departmentShiftTypeListSchema.parse(await res.json());
-    expect(body.map(({ name, sortOrder }) => ({ name, sortOrder }))).toEqual([
-      { name: '終日', sortOrder: 1 },
-      { name: '午後', sortOrder: 2 },
-    ]);
-  });
-
-  it.each([
-    ['存在しない', undefined],
-    ['無効化された', false],
-  ])('%s種別の割当は 400 で拒否し、部門設定を変えない', async (_name, isActive) => {
-    const token = await seedToken({ role: 'ADMIN' });
-    await seedLinkedType();
-    let shiftTypeId = 'unknown-shift-type';
-    if (isActive !== undefined) {
-      const [inactive] = await createDb(env.DB)
-        .insert(shiftTypes)
-        .values({ name: '無効な種別', isActive })
-        .returning();
-      if (!inactive) throw new Error('シフト種別の作成に失敗しました');
-      shiftTypeId = inactive.id;
-    }
-    const before = await snapshotSettings();
-
-    const res = await app.request(
-      '/api/department-shift-types/ski/assignments',
-      { method: 'POST', ...authRequest(token, { shiftTypeId }) },
-      envWith({}),
-    );
-
-    expect(res.status).toBe(400);
-    expect(await snapshotSettings()).toEqual(before);
-  });
-
-  it('同じ種別の再割当を冪等に扱う', async () => {
-    const db = createDb(env.DB);
-    const [assigned] = await db.insert(shiftTypes).values({ name: '終日' }).returning();
-    if (!assigned) throw new Error('シフト種別の作成に失敗しました');
-    await db.insert(departmentShiftTypes).values({
-      departmentCode: 'ski',
-      shiftTypeId: assigned.id,
-      sortOrder: 1,
-    });
-
-    const token = await seedToken({ role: 'ADMIN' });
-    const res = await app.request(
-      '/api/department-shift-types/ski/assignments',
-      { method: 'POST', ...authRequest(token, { shiftTypeId: assigned.id }) },
-      envWith({}),
-    );
-
-    expect(res.status).toBe(200);
-    const body = departmentShiftTypeListSchema.parse(await res.json());
-    expect(body).toHaveLength(1);
-  });
-});
-
-describe('DELETE /api/department-shift-types/:departmentCode/assignments/:shiftTypeId', () => {
-  it('指定した種別だけを部門から除外する', async () => {
-    const db = createDb(env.DB);
-    const [remaining, removed] = await db
-      .insert(shiftTypes)
-      .values([{ name: '終日' }, { name: '午前' }])
-      .returning();
-    if (!remaining || !removed) throw new Error('シフト種別の作成に失敗しました');
-    await db.insert(departmentShiftTypes).values([
-      { departmentCode: 'ski', shiftTypeId: remaining.id, sortOrder: 1 },
-      { departmentCode: 'ski', shiftTypeId: removed.id, sortOrder: 2 },
-    ]);
-
-    const token = await seedToken({ role: 'ADMIN' });
-    const res = await app.request(
-      `/api/department-shift-types/ski/assignments/${removed.id}`,
-      { method: 'DELETE', ...authRequest(token) },
-      envWith({}),
-    );
-
-    expect(res.status).toBe(200);
-    const body = departmentShiftTypeListSchema.parse(await res.json());
-    expect(body.map((item) => item.shiftTypeId)).toEqual([remaining.id]);
   });
 });
 

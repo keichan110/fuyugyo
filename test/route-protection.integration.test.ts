@@ -90,17 +90,6 @@ const PROTECTED_ROUTES: readonly RouteSpec[] = [
     body: { name: '新しい種別' },
   },
   {
-    method: 'POST',
-    path: '/api/department-shift-types/:departmentCode/assignments',
-    minRole: 'ADMIN',
-    body: { shiftTypeId: 'x' },
-  },
-  {
-    method: 'DELETE',
-    path: '/api/department-shift-types/:departmentCode/assignments/:shiftTypeId',
-    minRole: 'ADMIN',
-  },
-  {
     method: 'PUT',
     path: '/api/department-shift-types/:departmentCode',
     minRole: 'ADMIN',

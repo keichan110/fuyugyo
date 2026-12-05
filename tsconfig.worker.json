@@ -10,7 +10,7 @@
     "src/types",
     "test",
     "vitest.config.ts",
-    "node_modules/@cloudflare/vitest-pool-workers/types/cloudflare-test.d.ts"
+    "node_modules/@cloudflare/vitest-plugin/types/cloudflare-test.d.ts"
   ],
   "exclude": ["node_modules/.tmp"]
 }

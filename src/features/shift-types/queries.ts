@@ -7,7 +7,6 @@ import { client } from '@/lib/rpc';
 import {
   shiftTypeListSchema,
   shiftTypeSchema,
-  type CreateShiftTypeInput,
   type ShiftType,
   type ShiftTypeListItem,
   type UpdateShiftTypeInput,
@@ -50,25 +49,6 @@ export function useShiftType(id: string) {
         throw new Error('シフト種別の取得に失敗しました');
       }
       return shiftTypeSchema.parse(await res.json());
-    },
-  });
-}
-
-/**
- * シフト種別を作成するミューテーション。
- * 成功後は一覧キャッシュを無効化する。
- */
-export function useCreateShiftType() {
-  const queryClient = useQueryClient();
-  return useMutation<ShiftType, Error, CreateShiftTypeInput>({
-    mutationFn: async (input) => {
-      const res = await client.api['shift-types'].$post({ json: input });
-      if (!res.ok) await throwApiError(res, 'シフト種別の作成に失敗しました');
-      return shiftTypeSchema.parse(await res.json());
-    },
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: SHIFT_TYPES_QUERY_KEY });
-      void queryClient.invalidateQueries({ queryKey: ['department-shift-types'] });
     },
   });
 }

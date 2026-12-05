@@ -2,7 +2,7 @@ import { useState } from 'react';
 
 import { Modal } from '@mantine/core';
 
-import { ShiftTypeEditForm } from './ShiftTypeDrawer';
+import { ShiftTypeEditForm } from './ShiftTypeEditForm';
 
 /** シフト種別マスタの編集を登録時と同じモーダルで提供する。 */
 export function EditShiftTypeDialog({

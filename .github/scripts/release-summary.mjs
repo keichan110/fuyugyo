@@ -87,8 +87,10 @@ export function buildE2eSummary({ record, env }) {
   const runUrl = runUrlOf(env);
   const candidate = candidateFromEnv(env);
   const status = record?.status ?? 'missing';
+  const project = env.E2E_PROJECT === '*' ? undefined : env.E2E_PROJECT;
+  const target = project ? `（${project}）` : '';
   const lines = [
-    `## リリース E2E の結果（承認前）: ${statusLabel(status)}`,
+    `## リリース E2E の結果${target}（承認前）: ${statusLabel(status)}`,
     '',
     candidateTable(candidate, { repository, serverUrl }),
     '',
@@ -119,7 +121,9 @@ export function buildE2eSummary({ record, env }) {
   );
   if (record.status === 'success') {
     lines.push(
-      '全件 E2E が成功しました。`production` の承認を待っています。承認後に、D1 マイグレーション → Worker デプロイ → ヘルスチェック → リリース公開の順に進みます。',
+      project
+        ? 'このブラウザの全件 E2E が成功しました。全ブラウザの検証が成功すると `production` の承認に進みます。'
+        : '全件 E2E が成功しました。`production` の承認を待っています。承認後に、D1 マイグレーション → Worker デプロイ → ヘルスチェック → リリース公開の順に進みます。',
       '',
     );
     return lines.join('\n');
@@ -246,9 +250,16 @@ export function buildFinalSummary({ needs, env, jobLinks = {} }) {
   };
   const logs = (job, status) => {
     if (status === 'success' || status === 'skipped') return '-';
+    if (job === 'e2e') {
+      const browsers = Object.keys(jobLinks).filter((name) => /^e2e \(.+\)$/.test(name));
+      if (browsers.length > 0) {
+        return browsers.map((name) => logs(name, status)).join(' · ');
+      }
+    }
     const entry = jobLinks[job];
     const anchor = entry?.stepNumber ? `#step:${entry.stepNumber}:1` : '';
-    return entry?.url ? link('ログ', `${entry.url}${anchor}`) : link('実行ログ', runUrl);
+    const label = job.startsWith('e2e (') ? job : 'ログ';
+    return entry?.url ? link(label, `${entry.url}${anchor}`) : link('実行ログ', runUrl);
   };
   const deployJob = result('deploy');
   const notStarted =

@@ -405,7 +405,21 @@ test('build の成果物を e2e と deploy が同じ名前で受け取り、再�
     }
   }
   // 実行 step を 1 件に特定し、条件付き実行・失敗無視で迂回されていないことまで確かめる。
-  assertGateStep(releaseJobs.get('e2e'), 'e2e の全件 E2E', 'pnpm run test:e2e:release');
+  const e2e = releaseJobs.get('e2e');
+  const strategy = parseMapping(e2e.get('strategy').lines, 6);
+  assert.equal(scalarOf(strategy.get('fail-fast'), 'E2E の fail-fast'), 'false');
+  const matrix = parseMapping(strategy.get('matrix').lines, 8);
+  assert.match(
+    scalarOf(matrix.get('project'), 'E2E のプロジェクト'),
+    /^(?:\[mobile-chromium, mobile-webkit\]|\['\*'\])$/,
+  );
+  const command = 'pnpm run test:e2e:release --project "$E2E_PROJECT"';
+  assertGateStep(e2e, 'e2e の全件 E2E', command);
+  const runner = findStep(e2e, 'ブラウザごとの E2E', (step) => gateCommandOf(step) === command);
+  assert.equal(
+    scalarOf(parseMapping(runner.fields.get('env').lines, 10).get('E2E_PROJECT'), 'E2E_PROJECT'),
+    '${{ matrix.project }}',
+  );
   assertGateStep(releaseJobs.get('build'), 'build のビルド', 'pnpm run build');
 });
 
@@ -453,6 +467,10 @@ test('E2E の失敗トレース保存は失敗時のみで、deploy の判定に
   );
   assert.equal(scalarOf(traces.fields.get('if'), 'トレース保存の if'), 'failure()');
   assert.ok(usesOf(traces).startsWith('actions/upload-artifact@'));
+  assert.equal(
+    traces.with.get('name')?.value,
+    "release-playwright-results-${{ matrix.project == '*' && 'all' || matrix.project }}",
+  );
   for (const step of stepsOf(releaseJobs.get('deploy'))) {
     assert.notEqual(step.with.get('name')?.value, 'release-playwright-results');
   }

@@ -50,6 +50,16 @@ test('E2E 成功: タグ・SHA・件数を示し、承認待ちと以降の流�
   assert.match(summary, /D1 マイグレーション → Worker デプロイ → ヘルスチェック → リリース公開/);
 });
 
+test('ブラウザ別 E2E の成功: 対象を示し、全ブラウザの成功を承認条件として案内する', () => {
+  const summary = buildE2eSummary({
+    record: e2eRecord(),
+    env: { ...env, E2E_PROJECT: 'mobile-webkit' },
+  });
+  assert.match(summary, /E2E の結果（mobile-webkit）（承認前）/);
+  assert.match(summary, /全ブラウザの検証が成功すると `production` の承認に進みます/);
+  assert.doesNotMatch(summary, /承認を待っています/);
+});
+
 test('E2E 失敗: 失敗テスト・エラー原文を示し、デプロイしない（本番は未変更）と明記する', () => {
   const summary = buildE2eSummary({
     record: e2eRecord({
@@ -250,4 +260,21 @@ test('失敗した工程にはログへのリンクを付ける（失敗した�
   assert.match(row(summary, 'ヘルスチェック'), /\/job\/77#step:2:1/);
   // 成功した工程にリンクは不要
   assert.doesNotMatch(row(summary, 'ビルド'), /\[ログ\]/);
+});
+
+test('並列 E2E が失敗したときはブラウザ別のジョブログを示す', () => {
+  const summary = buildFinalSummary({
+    needs: successNeeds({ e2e: { result: 'failure' }, deploy: { result: 'skipped' } }),
+    env,
+    jobLinks: {
+      'e2e (mobile-chromium)': { url: 'https://github.com/example/app/actions/runs/555/job/81' },
+      'e2e (mobile-webkit)': {
+        url: 'https://github.com/example/app/actions/runs/555/job/82',
+        stepNumber: 4,
+      },
+    },
+  });
+  const e2eRow = row(summary, 'E2E（全件）');
+  assert.match(e2eRow, /mobile-chromium.*\/job\/81/);
+  assert.match(e2eRow, /mobile-webkit.*\/job\/82#step:4:1/);
 });

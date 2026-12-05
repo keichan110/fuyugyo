@@ -63,7 +63,7 @@ Required reviewers は public リポジトリなら利用できる。private に
 
 1. `prepare`: 承認設定を検証し、固定 SHA のドラフトを作成・更新する（最新公開版と同じ SHA なら再デプロイ扱い）。
 2. `build`: ビルド用の secrets・variables の存在確認、production build、公開成果物の sourcemap 残留チェック、成果物保存。
-3. `e2e`: 同じ成果物をローカル Worker・専用 D1 で起動し、Chromium・モバイル WebKit のフル E2E を実行。
+3. `e2e`: Chromium とモバイル WebKit を別ランナーで並列実行する。各ランナーで同じ成果物を起動し、独立したローカル Worker と専用 D1 を使う。両ブラウザの成功後に本番承認へ進む。1ランナーへ戻す場合は `.github/workflows/release.yml` の `e2e.strategy.matrix.project` を `['*']` にし、Playwright の1ワーカーで全プロジェクトを直列実行する。
 4. `deploy`: production の承認後、同じ実行の成果物を取得する。本番認証情報と Worker secrets の存在確認もこのジョブで行う。ドラフトの ID・タグ・SHA・管理情報の実行 ID と承認設定を再検証し、デプロイ開始を記録する。
 5. `wrangler d1 migrations apply fuyugyo --remote` → `wrangler deploy`。
 6. `health-check`: `/api/health` で応答確認する。D1 へのアクセスは行わない。
@@ -75,7 +75,7 @@ Required reviewers は public リポジトリなら利用できる。private に
 
 準備済みのドラフトは、ビルド・E2E・承認拒否・キャンセル・migration・deploy・health-check の失敗では削除・公開しない。承認前は本番 DB・Worker を変更しない。ただし、build 時の Sentry sourcemap アップロードは実施される場合がある。
 
-- **ビルド・E2E 失敗**: Actions の失敗ステップと `release-playwright-results` artifact（保持3日）を調べる。証跡には認証 Cookie 等を含み得るため、そのまま公開しない。同じ SHA なら失敗ジョブを再実行できる。修正が必要なら main へ反映して新しく実行し、既存ドラフトを更新する。
+- **ビルド・E2E 失敗**: Actions の失敗ステップと `release-playwright-results-<project>` artifact（保持3日）を調べる。証跡には認証 Cookie 等を含み得るため、そのまま公開しない。同じ SHA なら失敗ジョブを再実行できる。修正が必要なら main へ反映して新しく実行し、既存ドラフトを更新する。
 - **承認拒否・キャンセル**: ドラフトは残る。本番操作開始前なら新しい実行で更新できる。
 - **migration・deploy・health-check 失敗**: 本番の状態を確認し、同じ SHA の失敗ジョブを再実行する。deploy を再実行する場合は承認も必要。途中で成功した migration は残る。旧 Worker と新スキーマの互換性が必要。
 - **公開処理だけ失敗**: `release` ジョブを再実行する。ビルド・E2E・デプロイを繰り返さず、同じドラフトを公開する。すでに公開できていた場合は公開状態とタグを確認し、再実行せず成功済みとして扱う。

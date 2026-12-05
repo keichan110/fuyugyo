@@ -141,6 +141,12 @@ jobs:
     runs-on: ubuntu-latest
     needs: [prepare, build]
     timeout-minutes: 20
+    strategy:
+      # 一方が失敗しても、両ブラウザの診断結果を残す。
+      fail-fast: false
+      matrix:
+        # 直列化する場合は ['*'] にすると、1ランナーで設定済みの全プロジェクトを実行する。
+        project: [mobile-chromium, mobile-webkit]
     container:
       image: mcr.microsoft.com/playwright:v${{ needs.build.outputs.playwright-version }}-noble
       options: --user 1001
@@ -164,13 +170,16 @@ jobs:
       # E2E失敗・キャンセル・timeout時は deploy ジョブを開始しない。
       # 合否は pnpm run test:e2e:release の終了コードのまま。ci-step.mjs は出力を素通しにしつつ結果を記録する
       - name: Run full E2E release gate
-        run: node .github/scripts/ci-step.mjs --id release-e2e --parser playwright -- pnpm run test:e2e:release
+        run: node .github/scripts/ci-step.mjs --id release-e2e --parser playwright -- pnpm run test:e2e:release --project "$E2E_PROJECT"
+        env:
+          E2E_PROJECT: ${{ matrix.project }}
 
       # 承認待ちの間に確認できるよう、E2E の結果を Actions Summary に出す（deploy の開始条件には関与しない）
       - name: Summarize E2E result
         if: ${{ !cancelled() }}
         run: node .github/scripts/release-summary.mjs e2e >> "$GITHUB_STEP_SUMMARY"
         env:
+          E2E_PROJECT: ${{ matrix.project }}
           RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
           RELEASE_SHA: ${{ needs.prepare.outputs.sha }}
           RELEASE_URL: ${{ needs.prepare.outputs.url }}
@@ -180,7 +189,8 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: release-playwright-results
+          name: release-playwright-results-${{ matrix.project == '*' && 'all' || matrix.project }}
+          overwrite: true
           path: |
             test-results/
             playwright-report/

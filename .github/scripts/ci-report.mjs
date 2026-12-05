@@ -43,6 +43,10 @@ export const SUMMARY_LIMIT = 900_000;
  * 集約対象のジョブと、各ジョブが記録するはずのステップ。
  * ここに無い記録は「想定外のステップ」として末尾に追加し、ここにあるのに記録が無いものは「データなし」にする。
  * ワークフローのステップ ID とは `release-workflow.test.mjs` が一致を検証する。
+ *
+ * `id` は `needs` の合否を読むジョブ名（PR の必須チェック名）。診断を記録する実行ジョブがこれと異なるときは
+ * `jobs` に実行ジョブ名を列挙する（既定は `id` 自身）。ステップの ID は実行ジョブに依存せず、
+ * 診断の記録を `jobs` のどの実行ジョブからでも ID で引くため、ジョブの分割・統合は `jobs` の変更だけで済む。
  */
 export const jobDefinitions = [
   {
@@ -59,12 +63,15 @@ export const jobDefinitions = [
   {
     id: 'test',
     title: 'テスト',
+    // `test` は 2 つの実行ジョブの結果を集約する合否専用のジョブで、診断は実行ジョブ側が記録する
+    jobs: ['test-scripts', 'test-vitest'],
     coverage: true,
     steps: [
-      { id: 'coverage-test', title: 'Node テスト + Vitest（カバレッジ付き）' },
+      { id: 'node-test', title: 'Node テスト' },
       { id: 'seed-migrate', title: '開発 seed: migrate' },
       { id: 'seed-auth', title: '開発 seed: auth' },
       { id: 'seed-demo', title: '開発 seed: demo' },
+      { id: 'coverage-test', title: 'Vitest（カバレッジ付き）' },
     ],
   },
   { id: 'e2e', title: 'E2E スモーク', steps: [{ id: 'smoke', title: 'スモーク' }] },
@@ -72,7 +79,7 @@ export const jobDefinitions = [
 ];
 
 /** カバレッジ・React Doctor を含め、集約側が読み取る記録ファイルの名前 */
-export const COVERAGE_FILE = 'test--coverage.json';
+export const COVERAGE_FILE = 'test-vitest--coverage.json';
 
 const jobResults = new Set(['success', 'failure', 'cancelled', 'skipped']);
 
@@ -161,13 +168,25 @@ export function resolveJobs({ data, needs, sha, jobLinks = {} }) {
     const reported = needs[definition.id]?.result;
     const result = jobResults.has(reported) ? reported : 'missing';
     const known = new Set(definition.steps.map((step) => step.id));
-    const steps = definition.steps.map((step) =>
-      resolveStep(step, data.steps.get(`${definition.id}/${step.id}`), { result, sha }),
-    );
+    // 診断を記録した実行ジョブ。結果は集約したジョブ（`definition.id`）から読むが、記録は実行ジョブ別に出る
+    const recordJobs = definition.jobs ?? [definition.id];
+    // 実行ジョブがジョブ名と異なる記録には、そのジョブのログの場所を付ける
+    const withLogs = (step) => {
+      const logs = step.record && step.record.job !== definition.id && jobLinks[step.record.job];
+      return logs ? { ...step, logs } : step;
+    };
+    const steps = definition.steps.map((step) => {
+      const record = recordJobs
+        .map((recordJob) => data.steps.get(`${recordJob}/${step.id}`))
+        .find(Boolean);
+      return withLogs(resolveStep(step, record, { result, sha }));
+    });
     for (const [key, record] of data.steps) {
       const [job, id] = key.split('/');
-      if (job === definition.id && !known.has(id)) {
-        steps.push(resolveStep({ id, title: record.name ?? id }, record, { result, sha }));
+      if (recordJobs.includes(job) && !known.has(id)) {
+        steps.push(
+          withLogs(resolveStep({ id, title: record.name ?? id }, record, { result, sha })),
+        );
       }
     }
     const issues = [];
@@ -252,7 +271,10 @@ function summarize(step) {
   return parts.join(' · ');
 }
 
-/** ステップのログ場所。失敗したステップが分かればそこへ、無ければジョブのページへ */
+/**
+ * ステップのログ場所。失敗したステップが分かればそこへ、無ければジョブのページへ。
+ * `job` にはジョブ、または実行ジョブのログを持つステップ（`step.logs`）を渡す
+ */
 function logLink(job, runUrl) {
   if (job.url) {
     const anchor = job.stepNumber ? `#step:${job.stepNumber}:1` : '';
@@ -343,18 +365,19 @@ function reactDoctorLines(record, max) {
 function stepDetail(job, step, { runUrl, mode }) {
   const limit = limits[mode];
   const record = step.record;
+  const logs = step.logs ?? job;
   const lines = [`#### ${statusLabel(step.status)} ${job.title} › ${step.title}`, ''];
   if (!record) {
     lines.push(
       step.note ?? '診断データがありません。',
       '',
-      `${logLink(job, runUrl)}を確認してください。`,
+      `${logLink(logs, runUrl)}を確認してください。`,
       '',
     );
     return lines;
   }
   lines.push(
-    `再現コマンド: ${inlineCode(record.command)}${record.durationMs ? ` ・ 所要 ${formatDuration(record.durationMs)}` : ''} ・ ${logLink(job, runUrl)}`,
+    `再現コマンド: ${inlineCode(record.command)}${record.durationMs ? ` ・ 所要 ${formatDuration(record.durationMs)}` : ''} ・ ${logLink(logs, runUrl)}`,
     '',
   );
   if (record.reactDoctor) {
@@ -427,7 +450,7 @@ export function renderReport(report, mode) {
         escapeSummary(summarize(step)),
         step.record?.durationMs ? formatDuration(step.record.durationMs) : '-',
         ['failure', 'cancelled', 'missing', 'stale'].includes(step.status)
-          ? logLink(job, runUrl)
+          ? logLink(step.logs ?? job, runUrl)
           : '-',
       ]);
     }

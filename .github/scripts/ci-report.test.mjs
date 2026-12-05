@@ -51,12 +51,25 @@ function record(job, id, overrides = {}) {
   };
 }
 
+/** テストの集約ジョブ（`test`）の診断を記録する、実行ジョブごとのステップ */
+const testRecordJobs = {
+  'test-scripts': ['node-test', 'seed-migrate', 'seed-auth', 'seed-demo'],
+  'test-vitest': ['coverage-test'],
+};
+
+/** ステップを記録する実行ジョブ。`jobs` を持たない定義は同名のジョブが記録する */
+function recordJobOf(definition, stepId) {
+  if (definition.id !== 'test') return definition.id;
+  return Object.keys(testRecordJobs).find((job) => testRecordJobs[job].includes(stepId));
+}
+
 /** 全ステップが成功した状態のデータ */
 function successData() {
   const steps = new Map();
   for (const definition of jobDefinitions) {
     for (const step of definition.steps) {
-      steps.set(`${definition.id}/${step.id}`, record(definition.id, step.id));
+      const job = recordJobOf(definition, step.id);
+      steps.set(`${job}/${step.id}`, record(job, step.id));
     }
   }
   steps.set(
@@ -169,7 +182,7 @@ test('失敗テスト: 位置・名前・プロジェクト・エラー原文を
 test('ジョブが失敗しているのに診断データが無い場合は、その旨とログを示す（診断欠落）', () => {
   const data = successData();
   for (const step of jobDefinitions.find((job) => job.id === 'test').steps) {
-    data.steps.delete(`test/${step.id}`);
+    data.steps.delete(`${recordJobOf({ id: 'test' }, step.id)}/${step.id}`);
   }
   data.coverage = null;
   const { json, comment } = buildCiReport({
@@ -180,6 +193,98 @@ test('ジョブが失敗しているのに診断データが無い場合は、�
   assert.equal(json.status, 'failure');
   assert.match(comment, /失敗したステップの診断データがありません/);
   assert.match(comment, /カバレッジを計測できていません/);
+});
+
+test('テストは並列の実行ジョブの診断とカバレッジを 1 つのレポートにまとめ、失敗した実行ジョブのログを示す', () => {
+  const data = successData();
+  data.steps.set(
+    'test-scripts/node-test',
+    record('test-scripts', 'node-test', {
+      status: 'failure',
+      exitCode: 1,
+      command: 'pnpm run test:scripts',
+      failedTests: [
+        { name: 'worktree › 競合する', file: 'scripts/worktree-lock.test.mjs', line: 4 },
+      ],
+    }),
+  );
+  data.steps.set(
+    'test-vitest/coverage-test',
+    record('test-vitest', 'coverage-test', {
+      status: 'failure',
+      exitCode: 1,
+      command: 'pnpm run test:vitest:coverage',
+      failedTests: [{ name: 'API › 失敗する', file: 'test/api.test.ts', line: 9 }],
+    }),
+  );
+  const { json, comment } = buildCiReport({
+    data,
+    needs: { ...allSuccess, test: { result: 'failure' } },
+    env,
+    jobLinks: {
+      test: { url: 'https://github.com/example/app/actions/runs/100/job/1', stepNumber: 3 },
+      'test-scripts': {
+        url: 'https://github.com/example/app/actions/runs/100/job/2',
+        stepNumber: 4,
+      },
+      'test-vitest': {
+        url: 'https://github.com/example/app/actions/runs/100/job/3',
+        stepNumber: 5,
+      },
+    },
+  });
+  assert.equal(json.status, 'failure');
+  // 両方の診断が同じコメントに載り、コメントは 1 件分（目印は先頭の 1 つだけ）
+  assert.match(comment, /`scripts\/worktree-lock\.test\.mjs:4`/);
+  assert.match(comment, /`test\/api\.test\.ts:9`/);
+  assert.match(comment, /再現コマンド: `pnpm run test:scripts`/);
+  assert.match(comment, /再現コマンド: `pnpm run test:vitest:coverage`/);
+  assert.equal(comment.split(REPORT_MARKER).length - 1, 1);
+  // カバレッジもテストの実行ジョブの記録から出る
+  assert.match(comment, /### テストカバレッジ/);
+  // 各診断のログは、集約ジョブ（test）ではなく失敗した実行ジョブへ案内する
+  assert.match(comment, /job\/2#step:4:1/);
+  assert.match(comment, /job\/3#step:5:1/);
+  assert.doesNotMatch(comment, /job\/1/);
+  const test = json.jobs.find((job) => job.id === 'test');
+  assert.deepEqual(
+    test.steps.map((step) => [step.id, step.logs?.url?.slice(-1)]),
+    [
+      ['node-test', '2'],
+      ['seed-migrate', '2'],
+      ['seed-auth', '2'],
+      ['seed-demo', '2'],
+      ['coverage-test', '3'],
+    ],
+  );
+});
+
+test('テストの実行ジョブの一方の記録だけが欠けたら、そのステップを取得漏れにする', () => {
+  const data = successData();
+  data.steps.delete('test-vitest/coverage-test');
+  data.coverage = null;
+  const { json, comment } = buildCiReport({
+    data,
+    needs: { ...allSuccess, test: { result: 'failure' } },
+    env,
+  });
+  const statuses = Object.fromEntries(
+    json.jobs.find((job) => job.id === 'test').steps.map((step) => [step.id, step.status]),
+  );
+  assert.equal(statuses['node-test'], 'success');
+  assert.equal(statuses['coverage-test'], 'missing');
+  assert.match(comment, /未実行、または診断データが欠けています/);
+});
+
+test('集約ジョブ名の記録は実行ジョブとして扱わず、未知のステップも実行ジョブから拾う', () => {
+  const data = successData();
+  // 想定外のステップは、記録元の実行ジョブが集約対象のときだけ末尾に加える
+  data.steps.set('test-vitest/extra', record('test-vitest', 'extra', { name: '追加の検証' }));
+  data.steps.set('other-job/extra', record('other-job', 'extra'));
+  const { json } = buildCiReport({ data, needs: allSuccess, env });
+  const ids = json.jobs.find((job) => job.id === 'test').steps.map((step) => step.id);
+  assert.equal(ids.at(-1), 'extra');
+  assert.equal(ids.filter((id) => id === 'extra').length, 1);
 });
 
 test('成功したジョブの記録が欠けたら、成功と見なさず「一部取得できていない」にする', () => {

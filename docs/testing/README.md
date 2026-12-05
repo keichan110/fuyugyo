@@ -11,6 +11,7 @@
 - E2E は「壊れたらスクール業務が止まる導線」に絞る。LINE OAuth のログインフロー自体は E2E の対象外（統合テストで担保）。
 - Vitest は `test/**/*.{test,spec}.ts` だけを拾う。E2E は `e2e/**/*.e2e.ts` で、互いに衝突しない。
 - 既存データを持つ DB への移行は `scripts/migration-data.test.mjs`（Wrangler のローカル D1、`pnpm run test:scripts`）、リリース workflow の設定は `.github/scripts/release-workflow.test.mjs` で確認する。
+- PR の CI（Quality Check）は、Node テスト（`test-scripts` ジョブ）と Vitest のカバレッジ計測（`test-vitest` ジョブ）を別ランナーで並列に実行し、必須チェック名 `test` の集約ジョブが両方の成功を確認する。ローカルの `pnpm run test:coverage` は両方を続けて実行する（CI は Node テストを二重に実行しない）。
 - 重要シナリオごとの既存テスト・不足・PR／リリースでの実行範囲、カバレッジの基準値は [テスト品質ベースライン](./quality-baseline.md) にまとめている。
 
 ## E2E の実行

@@ -69,10 +69,13 @@ jobs:
           if-no-files-found: warn
           retention-days: 1
 
-  test:
+  # Node テストと Vitest（カバレッジ付き）は別のランナーで並列に実行する。
+  # 失敗箇所の判別と所要時間の短縮のためで、必須チェックの合否は下の集約ジョブ `test` が決める。
+  # 診断 ID（--id）は実行するジョブに依存しない。ジョブを 1 つに戻すときは、ステップを移して
+  # ci-report.mjs の jobDefinitions の `jobs` を直すだけでよい
+  test-scripts:
     runs-on: ubuntu-latest
-    # カバレッジの計装で Vitest の実行時間が倍程度に延びるため、15 分から余裕を持たせる
-    timeout-minutes: 20
+    timeout-minutes: 10
 
     steps:
       - name: Checkout repository
@@ -82,18 +85,9 @@ jobs:
         id: setup
         uses: ./.github/actions/setup
 
-      # テストを二重に回さないよう、通常のテストをカバレッジ計測付きで実行し、閾値未満なら失敗させる
-      - name: Run tests with coverage
-        run: node .github/scripts/ci-step.mjs --id coverage-test --parser tests -- pnpm run test:coverage
-
-      # 閾値未満で失敗した場合も値を確認できるよう、計測結果が出力されていれば常に構造化データにする
-      - name: Build coverage report
-        if: ${{ !cancelled() && hashFiles('coverage/coverage-summary.json') != '' }}
-        run: |
-          mkdir -p "$RUNNER_TEMP/ci-report"
-          node .github/scripts/coverage-report.mjs coverage/coverage-summary.json --json > "$RUNNER_TEMP/ci-report/test--coverage.json"
-        env:
-          COVERAGE_SHA: ${{ env.CI_HEAD_SHA }}
+      # migration・worktree・workflow 設定などの Node テスト。Vitest 側では実行しない
+      - name: Run Node tests
+        run: node .github/scripts/ci-step.mjs --id node-test --parser tests -- pnpm run test:scripts
 
       # 開発用 seed は静的チェック・回帰テストの対象外のため、
       # import 解決やスキーマ変更で壊れていないかを空のローカル D1 への投入で確かめる
@@ -108,11 +102,74 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: report-data-test
+          name: report-data-test-scripts
           path: ${{ runner.temp }}/ci-report/
           overwrite: true
           if-no-files-found: warn
           retention-days: 1
+
+  test-vitest:
+    runs-on: ubuntu-latest
+    # カバレッジの計装で Vitest の実行時間が倍程度に延びるため、15 分から余裕を持たせる
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Setup
+        id: setup
+        uses: ./.github/actions/setup
+
+      # Node テストは test-scripts ジョブが実行するため、ここでは Vitest だけをカバレッジ計測付きで実行する。
+      # 閾値未満なら失敗させる（ローカルの test:coverage は Node テストと続けて実行する）
+      - name: Run Vitest with coverage
+        run: node .github/scripts/ci-step.mjs --id coverage-test --parser tests -- pnpm run test:vitest:coverage
+
+      # 閾値未満で失敗した場合も値を確認できるよう、計測結果が出力されていれば常に構造化データにする
+      - name: Build coverage report
+        if: ${{ !cancelled() && hashFiles('coverage/coverage-summary.json') != '' }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/ci-report"
+          node .github/scripts/coverage-report.mjs coverage/coverage-summary.json --json > "$RUNNER_TEMP/ci-report/test-vitest--coverage.json"
+        env:
+          COVERAGE_SHA: ${{ env.CI_HEAD_SHA }}
+
+      - name: Upload report data
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: report-data-test-vitest
+          path: ${{ runner.temp }}/ci-report/
+          overwrite: true
+          if-no-files-found: warn
+          retention-days: 1
+
+  # 必須チェック名 `test` を保つ、テストの合否の集約ジョブ。ruleset が必須にしているのはこのジョブ名。
+  # 依存ジョブが失敗・skip・キャンセルでもこのジョブは必ず実行し（always）、両方が success のときだけ成功させる。
+  # 暗黙の success() に任せると依存の失敗でこのジョブ自体が skip になり、必須チェックが満たされたと扱われうるため
+  test:
+    needs: [test-scripts, test-vitest]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Require every test job to succeed
+        run: |
+          failed=0
+          check() {
+            if [ "$2" != success ]; then
+              echo "::error::$1 の結果が success ではありません（${2:-取得できませんでした}）"
+              failed=1
+            fi
+          }
+          check test-scripts "$TEST_SCRIPTS_RESULT"
+          check test-vitest "$TEST_VITEST_RESULT"
+          exit "$failed"
+        env:
+          TEST_SCRIPTS_RESULT: ${{ needs.test-scripts.result }}
+          TEST_VITEST_RESULT: ${{ needs.test-vitest.result }}
 
   e2e:
     runs-on: ubuntu-latest

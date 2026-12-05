@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
@@ -30,8 +31,10 @@ function assertGateScripts(scripts) {
     // 全件 E2E（Chromium とモバイル WebKit の全 project）。絞り込み・`|| true` を許さない。
     'test:e2e:release': 'tsx e2e/prepare.ts && E2E_BUILT=1 playwright test',
     'test:e2e:smoke': 'tsx e2e/prepare.ts && playwright test --grep @smoke',
-    // coverage は Node テスト（test:scripts）を先に必ず通し、その後に Vitest を実行する。
-    'test:coverage': 'pnpm run test:scripts && vitest run --coverage --testTimeout=20000',
+    // ローカルの coverage は Node テスト（test:scripts）を先に必ず通し、その後に Vitest を実行する。
+    'test:coverage': 'pnpm run test:scripts && pnpm run test:vitest:coverage',
+    // CI の Vitest ジョブが Node テストと分けて実行する、カバレッジ計測と閾値判定の入口。
+    'test:vitest:coverage': 'vitest run --coverage --testTimeout=20000',
     // Node テストの入口は migration・worktree 系（scripts）と workflow 系（.github/scripts）の両方。
     'test:scripts': 'node --test scripts/*.test.mjs .github/scripts/*.test.mjs',
   };
@@ -487,25 +490,35 @@ test('リリースの全ジョブ・全 step は失敗無視・実行省略で�
 const readWorkflowStepEnv = (step) =>
   (step.fields.get('env')?.lines ?? []).map((line) => line.trim()).join('\n');
 
-test('PR の必須ジョブは静的チェック・カバレッジ付きテスト・スモーク E2E・React Doctor を実行する', () => {
+test('PR の必須ジョブは静的チェック・並列テスト・テストの集約・スモーク E2E・React Doctor を実行する', () => {
   const jobs = parseJobs(readWorkflow('quality-check.yml'));
-  assert.deepEqual([...jobs.keys()].sort(), ['e2e', 'react-doctor', 'report', 'static', 'test']);
+  assert.deepEqual([...jobs.keys()].sort(), [
+    'e2e',
+    'react-doctor',
+    'report',
+    'static',
+    'test',
+    'test-scripts',
+    'test-vitest',
+  ]);
   // 必須ジョブ全体が skip されるとチェックが成功扱いになりうるため、ジョブ直下の if も許さない。
-  for (const name of ['static', 'test', 'e2e', 'react-doctor']) {
+  // 例外は集約ジョブ `test`（依存の失敗・skip でも必ず実行して判定する）で、条件は別のテストで固定する。
+  for (const name of ['static', 'test-scripts', 'test-vitest', 'e2e', 'react-doctor']) {
     assert.ok(!jobs.get(name).has('if'), `${name} ジョブに if があります`);
   }
   const notCancelled = "${{ !cancelled() && steps.setup.outcome == 'success' }}";
   const always = '${{ !cancelled() }}';
-  assertNoBypass(jobs, ['static', 'test', 'e2e', 'react-doctor'], {
+  assertNoBypass(jobs, ['static', 'test-scripts', 'test-vitest', 'test', 'e2e', 'react-doctor'], {
     'static/Run ESLint': notCancelled,
     'static/Check Prettier formatting': notCancelled,
     'static/Build application': notCancelled,
     'static/Security audit': notCancelled,
     'static/Upload report data': always,
-    'test/Build coverage report':
+    'test-scripts/Verify local dev seed': notCancelled,
+    'test-scripts/Upload report data': always,
+    'test-vitest/Build coverage report':
       "${{ !cancelled() && hashFiles('coverage/coverage-summary.json') != '' }}",
-    'test/Verify local dev seed': notCancelled,
-    'test/Upload report data': always,
+    'test-vitest/Upload report data': always,
     'e2e/Install Playwright browser': "steps.playwright-cache.outputs.cache-hit != 'true'",
     'e2e/Install Playwright system dependencies':
       "steps.playwright-cache.outputs.cache-hit == 'true'",
@@ -522,7 +535,8 @@ test('PR の必須ジョブは静的チェック・カバレッジ付きテス�
     ['pnpm run format:check', 'static', notCancelled],
     ['pnpm exec vite build', 'static', notCancelled],
     ['pnpm audit --audit-level=moderate --ignore-unfixable', 'static', notCancelled],
-    ['pnpm run test:coverage', 'test', null],
+    ['pnpm run test:scripts', 'test-scripts', null],
+    ['pnpm run test:vitest:coverage', 'test-vitest', null],
     ['pnpm run test:e2e:smoke', 'e2e', null],
   ]) {
     assertGateStep(jobs.get(job), `${job} の ${command}`, command, condition);
@@ -530,6 +544,91 @@ test('PR の必須ジョブは静的チェック・カバレッジ付きテス�
   // 表示だけを担うジョブは、テストの合否判定を持たない。
   for (const step of stepsOf(jobs.get('report'))) {
     assert.doesNotMatch(runTextOf(step), /pnpm (run )?(test|exec playwright)/);
+  }
+});
+
+test('Node テストと Vitest は別ジョブで並列に実行し、Node テストを二重に回さない', () => {
+  const jobs = parseJobs(readWorkflow('quality-check.yml'));
+  // 並列実行のため、2 つのテストジョブは互いにも集約ジョブにも依存しない（集約が後から依存する）。
+  for (const name of ['test-scripts', 'test-vitest']) {
+    assert.ok(!jobs.get(name).has('needs'), `${name} が他のジョブを待っています`);
+  }
+  // どの CI ジョブも、Node テストを含むローカル用の test:coverage・test は実行しない。
+  const gateCommands = [...jobs.values()].flatMap((job) => stepsOf(job).map(gateCommandOf));
+  for (const command of gateCommands) {
+    assert.doesNotMatch(command, /pnpm run test(:coverage)?$/, `二重実行になる: ${command}`);
+  }
+  // Node テストは test-scripts だけ、Vitest は test-vitest だけが実行する。
+  const countOf = (command) => gateCommands.filter((candidate) => candidate === command).length;
+  assert.equal(countOf('pnpm run test:scripts'), 1);
+  assert.equal(countOf('pnpm run test:vitest:coverage'), 1);
+  // seed の検証（合否に反映する記録ステップ）は、テストの集約対象のジョブにある。
+  assert.deepEqual(wrappedIdsOf(jobs.get('test-scripts')), [
+    'node-test',
+    'seed-auth',
+    'seed-demo',
+    'seed-migrate',
+  ]);
+  assert.deepEqual(wrappedIdsOf(jobs.get('test-vitest')), ['coverage-test']);
+  // 記録は実行ジョブごとに別の成果物にして、同名の成果物の上書き合いを避ける。
+  const artifactOf = (name) =>
+    findStep(
+      jobs.get(name),
+      `${name} の記録の保存`,
+      (step) => stepNameOf(step) === 'Upload report data',
+    ).with.get('name').value;
+  assert.equal(artifactOf('test-scripts'), 'report-data-test-scripts');
+  assert.equal(artifactOf('test-vitest'), 'report-data-test-vitest');
+});
+
+/** 集約ジョブ `test` の判定 step を、与えた依存ジョブの結果で実行して終了コードを返す。 */
+function runTestGate(job, results) {
+  const step = findStep(
+    job,
+    '集約ジョブの判定',
+    (candidate) => stepNameOf(candidate) === 'Require every test job to succeed',
+  );
+  const env = {};
+  for (const line of readWorkflowStepEnv(step).split('\n')) {
+    const matched = /^([A-Z_]+): \$\{\{ needs\.([a-z-]+)\.result \}\}$/.exec(line);
+    assert.ok(matched, `想定外の env: ${line}`);
+    env[matched[1]] = results[matched[2]] ?? '';
+  }
+  return spawnSync('bash', ['-e', '-c', runTextOf(step)], {
+    env: { PATH: process.env.PATH, ...env },
+    encoding: 'utf8',
+  });
+}
+
+test('テストの集約ジョブ `test` は両方が success のときだけ成功する（失敗・skip・キャンセル・結果なしは失敗）', () => {
+  const jobs = parseJobs(readWorkflow('quality-check.yml'));
+  const gate = jobs.get('test');
+  // 必須チェック名の `test` を保ち、両方の実行ジョブの完了後に判定する。
+  assert.deepEqual([...needsOf(gate)].sort(), ['test-scripts', 'test-vitest']);
+  assert.ok(!gate.has('continue-on-error'));
+  assert.ok(!gate.has('name'), '必須チェック名が test から変わります');
+  // 依存の失敗・skip・キャンセルでも実行する。暗黙の success() だと集約ジョブ自体が skip され、必須チェックを素通りしうる。
+  assert.equal(scalarOf(gate.get('if'), 'test の if'), '${{ always() }}');
+  // 判定 step は常に実行し、失敗を無視しない（assertNoBypass が if・continue-on-error なしを検証する）。
+  const statuses = ['success', 'failure', 'skipped', 'cancelled', ''];
+  let succeeded = 0;
+  for (const scripts of statuses) {
+    for (const vitest of statuses) {
+      const result = runTestGate(gate, { 'test-scripts': scripts, 'test-vitest': vitest });
+      const bothSuccess = scripts === 'success' && vitest === 'success';
+      assert.equal(
+        result.status === 0,
+        bothSuccess,
+        `test-scripts=${scripts || '(なし)'} test-vitest=${vitest || '(なし)'} の判定が想定と異なります\n${result.stderr}${result.stdout}`,
+      );
+      if (result.status === 0) succeeded += 1;
+    }
+  }
+  assert.equal(succeeded, 1);
+  // 集約ジョブはテストを実行せず、依存パッケージも導入しない。
+  for (const step of stepsOf(gate)) {
+    assert.doesNotMatch(runTextOf(step), /\b(pnpm|npm|npx)\b|vitest run|node --test/);
+    assert.ok(!usesOf(step).startsWith('./'), 'test が依存を導入しています');
   }
 });
 
@@ -590,6 +689,7 @@ test('書き込み権限は report ジョブだけが持ち、依存パッケー
     ],
   );
   // 全ジョブの完了後に、キャンセル以外の全ての結果（失敗・skip を含む）で集約する。
+  // テストの診断は test-scripts・test-vitest が記録し、集約ジョブ `test` の完了後に読める（`test` が両方を待つ）。
   assert.deepEqual([...needsOf(report)].sort(), ['e2e', 'react-doctor', 'static', 'test']);
   assert.equal(scalarOf(report.get('if'), 'report の if'), '${{ !cancelled() }}');
   assert.ok(!report.has('continue-on-error'));
@@ -632,8 +732,13 @@ test('書き込み権限は report ジョブだけが持ち、依存パッケー
 test('ワークフローで記録するステップは、レポート集約の期待リストと一致する', () => {
   const jobs = parseJobs(readWorkflow('quality-check.yml'));
   for (const definition of jobDefinitions.filter((job) => job.id !== 'react-doctor')) {
+    // 診断を記録する実行ジョブ（既定は同名のジョブ）に分かれていても、全体で期待と一致する。
+    const recordJobs = definition.jobs ?? [definition.id];
+    for (const name of recordJobs) {
+      assert.ok(jobs.has(name), `${definition.id} の記録ジョブ ${name} がありません`);
+    }
     assert.deepEqual(
-      wrappedIdsOf(jobs.get(definition.id)),
+      recordJobs.flatMap((name) => wrappedIdsOf(jobs.get(name))).sort(),
       definition.steps.map((step) => step.id).sort(),
       `${definition.id} の記録ステップが集約側の期待と異なります`,
     );
@@ -715,8 +820,10 @@ test('package.json の合否判定スクリプトは絞り込み・握りつぶ�
     },
     'smoke の失敗を握りつぶす': { 'test:e2e:smoke': `${scripts['test:e2e:smoke']} || true` },
     'coverage から Node テストを外す': {
-      'test:coverage': 'vitest run --coverage --testTimeout=20000',
+      'test:coverage': 'pnpm run test:vitest:coverage',
     },
+    'coverage から Vitest を外す': { 'test:coverage': 'pnpm run test:scripts' },
+    'Vitest の coverage を外す': { 'test:vitest:coverage': 'vitest run --testTimeout=20000' },
     'Node テストから scripts を外す': { 'test:scripts': 'node --test .github/scripts/*.test.mjs' },
     'Node テストから .github/scripts を外す': { 'test:scripts': 'node --test scripts/*.test.mjs' },
   };

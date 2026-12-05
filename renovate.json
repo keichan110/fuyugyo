@@ -11,6 +11,9 @@
   "separateMajorMinor": true,
   "separateMinorPatch": true,
   "osvVulnerabilityAlerts": false,
+  "toolSettings": {
+    "nodeMaxMemory": 2560
+  },
   "vulnerabilityAlerts": {
     "enabled": false
   },

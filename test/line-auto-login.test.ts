@@ -29,7 +29,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** `/login?...` 形式のパスを、ログインルートの validateSearch と同じ規則で LoginSearch に変換する */
+/**
+ * `/login?...` 形式のパスを LoginSearch に変換する。
+ * 文字列の単純なクエリだけを想定した簡易変換で、ルーターの JSON 解釈や重複キーの扱いは再現しない。
+ */
 function toLoginSearch(path: string): LoginSearch {
   const params = new URL(path, 'http://localhost').searchParams;
   return {

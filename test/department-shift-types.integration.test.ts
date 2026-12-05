@@ -330,4 +330,17 @@ describe('POST /api/department-shift-types/:departmentCode', () => {
     expect(res.status).toBe(403);
     expect(await snapshotSettings()).toEqual(before);
   });
+
+  it('バリデーションエラーは 400 を返し、種別も部門設定も作らない', async () => {
+    const token = await seedToken({ role: 'ADMIN' });
+    await seedLinkedType();
+    const before = await snapshotSettings();
+    const res = await app.request(
+      '/api/department-shift-types/ski',
+      { method: 'POST', ...authRequest(token, { name: '' }) },
+      envWith({}),
+    );
+    expect(res.status).toBe(400);
+    expect(await snapshotSettings()).toEqual(before);
+  });
 });

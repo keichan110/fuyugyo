@@ -162,52 +162,6 @@ describe('GET /api/shift-types/:id', () => {
   });
 });
 
-describe('POST /api/shift-types', () => {
-  it('MEMBER は 403 で拒否される', async () => {
-    const token = await seedMemberToken();
-    const res = await app.request(
-      '/api/shift-types',
-      { method: 'POST', ...authJsonRequest(token, { name: '終日' }) },
-      envWith({}),
-    );
-    expect(res.status).toBe(403);
-  });
-
-  it('ADMIN はシフト種別を作成できる', async () => {
-    const token = await seedAdminToken();
-    const res = await app.request(
-      '/api/shift-types',
-      { method: 'POST', ...authJsonRequest(token, { name: '終日' }) },
-      envWith({}),
-    );
-
-    expect(res.status).toBe(201);
-    const body = shiftTypeSchema.parse(await res.json());
-    expect(body.name).toBe('終日');
-    expect(body.isActive).toBe(true);
-  });
-
-  it('MANAGER は 403 で拒否される', async () => {
-    const token = await seedManagerToken();
-    const res = await app.request(
-      '/api/shift-types',
-      { method: 'POST', ...authJsonRequest(token, { name: '終日' }) },
-      envWith({}),
-    );
-    expect(res.status).toBe(403);
-  });
-
-  it('バリデーションエラーは 400 を返す', async () => {
-    const token = await seedAdminToken();
-    const res = await app.request(
-      '/api/shift-types',
-      { method: 'POST', ...authJsonRequest(token, { name: '' }) },
-      envWith({}),
-    );
-    expect(res.status).toBe(400);
-  });
-});
-
 describe('PATCH /api/shift-types/:id', () => {
   it('name を更新できる', async () => {
     const db = createDb(env.DB);

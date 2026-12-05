@@ -11,7 +11,7 @@
 - **ビルド**: Vite 8 + @cloudflare/vite-plugin
 - **ORM**: Drizzle ORM + Drizzle Kit
 - **スタイリング**: Mantine 9 + CSS Modules
-- **テスト**: Vitest + @cloudflare/vitest-pool-workers
+- **テスト**: Vitest + @cloudflare/vitest-plugin
 - **開発ツール**: ESLint 9, Wrangler
 - **認証**: LINE Login API, jose (JWT)
 - **その他**: Zod (バリデーション), Tabler Icons (アイコン)

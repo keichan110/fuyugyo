@@ -1,10 +1,5 @@
 import { QueryClient } from '@tanstack/react-query';
-import {
-  createMemoryHistory,
-  createRootRouteWithContext,
-  createRoute,
-  createRouter,
-} from '@tanstack/react-router';
+import { isRedirect } from '@tanstack/react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ensureAuthenticated, fetchMe, guardLoginPage } from '../src/features/auth/auth-guard';
@@ -34,8 +29,18 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** 実際のログインルートのガードをメモリルーターで実行する */
-async function loadLogin(userAgent: string, path: string, authenticated = false) {
+/** `/login?...` 形式のパスを、ログインルートの validateSearch と同じ規則で LoginSearch に変換する */
+function toLoginSearch(path: string): LoginSearch {
+  const params = new URL(path, 'http://localhost').searchParams;
+  return {
+    redirect: params.get('redirect') ?? undefined,
+    invite: params.get('invite') ?? undefined,
+    error: params.get('error') ?? undefined,
+  };
+}
+
+/** ログインガードを直接実行する（本人確認の fetch は認証済み/401 をスタブする） */
+async function runLoginGuard(userAgent: string, path: string, authenticated = false) {
   vi.stubGlobal(
     'fetch',
     vi.fn<typeof fetch>().mockResolvedValue(
@@ -52,26 +57,22 @@ async function loadLogin(userAgent: string, path: string, authenticated = false)
     ),
   );
   const queryClient = new QueryClient();
-  const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()();
-  const loginRoute = createRoute({
-    getParentRoute: () => rootRoute,
-    path: '/login',
-    validateSearch: (search: Record<string, unknown>): LoginSearch => ({
-      redirect: typeof search.redirect === 'string' ? search.redirect : undefined,
-      invite: typeof search.invite === 'string' ? search.invite : undefined,
-      error: typeof search.error === 'string' ? search.error : undefined,
-    }),
-    beforeLoad: ({ context, search }) => guardLoginPage(context.queryClient, search, userAgent),
-  });
-  const router = createRouter({
-    routeTree: rootRoute.addChildren([loginRoute]),
-    history: createMemoryHistory({ initialEntries: [path] }),
-    context: { queryClient },
-    isServer: true,
-  });
-  await router.load();
-  queryClient.clear();
-  return router;
+  try {
+    await guardLoginPage(queryClient, toLoginSearch(path), userAgent);
+  } finally {
+    queryClient.clear();
+  }
+}
+
+/** ガードが投げた redirect の options を返す。redirect でない例外は再送出し、投げられなければ失敗させる */
+async function catchRedirect(guard: Promise<void>) {
+  try {
+    await guard;
+  } catch (error) {
+    if (isRedirect(error)) return error.options;
+    throw error;
+  }
+  throw new Error('redirect が投げられるはず');
 }
 
 describe('ログインルートの認証ガード', () => {
@@ -84,15 +85,15 @@ describe('ログインルートの認証ガード', () => {
     const auth = await ensureAuthenticated(queryClient, '/shifts?date=2026-01');
     expect(auth.authenticated).toBe(false);
     if (auth.authenticated) throw new Error('未認証の遷移先が必要');
-    const router = await loadLogin(lineUserAgent, auth.loginTo);
-    expect(router.state.redirect?.options.href).toBe(
-      '/api/auth/line/login?redirect=%2Fshifts%3Fdate%3D2026-01',
-    );
+    const options = await catchRedirect(runLoginGuard(lineUserAgent, auth.loginTo));
+    expect(options.href).toBe('/api/auth/line/login?redirect=%2Fshifts%3Fdate%3D2026-01');
     queryClient.clear();
   });
   it('LINE 内の未認証ユーザーはログイン画面を描画せず OAuth へリダイレクトする', async () => {
-    const router = await loadLogin(lineUserAgent, '/login?redirect=%2Fshifts&invite=token');
-    expect(router.state.redirect?.options).toMatchObject({
+    const options = await catchRedirect(
+      runLoginGuard(lineUserAgent, '/login?redirect=%2Fshifts&invite=token'),
+    );
+    expect(options).toMatchObject({
       href: '/api/auth/line/login?redirect=%2Fshifts&invite=token',
       reloadDocument: true,
       replace: true,
@@ -103,43 +104,45 @@ describe('ログインルートの認証ガード', () => {
     [lineUserAgent, '/login?error=auth_failed'],
     ['Mozilla/5.0 Chrome/130.0', '/login?redirect=%2Fshifts'],
   ])('エラー表示時と外部ブラウザはログイン画面に留まる', async (userAgent, path) => {
-    const router = await loadLogin(userAgent, path);
-    expect(router.state.redirect).toBeUndefined();
-    expect(router.state.matches.at(-1)?.status).toBe('success');
+    await expect(runLoginGuard(userAgent, path)).resolves.toBeUndefined();
   });
 
   it('認証済みなら LINE 内でも OAuth を開始せず元のパスへ戻る', async () => {
-    const router = await loadLogin(lineUserAgent, '/login?redirect=%2Fshifts', true);
-    expect(router.state.redirect?.options).toMatchObject({ to: '/shifts' });
-    expect(router.state.redirect?.options.reloadDocument).not.toBe(true);
+    const options = await catchRedirect(
+      runLoginGuard(lineUserAgent, '/login?redirect=%2Fshifts', true),
+    );
+    expect(options).toMatchObject({ to: '/shifts' });
+    expect(options.reloadDocument).not.toBe(true);
   });
 
   it('OAuth 後も認証できなければ再び自動ログインせず、招待と戻り先を保持して手動再試行へ切り替える', async () => {
-    const initial = await loadLogin(
-      lineUserAgent,
-      '/login?redirect=%2Fshifts%3Fdate%3D2026-01&invite=token',
+    const initial = await catchRedirect(
+      runLoginGuard(lineUserAgent, '/login?redirect=%2Fshifts%3Fdate%3D2026-01&invite=token'),
     );
-    expect(initial.state.redirect?.options.reloadDocument).toBe(true);
+    expect(initial.reloadDocument).toBe(true);
 
-    const returned = await loadLogin(lineUserAgent, '/login?redirect=%2Fshifts%3Fdate%3D2026-01');
-    expect(returned.state.redirect?.options).toMatchObject({
+    const returned = await catchRedirect(
+      runLoginGuard(lineUserAgent, '/login?redirect=%2Fshifts%3Fdate%3D2026-01'),
+    );
+    expect(returned).toMatchObject({
       to: '/login',
       search: { redirect: '/shifts?date=2026-01', invite: 'token', error: 'auto_login_failed' },
       replace: true,
     });
-    expect(returned.state.redirect?.options.reloadDocument).not.toBe(true);
-    const stopped = await loadLogin(
-      lineUserAgent,
-      '/login?error=auto_login_failed&invite=token&redirect=%2Fshifts',
-    );
-    expect(stopped.state.redirect).toBeUndefined();
+    expect(returned.reloadDocument).not.toBe(true);
+    await expect(
+      runLoginGuard(
+        lineUserAgent,
+        '/login?error=auto_login_failed&invite=token&redirect=%2Fshifts',
+      ),
+    ).resolves.toBeUndefined();
     expect(getLineLoginUrl({ invite: 'token', redirect: '/shifts?date=2026-01' })).toBe(
       '/api/auth/line/login?redirect=%2Fshifts%3Fdate%3D2026-01&invite=token',
     );
   });
 
   it('保護ページで本人確認が成功したら、次のセッション切れでは再び自動ログインできる', async () => {
-    await loadLogin(lineUserAgent, '/login');
+    await catchRedirect(runLoginGuard(lineUserAgent, '/login'));
     vi.stubGlobal(
       'fetch',
       vi.fn<typeof fetch>().mockResolvedValue(
@@ -157,18 +160,18 @@ describe('ログインルートの認証ガード', () => {
     expect(await fetchMe(queryClient)).not.toBeNull();
     queryClient.clear();
 
-    const nextSession = await loadLogin(lineUserAgent, '/login');
-    expect(nextSession.state.redirect?.options.href).toBe('/api/auth/line/login?redirect=%2F');
+    const options = await catchRedirect(runLoginGuard(lineUserAgent, '/login'));
+    expect(options.href).toBe('/api/auth/line/login?redirect=%2F');
   });
 
   it('タブ内ストレージがない環境では自動遷移せず手動ログインへ切り替える', async () => {
     vi.stubGlobal('sessionStorage', undefined);
-    const router = await loadLogin(lineUserAgent, '/login?invite=token');
-    expect(router.state.redirect?.options).toMatchObject({
+    const options = await catchRedirect(runLoginGuard(lineUserAgent, '/login?invite=token'));
+    expect(options).toMatchObject({
       to: '/login',
       search: { invite: 'token', error: 'auto_login_unavailable' },
     });
-    expect(router.state.redirect?.options.reloadDocument).not.toBe(true);
+    expect(options.reloadDocument).not.toBe(true);
   });
 
   it('ストレージへの書き込みが拒否された場合も自動遷移しない', async () => {
@@ -179,8 +182,8 @@ describe('ログインルートの認証ガード', () => {
       },
       removeItem: () => undefined,
     });
-    const router = await loadLogin(lineUserAgent, '/login');
-    expect(router.state.redirect?.options).toMatchObject({
+    const options = await catchRedirect(runLoginGuard(lineUserAgent, '/login'));
+    expect(options).toMatchObject({
       to: '/login',
       search: { error: 'auto_login_unavailable' },
     });
@@ -192,13 +195,14 @@ describe('ログインルートの認証ガード', () => {
       setItem: () => undefined,
       removeItem: () => undefined,
     });
-    const router = await loadLogin(lineUserAgent, '/login?invite=token');
-    expect(router.state.redirect?.options).toMatchObject({
+    const options = await catchRedirect(runLoginGuard(lineUserAgent, '/login?invite=token'));
+    expect(options).toMatchObject({
       to: '/login',
       search: { invite: 'token', error: 'auto_login_failed' },
     });
-    const manual = await loadLogin(lineUserAgent, '/login?error=auto_login_failed&invite=token');
-    expect(manual.state.redirect).toBeUndefined();
+    await expect(
+      runLoginGuard(lineUserAgent, '/login?error=auto_login_failed&invite=token'),
+    ).resolves.toBeUndefined();
   });
 
   it('ストレージの削除が拒否されても本人確認は成功する', async () => {
@@ -209,14 +213,16 @@ describe('ログインルートの認証ガード', () => {
         throw new Error('削除不可');
       },
     });
-    const router = await loadLogin(lineUserAgent, '/login?redirect=%2Fshifts', true);
-    expect(router.state.redirect?.options).toMatchObject({ to: '/shifts' });
+    const options = await catchRedirect(
+      runLoginGuard(lineUserAgent, '/login?redirect=%2Fshifts', true),
+    );
+    expect(options).toMatchObject({ to: '/shifts' });
   });
 
   it('認証が確認できない間に別の招待を開いた場合は、新しい招待を優先して手動再試行できる', async () => {
-    await loadLogin(lineUserAgent, '/login?invite=old-token');
-    const router = await loadLogin(lineUserAgent, '/login?invite=new-token');
-    expect(router.state.redirect?.options).toMatchObject({
+    await catchRedirect(runLoginGuard(lineUserAgent, '/login?invite=old-token'));
+    const options = await catchRedirect(runLoginGuard(lineUserAgent, '/login?invite=new-token'));
+    expect(options).toMatchObject({
       to: '/login',
       search: { invite: 'new-token', error: 'auto_login_failed' },
     });

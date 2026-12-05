@@ -11,6 +11,7 @@
 - E2E は「壊れたらスクール業務が止まる導線」に絞る。LINE OAuth のログインフロー自体は E2E の対象外（統合テストで担保）。
 - Vitest は `test/**/*.{test,spec}.ts` だけを拾う。E2E は `e2e/**/*.e2e.ts` で、互いに衝突しない。
 - 既存データを持つ DB への移行は `scripts/migration-data.test.mjs`（Wrangler のローカル D1、`pnpm run test:scripts`）、リリース workflow の設定は `.github/scripts/release-workflow.test.mjs` で確認する。
+- PR の CI（Quality Check）は、Node テスト（`test-scripts` ジョブ）と Vitest のカバレッジ計測（`test-vitest` ジョブ）を別ランナーで並列に実行し、必須チェック名 `test` の集約ジョブが両方の成功を確認する。ローカルの `pnpm run test:coverage` は両方を続けて実行する（CI は Node テストを二重に実行しない）。
 - 重要シナリオごとの既存テスト・不足・PR／リリースでの実行範囲、カバレッジの基準値は [テスト品質ベースライン](./quality-baseline.md) にまとめている。
 
 ## E2E の実行
@@ -104,13 +105,14 @@ e2e/
 詳細（必須チェック・失敗時の挙動・実績と未確認の区別）は [テスト品質ベースライン](./quality-baseline.md)（§4）を参照する。要点:
 
 - **PR・main への push**（`.github/workflows/quality-check.yml`）: `static`（型・lint・format・build・audit）、`test`（Node テスト + Vitest + カバレッジ閾値）、`e2e`（`@smoke` のみ・Chromium）を別ジョブで実行する。`main` の ruleset はこの 3 ジョブを必須にしている。ただし Repository Admin ロールは PR 経由でバイパスできるため、必須チェックの成功を経ずにマージできる設定である。
-- **リリース**（`.github/workflows/release.yml`、手動実行）: 採番した SHA をビルドし、そのビルド成果物に対して全シナリオの E2E（Chromium + モバイル WebKit）を実行する。ビルド・E2E の両方が成功したときだけ、`production` 環境の承認を経てデプロイに進む。リリースでは Vitest は再実行しない。
-- E2E のトレース: `e2e` ジョブの失敗時のみ artifact `playwright-results`（7 日）、リリースの E2E 失敗時は `release-playwright-results`（3 日）に `test-results/` と `playwright-report/` を保存する。
+- **React Doctor と結果の集約**（同じ `quality-check.yml`）: `react-doctor` ジョブは公式 action（SHA 固定）を `blocking: error`・差分診断で並列に実行する（旧 `react-doctor.yml` は廃止。公式のコメント・コミットステータスは無効）。最後の `report` ジョブが各ジョブの構造化データ（失敗のファイル・行・ルール・失敗テスト・再現コマンド・ログへのリンク、カバレッジ）を集約し、Actions Summary と同一リポジトリ PR の sticky コメント 1 件（旧カバレッジコメントを引き継ぐ）に出す。集約結果の JSON は artifact `ci-report-json` で再利用できる。`react-doctor` を必須チェックにするかは ruleset の設定で、このワークフローでは変えない。
+- **リリース**（`.github/workflows/release.yml`、手動実行）: 採番した SHA をビルドし、そのビルド成果物に対して全シナリオの E2E（Chromium + モバイル WebKit）を実行する。ビルド・E2E の両方が成功したときだけ、`production` 環境の承認を経てデプロイに進む。リリースでは Vitest は再実行しない。E2E の結果は承認前に、D1・Worker デプロイ・ヘルスチェック・公開の個別状態とタグ・SHA は終了時に、Actions Summary へ出す（`.github/scripts/release-summary.mjs`）。
+- E2E のトレース: `e2e` ジョブの失敗時のみ artifact `playwright-results`（7 日）、リリースの E2E 失敗時はプロジェクト別の `release-playwright-results-<project>`（3 日）に `test-results/` と `playwright-report/` を保存する。
 - Playwright のバージョンをキーに `~/.cache/ms-playwright` をキャッシュする（PR の `e2e` ジョブ）。
 
 ### 失敗時のトレースの見方
 
-1. Actions の実行結果から artifact（`playwright-results` または `release-playwright-results`）をダウンロードして展開する。
+1. Actions の実行結果から artifact（`playwright-results` または `release-playwright-results-<project>`）をダウンロードして展開する。
 2. 失敗したテストのトレースを開く。
 
    ```bash

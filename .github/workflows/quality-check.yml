@@ -9,14 +9,21 @@ on:
 permissions:
   contents: read
 
-# PR では新しい push が来たら古い実行を止めて実行時間を節約する。
-# main への push は全コミットの結果を残すため止めない
+env:
+  # PR ではマージ結果ではなく利用者が識別できる head のコミットを、CI レポートの記録に残す。
+  # 集約時に別コミット・前回の試行のデータを見分けるために使う
+  CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+
+# PR またはブランチごとに、新しい実行が来たら進行中の古い検証を取り消す
 concurrency:
   group: quality-check-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 # 失敗箇所を PR のチェック欄で判別できるよう、性質ごとにジョブを分ける。
-# セットアップの重複と分単位の課金の切り上げを抑えるため、これ以上は細かく分けない
+# セットアップの重複と分単位の課金の切り上げを抑えるため、これ以上は細かく分けない。
+# 合否を決めるコマンドは .github/scripts/ci-step.mjs 経由で実行する。コマンドの出力と終了コードは
+# そのままに、失敗の詳細（ファイル・行・ルール・失敗テスト）を構造化データとして残し、
+# 末尾の report ジョブが PR コメント・Actions Summary・JSON にまとめる
 jobs:
   static:
     runs-on: ubuntu-latest
@@ -32,31 +39,43 @@ jobs:
 
       # 静的チェックは互いに独立しているため、前段が落ちても後続を実行して結果を一度に出す
       - name: Run TypeScript type check
-        run: pnpm run typecheck
+        run: node .github/scripts/ci-step.mjs --id typecheck --parser tsc -- pnpm run typecheck
 
       - name: Run ESLint
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: pnpm run lint
+        run: node .github/scripts/ci-step.mjs --id lint --parser eslint -- pnpm run lint
 
       - name: Check Prettier formatting
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: pnpm run format:check
+        run: node .github/scripts/ci-step.mjs --id format --parser prettier -- pnpm run format:check
 
       # pnpm run build は typecheck を含み上で実行済みのため、バンドルだけを確かめる
       - name: Build application
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: pnpm exec vite build
+        run: node .github/scripts/ci-step.mjs --id build --parser none -- pnpm exec vite build
 
       - name: Security audit
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: pnpm audit --audit-level=moderate --ignore-unfixable
+        run: node .github/scripts/ci-step.mjs --id audit --parser none -- pnpm audit --audit-level=moderate --ignore-unfixable
 
-  test:
+      - name: Upload report data
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: report-data-static
+          path: ${{ runner.temp }}/ci-report/
+          # 一部のジョブだけの再実行でも、そのジョブの最新の結果に置き換える
+          overwrite: true
+          if-no-files-found: warn
+          retention-days: 1
+
+  # Node テストと Vitest（カバレッジ付き）は別のランナーで並列に実行する。
+  # 失敗箇所の判別と所要時間の短縮のためで、必須チェックの合否は下の集約ジョブ `test` が決める。
+  # 診断 ID（--id）は実行するジョブに依存しない。ジョブを 1 つに戻すときは、ステップを移して
+  # ci-report.mjs の jobDefinitions の `jobs` を直すだけでよい
+  test-scripts:
     runs-on: ubuntu-latest
-    # カバレッジの計装で Vitest の実行時間が倍程度に延びるため、15 分から余裕を持たせる
-    timeout-minutes: 20
-    outputs:
-      coverage-report: ${{ steps.coverage-report.outputs.created }}
+    timeout-minutes: 10
 
     steps:
       - name: Checkout repository
@@ -66,70 +85,91 @@ jobs:
         id: setup
         uses: ./.github/actions/setup
 
-      # テストを二重に回さないよう、通常のテストをカバレッジ計測付きで実行し、閾値未満なら失敗させる
-      - name: Run tests with coverage
-        run: pnpm run test:coverage
-
-      # 閾値未満で失敗した場合も値を確認できるよう、レポートが出力されていれば常に書き出す
-      - name: Build coverage report
-        id: coverage-report
-        if: ${{ !cancelled() && hashFiles('coverage/coverage-summary.json') != '' }}
-        run: |
-          node .github/scripts/coverage-report.mjs coverage/coverage-summary.json > coverage/report.md
-          cat coverage/report.md >> "$GITHUB_STEP_SUMMARY"
-          echo "created=true" >> "$GITHUB_OUTPUT"
-        env:
-          # PR では CI が main とのマージ結果を検証するため、利用者が識別できる head のコミットを載せる
-          COVERAGE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-
-      - name: Upload coverage report
-        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.coverage-report.outputs.created == 'true' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: coverage-report
-          path: coverage/report.md
-          retention-days: 1
+      # migration・worktree・workflow 設定などの Node テスト。Vitest 側では実行しない
+      - name: Run Node tests
+        run: node .github/scripts/ci-step.mjs --id node-test --parser tests -- pnpm run test:scripts
 
       # 開発用 seed は静的チェック・回帰テストの対象外のため、
       # import 解決やスキーマ変更で壊れていないかを空のローカル D1 への投入で確かめる
       - name: Verify local dev seed
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: |
-          pnpm run db:migrate:local
-          pnpm run db:seed:auth
-          pnpm run db:seed:demo
+          node .github/scripts/ci-step.mjs --id seed-migrate --parser none -- pnpm run db:migrate:local
+          node .github/scripts/ci-step.mjs --id seed-auth --parser none -- pnpm run db:seed:auth
+          node .github/scripts/ci-step.mjs --id seed-demo --parser none -- pnpm run db:seed:demo
 
-  # 依存パッケージのコードを実行する test ジョブに書き込み権限を持たせないよう、投稿だけを別ジョブに分ける。
-  # fork からの PR はトークンが読み取り専用で投稿できないため対象外にする
-  coverage-comment:
-    needs: test
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && needs.test.outputs.coverage-report == 'true' }}
+      - name: Upload report data
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: report-data-test-scripts
+          path: ${{ runner.temp }}/ci-report/
+          overwrite: true
+          if-no-files-found: warn
+          retention-days: 1
+
+  test-vitest:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      pull-requests: write
+    # カバレッジの計装で Vitest の実行時間が倍程度に延びるため、15 分から余裕を持たせる
+    timeout-minutes: 20
 
     steps:
-      - name: Download coverage report
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: coverage-report
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      # PR ごとに 1 件のコメントを持ち、push のたびに最新の計測値で書き換えて最終値を記録として残す
-      - name: Post or update coverage comment
+      - name: Setup
+        id: setup
+        uses: ./.github/actions/setup
+
+      # Node テストは test-scripts ジョブが実行するため、ここでは Vitest だけをカバレッジ計測付きで実行する。
+      # 閾値未満なら失敗させる（ローカルの test:coverage は Node テストと続けて実行する）
+      - name: Run Vitest with coverage
+        run: node .github/scripts/ci-step.mjs --id coverage-test --parser tests -- pnpm run test:vitest:coverage
+
+      # 閾値未満で失敗した場合も値を確認できるよう、計測結果が出力されていれば常に構造化データにする
+      - name: Build coverage report
+        if: ${{ !cancelled() && hashFiles('coverage/coverage-summary.json') != '' }}
         run: |
-          marker='<!-- fuyugyo-coverage-report -->'
-          comment_id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
-            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" \
-            | tail -n 1)
-          if [ -n "$comment_id" ]; then
-            gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$comment_id" -F body=@report.md > /dev/null
-          else
-            gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" -F body=@report.md > /dev/null
-          fi
+          mkdir -p "$RUNNER_TEMP/ci-report"
+          node .github/scripts/coverage-report.mjs coverage/coverage-summary.json --json > "$RUNNER_TEMP/ci-report/test-vitest--coverage.json"
         env:
-          GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          COVERAGE_SHA: ${{ env.CI_HEAD_SHA }}
+
+      - name: Upload report data
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: report-data-test-vitest
+          path: ${{ runner.temp }}/ci-report/
+          overwrite: true
+          if-no-files-found: warn
+          retention-days: 1
+
+  # 必須チェック名 `test` を保つ、テストの合否の集約ジョブ。ruleset が必須にしているのはこのジョブ名。
+  # 依存ジョブが失敗・skip・キャンセルでもこのジョブは必ず実行し（always）、両方が success のときだけ成功させる。
+  # 暗黙の success() に任せると依存の失敗でこのジョブ自体が skip になり、必須チェックが満たされたと扱われうるため
+  test:
+    needs: [test-scripts, test-vitest]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Require every test job to succeed
+        run: |
+          failed=0
+          check() {
+            if [ "$2" != success ]; then
+              echo "::error::$1 の結果が success ではありません（${2:-取得できませんでした}）"
+              failed=1
+            fi
+          }
+          check test-scripts "$TEST_SCRIPTS_RESULT"
+          check test-vitest "$TEST_VITEST_RESULT"
+          exit "$failed"
+        env:
+          TEST_SCRIPTS_RESULT: ${{ needs.test-scripts.result }}
+          TEST_VITEST_RESULT: ${{ needs.test-vitest.result }}
 
   e2e:
     runs-on: ubuntu-latest
@@ -163,7 +203,17 @@ jobs:
         run: pnpm exec playwright install-deps chromium
 
       - name: Run E2E smoke tests
-        run: pnpm run test:e2e:smoke
+        run: node .github/scripts/ci-step.mjs --id smoke --parser playwright -- pnpm run test:e2e:smoke
+
+      - name: Upload report data
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: report-data-e2e
+          path: ${{ runner.temp }}/ci-report/
+          overwrite: true
+          if-no-files-found: warn
+          retention-days: 1
 
       - name: Upload E2E traces
         if: failure()
@@ -174,3 +224,122 @@ jobs:
             test-results/
             playwright-report/
           retention-days: 7
+
+  # React Doctor は公式 action を SHA で固定して使う。PR では変更が導入した指摘だけを診断し（差分診断）、
+  # error があればこのジョブを失敗させる。公式の PR コメント・インラインコメント・コミットステータスは
+  # 無効にし、結果は下の report ジョブが他のチェックと同じコメントにまとめる
+  react-doctor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # 差分の取得が git でできないときに限り、公式 action が API で変更ファイル一覧を読む
+      pull-requests: read
+
+    steps:
+      # fetch-depth: 0 でマージベースまでの履歴を取得する。浅いチェックアウトでは差分診断ができず、
+      # 既存の指摘を含む変更ファイル全体の診断にフォールバックしてしまう
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - name: Run React Doctor
+        uses: millionco/react-doctor@695e46eee203a5d1855020191aa7e9c010a1250e # v2
+        with:
+          # none（助言のみ）| warning | error。導入時点でスコア 100・指摘ゼロのため error で運用する
+          blocking: error
+          comment: false
+          review-comments: false
+          commit-status: false
+
+      # 診断の明細は、固定した action が出力する JSON レポート（$RUNNER_TEMP/react-doctor-report-<run_id>.json）から読む。
+      # action の出力値には明細が含まれないため。action を更新してこのパスが変わると
+      # 明細が「データなし」と表示されるので、更新時はこのパスを確認する
+      - name: Setup Node.js for report
+        if: ${{ !cancelled() }}
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: '.node-version'
+
+      - name: Collect React Doctor report
+        if: ${{ !cancelled() }}
+        run: node .github/scripts/ci-report.mjs react-doctor "$RUNNER_TEMP/react-doctor-report-$GITHUB_RUN_ID.json"
+
+      - name: Upload report data
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: report-data-react-doctor
+          path: ${{ runner.temp }}/ci-report/
+          overwrite: true
+          if-no-files-found: warn
+          retention-days: 1
+
+  # 各ジョブの結果を 1 つのレポートにまとめ、Actions Summary と同一リポジトリ PR の sticky コメントに出す。
+  # テストを実行する他のジョブに書き込み権限を持たせないよう、投稿はこのジョブだけが行う。
+  # このジョブには依存パッケージを導入せず、リポジトリの .github/scripts だけを使う。
+  # 必須チェックではなく、結果の表示だけを担う（合否は各ジョブが決める）
+  report:
+    needs: [static, test, e2e, react-doctor]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # 各ジョブのログ URL と失敗したステップの番号を取得する
+      actions: read
+      # sticky コメントの投稿。fork からの PR ではトークンが読み取り専用になるため、コメントは投稿しない
+      pull-requests: write
+
+    steps:
+      - name: Checkout report scripts
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          sparse-checkout: |
+            .github/scripts
+            .node-version
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: '.node-version'
+
+      # 取得に失敗してもレポートは作る（データなしとして表示する）。再実行時は前回の試行で成功したジョブの記録も受け取る
+      - name: Download report data
+        continue-on-error: true
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: report-data-*
+          merge-multiple: true
+          path: ci-report-data
+
+      - name: Build CI report
+        run: node .github/scripts/ci-report.mjs build --data ci-report-data --out ci-report-out
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+
+      - name: Write Actions Summary
+        run: cat ci-report-out/summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      # 別のツールや後続の処理が再利用できるよう、集約結果を構造化 JSON として残す
+      - name: Upload CI report JSON
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ci-report-json
+          path: ci-report-out/ci-report.json
+          overwrite: true
+          retention-days: 7
+
+      # PR ごとに 1 件のコメントを持ち、push のたびに最新の結果で書き換える。
+      # PR の head が進んでいる場合や、同じコミットでより新しい実行の結果がある場合は更新しない
+      - name: Post or update PR comment
+        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+        run: node .github/scripts/ci-report.mjs comment --out ci-report-out
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}

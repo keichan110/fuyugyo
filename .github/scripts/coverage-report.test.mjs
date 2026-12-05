@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { buildCoverageReport, COVERAGE_REPORT_MARKER } from './coverage-report.mjs';
+import {
+  buildCoverageData,
+  buildCoverageReport,
+  COVERAGE_DATA_SCHEMA,
+  COVERAGE_REPORT_MARKER,
+  renderCoverageSection,
+} from './coverage-report.mjs';
 
 const root = '/repo';
 
@@ -147,4 +153,34 @@ test('未カバー分岐の表を足しても既存の集計行と目印は変�
   );
   // 既存の4指標の表は、未カバー分岐の節より前に置く
   assert.ok(report.indexOf('| 対象 |') < report.indexOf('### 未カバー分岐'));
+});
+
+test('構造化データ: 全体・glob ごとの率と閾値、未カバー上位を再利用できる形で返す', () => {
+  const data = buildCoverageData({ summary, thresholds, root, sha: 'a'.repeat(40) });
+  assert.equal(data.schema, COVERAGE_DATA_SCHEMA);
+  assert.equal(data.sha, 'a'.repeat(40));
+  assert.deepEqual(data.rows[0], {
+    label: 'src 全体',
+    fileCount: 4,
+    pcts: { lines: 60, statements: 60, functions: 60, branches: 60 },
+    thresholds: { lines: 50, statements: 50, functions: 50, branches: 70 },
+  });
+  const server = data.rows.find((item) => item.glob === 'src/server/**');
+  assert.deepEqual(server.thresholds, { lines: 60 });
+  assert.equal(server.fileCount, 2);
+  assert.ok(Array.isArray(data.uncoveredBranchFiles));
+  // JSON として保存・復元しても同じ内容になる
+  assert.deepEqual(JSON.parse(JSON.stringify(data)), data);
+});
+
+test('節の描画: 見出しの階層を選べ、同じデータから従来と同じ表を作る', () => {
+  const data = buildCoverageData({ summary, thresholds, root });
+  const section = renderCoverageSection(data, '###');
+  assert.equal(section[0], '### テストカバレッジ');
+  assert.ok(section.includes('#### 未カバー分岐が多いファイル（上位 10 件）'));
+  // 従来の Markdown は、目印 + 既定の階層の節と一致する
+  assert.equal(
+    buildCoverageReport({ summary, thresholds, root }),
+    [COVERAGE_REPORT_MARKER, ...renderCoverageSection(data)].join('\n'),
+  );
 });

@@ -85,6 +85,16 @@ test.describe('manager のユーザー管理', () => {
 
 test.describe('MEMBER の管理操作', () => {
   test.use({ storageState: authStatePath('member') });
+  test('インストラクター・資格管理画面を直接開けない', async ({ page }) => {
+    for (const [path, heading] of [
+      ['/instructors', 'インストラクター管理'],
+      ['/certifications', '資格管理'],
+    ] as const) {
+      await page.goto(path);
+      await expect(page).toHaveURL('/');
+      await expect(page.getByRole('heading', { name: heading })).toHaveCount(0);
+    }
+  });
   test('直接URLと書込APIの両方でシフト管理・招待発行を拒否する', async ({ page }) => {
     await page.goto('/shifts/manage');
     await expect(page).toHaveURL('/');
@@ -99,6 +109,22 @@ test.describe('MEMBER の管理操作', () => {
     expect((await page.request.get('/api/invitations')).status()).toBe(403);
   });
 });
+
+for (const role of ['manager', 'admin'] as const) {
+  test.describe(`${role} のマスタ管理画面`, () => {
+    test.use({ storageState: authStatePath(role) });
+    test('インストラクター・資格管理画面を開ける', async ({ page }) => {
+      for (const [path, heading] of [
+        ['/instructors', 'インストラクター管理'],
+        ['/certifications', '資格管理'],
+      ] as const) {
+        await page.goto(path);
+        await expect(page).toHaveURL(path);
+        await expect(page.getByRole('heading', { name: heading })).toBeVisible();
+      }
+    });
+  });
+}
 
 test.describe('無効ユーザー', () => {
   test.use({ storageState: authStatePath('inactive') });

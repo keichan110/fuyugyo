@@ -8,6 +8,7 @@ import { getLineLoginUrl } from '../src/features/auth/login-policy';
 import { meResponseSchema } from '../src/features/auth/schema';
 import app from '../src/index';
 import { signJwt, verifyJwt, type UserRole } from '../src/server/auth/jwt';
+import { buildLineAuthUrl } from '../src/server/auth/line';
 import { createDb } from '../src/server/db/client';
 import { instructors, invitationTokens, users } from '../src/server/db/schema';
 import { requireAuth, requireRole, type AuthVariables } from '../src/server/middleware/auth';
@@ -376,6 +377,22 @@ describe('LINE 認可 URL', () => {
   );
 });
 
+describe('LINE 認可 URL の prompt', () => {
+  const config = {
+    channelId: 'id',
+    channelSecret: 'secret',
+    callbackUrl: 'https://example.com/cb',
+  };
+
+  it('オプションなしでは prompt を付けず、forceConsent で prompt=consent を付ける', () => {
+    const plain = new URL(buildLineAuthUrl(config, 'state'));
+    expect(plain.searchParams.has('prompt')).toBe(false);
+    const forced = new URL(buildLineAuthUrl(config, 'state', undefined, { forceConsent: true }));
+    expect(forced.searchParams.get('prompt')).toBe('consent');
+    expect(forced.searchParams.get('bot_prompt')).toBe('aggressive');
+  });
+});
+
 describe('LINE OAuth コールバック', () => {
   /** OAuth 開始エンドポイントを通して state と Cookie を取得する */
   async function startOAuth(
@@ -454,9 +471,8 @@ describe('LINE OAuth コールバック', () => {
     );
     fetchMock
       .mockResolvedValueOnce(Response.json({ access_token: 'access-token' }))
-      .mockResolvedValueOnce(
-        Response.json({ userId: 'retry-user', displayName: '再試行ユーザー' }),
-      );
+      .mockResolvedValueOnce(Response.json({ userId: 'retry-user', displayName: '再試行ユーザー' }))
+      .mockResolvedValueOnce(Response.json({ friendFlag: true }));
     const success = await app.request(
       `/api/auth/line/callback?code=retry-code&state=${encodeURIComponent(retry.state)}`,
       {
@@ -537,7 +553,8 @@ describe('LINE OAuth コールバック', () => {
       .mockResolvedValueOnce(Response.json({ access_token: 'line-access-token' }))
       .mockResolvedValueOnce(
         Response.json({ userId: 'new-line-user', displayName: '新規ユーザー' }),
-      );
+      )
+      .mockResolvedValueOnce(Response.json({ friendFlag: true }));
 
     const res = await app.request(
       `/api/auth/line/callback?code=test-code&state=${encodeURIComponent(state)}`,
@@ -571,7 +588,8 @@ describe('LINE OAuth コールバック', () => {
       .mockResolvedValueOnce(Response.json({ access_token: 'line-access-token' }))
       .mockResolvedValueOnce(
         Response.json({ userId: user.lineUserId, displayName: user.displayName }),
-      );
+      )
+      .mockResolvedValueOnce(Response.json({ friendFlag: true }));
 
     const res = await app.request(
       `/api/auth/line/callback?code=test-code&state=${encodeURIComponent(state)}`,
@@ -587,6 +605,80 @@ describe('LINE OAuth コールバック', () => {
       payload: { userId: user.id, role: 'MANAGER' },
     });
     expect(decodeJwt(token)).not.toHaveProperty('lineUserId');
+  });
+
+  describe('友だち追加の再誘導', () => {
+    /** 既存ユーザーで認可を開始し、friendship API の応答を差し替えてコールバックする */
+    async function callbackAsExisting(options: {
+      friendship: Response;
+      extraCookie?: string;
+      query?: string;
+    }) {
+      const user = await seedUser({ role: 'MEMBER' });
+      const { reqEnv, state, cookie } = await startOAuth('/api/auth/line/login?redirect=%2Fshifts');
+      const fetchMock = vi
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(Response.json({ access_token: 'line-access-token' }))
+        .mockResolvedValueOnce(
+          Response.json({ userId: user.lineUserId, displayName: user.displayName }),
+        )
+        .mockResolvedValueOnce(options.friendship);
+      const res = await app.request(
+        `/api/auth/line/callback?code=test-code&state=${encodeURIComponent(state)}${options.query ?? ''}`,
+        { headers: { cookie: options.extraCookie ? `${cookie}; ${options.extraCookie}` : cookie } },
+        reqEnv,
+      );
+      return { res, fetchMock, reqEnv };
+    }
+
+    it('友だちでない既存ユーザーは prompt=consent で認可へ戻し、JWT は発行しない', async () => {
+      const { res } = await callbackAsExisting({
+        friendship: Response.json({ friendFlag: false }),
+      });
+      expect(res.status).toBe(302);
+      const location = new URL(res.headers.get('location') ?? '');
+      expect(location.origin + location.pathname).toBe(
+        'https://access.line.me/oauth2/v2.1/authorize',
+      );
+      expect(location.searchParams.get('prompt')).toBe('consent');
+      expect(location.searchParams.get('bot_prompt')).toBe('aggressive');
+      const setCookie = res.headers.get('set-cookie') ?? '';
+      expect(setCookie).toContain('line-friend-prompted=');
+      expect(setCookie).toContain('Max-Age=604800');
+      expect(setCookie).toContain('auth-session=');
+      expect(setCookie).not.toContain('auth-token=');
+    });
+
+    it('誘導済み Cookie があれば友だち状態を問い合わせず通常ログインする', async () => {
+      const { res, fetchMock } = await callbackAsExisting({
+        friendship: Response.json({ friendFlag: false }),
+        extraCookie: 'line-friend-prompted=1',
+      });
+      expect(issuesAuthCookie(res)).toBe(true);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('友だちなら通常ログインし、誘導済み Cookie も設定しない', async () => {
+      const { res } = await callbackAsExisting({ friendship: Response.json({ friendFlag: true }) });
+      expect(issuesAuthCookie(res)).toBe(true);
+      expect(res.headers.get('set-cookie') ?? '').not.toContain('line-friend-prompted=');
+    });
+
+    it('friendship_status_changed 付きは問い合わせず通常ログインし、誘導済み Cookie を設定する', async () => {
+      const { res, fetchMock } = await callbackAsExisting({
+        friendship: Response.json({ friendFlag: false }),
+        query: '&friendship_status_changed=false',
+      });
+      expect(issuesAuthCookie(res)).toBe(true);
+      expect(res.headers.get('set-cookie') ?? '').toContain('line-friend-prompted=');
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('友だち状態の取得に失敗してもログインを止めない', async () => {
+      const { res } = await callbackAsExisting({ friendship: new Response(null, { status: 500 }) });
+      expect(issuesAuthCookie(res)).toBe(true);
+      expect(res.headers.get('location')).toContain('/shifts');
+    });
   });
 
   it('OAuth エラー時は自動ログインを停止する error パラメーター付きで戻る', async () => {
@@ -944,15 +1036,21 @@ describe('招待による新規登録（LINE callback → 実D1）', () => {
     const login = await app.request(`/api/auth/line/login?${query}`, {}, loginEnv);
     const state = new URL(login.headers.get('location') ?? '').searchParams.get('state') ?? '';
     const cookie = (login.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
-    vi.spyOn(globalThis, 'fetch')
-      .mockResolvedValueOnce(Response.json({ access_token: 'line-access-token' }))
-      .mockResolvedValueOnce(
-        Response.json({
-          userId: options.lineUserId ?? NEW_LINE_USER,
-          displayName: options.displayName ?? '招待ユーザー',
-          ...(options.pictureUrl === undefined ? {} : { pictureUrl: options.pictureUrl }),
-        }),
-      );
+    // 招待検証で拒否されると友だち状態の問い合わせまで進まないため、順序ではなく URL で応答を振り分ける
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.endsWith('/oauth2/v2.1/token')) {
+        return Response.json({ access_token: 'line-access-token' });
+      }
+      if (url.endsWith('/friendship/v1/status')) {
+        return Response.json({ friendFlag: true });
+      }
+      return Response.json({
+        userId: options.lineUserId ?? NEW_LINE_USER,
+        displayName: options.displayName ?? '招待ユーザー',
+        ...(options.pictureUrl === undefined ? {} : { pictureUrl: options.pictureUrl }),
+      });
+    });
     return await app.request(
       `/api/auth/line/callback?code=code&state=${encodeURIComponent(state)}`,
       { headers: { cookie } },

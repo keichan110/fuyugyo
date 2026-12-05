@@ -6,6 +6,8 @@ import { z } from 'zod';
 import {
   AUTH_COOKIE,
   authCookieOptions,
+  FRIEND_PROMPT_COOKIE,
+  friendPromptCookieOptions,
   SESSION_COOKIE,
   sessionCookieOptions,
 } from '@/server/auth/cookies';
@@ -13,6 +15,7 @@ import { signJwt } from '@/server/auth/jwt';
 import {
   buildLineAuthUrl,
   exchangeCodeForToken,
+  fetchLineFriendship,
   fetchLineUserProfile,
   generateState,
   validateState,
@@ -78,6 +81,31 @@ function loginErrorUrl(
     if (retry.inviteToken) params.set('invite', retry.inviteToken);
   }
   return `${env.APP_URL}/login?${params.toString()}`;
+}
+
+/**
+ * 友だち追加の再誘導が必要かを判定する。
+ * 既存ユーザーは同意画面が出ないため友だち追加の画面も出ない。そこで友だちでなければ再度認可へ送る。
+ * Cookie で誘導を7日に1回までにし、同時に再誘導後のコールバックでのループも防ぐ。
+ * 失敗時はログインを止めないため、判定不能は「誘導しない」とする。
+ *
+ * @returns 誘導する場合 'prompt'、既に尋ねた（今回のログインで画面が出た）場合 'asked'、それ以外 'skip'
+ */
+async function judgeFriendPrompt(
+  hasPromptCookie: boolean,
+  friendshipStatusChanged: boolean,
+  accessToken: string,
+): Promise<'prompt' | 'asked' | 'skip'> {
+  if (hasPromptCookie) return 'skip';
+  // LINE は友だち追加の選択肢を表示したログインにだけ friendship_status_changed を付ける
+  if (friendshipStatusChanged) return 'asked';
+  try {
+    const isFriend = await fetchLineFriendship(accessToken);
+    return isFriend === false ? 'prompt' : 'skip';
+  } catch (error) {
+    captureServerError(error);
+    return 'skip';
+  }
 }
 
 /** User レコードから `/me` 系レスポンス（MeResponse 形）を作る */
@@ -287,8 +315,9 @@ export const authRoute = new Hono<{
 
     // コード交換 → プロフィール取得（LINE への外部呼び出し）
     let profile: LineUserProfile | null;
+    let accessToken: string | null;
     try {
-      const accessToken = await exchangeCodeForToken(lineConfig(c.env), code);
+      accessToken = await exchangeCodeForToken(lineConfig(c.env), code);
       if (!accessToken) {
         return c.redirect(loginErrorUrl(c.env, 'token_exchange_failed', retry), 302);
       }
@@ -309,6 +338,36 @@ export const authRoute = new Hono<{
     }
     if (!result.user.isActive) {
       return c.redirect(loginErrorUrl(c.env, 'inactive_user', retry), 302);
+    }
+
+    // 友だち追加の再誘導（失敗してもログインは止めない）
+    const friendPrompt = await judgeFriendPrompt(
+      getCookie(c, FRIEND_PROMPT_COOKIE) !== undefined,
+      c.req.query('friendship_status_changed') !== undefined,
+      accessToken,
+    );
+    if (friendPrompt !== 'skip') {
+      setCookie(c, FRIEND_PROMPT_COOKIE, '1', friendPromptCookieOptions(isProduction(c.env)));
+    }
+    if (friendPrompt === 'prompt') {
+      // 新しい state で認可をやり直す。JWT はここでは発行せず、2回目のコールバックで発行する
+      // （上の Cookie が、2回目のコールバックで再び誘導するループを防ぐ）
+      const state = generateState();
+      const nextSession: AuthSession = {
+        state,
+        redirectUrl: session.redirectUrl,
+        createdAt: Date.now(),
+      };
+      setCookie(
+        c,
+        SESSION_COOKIE,
+        JSON.stringify(nextSession),
+        sessionCookieOptions(isProduction(c.env)),
+      );
+      return c.redirect(
+        buildLineAuthUrl(lineConfig(c.env), state, undefined, { forceConsent: true }),
+        302,
+      );
     }
 
     // JWT 発行 → Cookie に載せてログインセッションとする

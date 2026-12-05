@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
+import { parserNames } from './ci-diagnostics.mjs';
+import { jobDefinitions } from './ci-report.mjs';
+
 /**
  * ワークフロー YAML の記述から、PR・リリースの合否に関わる設定を読み取って検証する。
  * 実際の GitHub Actions の実行結果ではなく、記述が意図どおりかを固定するテスト。
@@ -157,12 +160,32 @@ const runTextOf = (step) => {
 };
 
 /**
+ * 合否を決めるコマンドを CI レポート用の記録ラッパー（`ci-step.mjs`）経由で実行する形式。
+ * ラッパーは出力と終了コードをそのままに記録だけを残すため、`--` の後ろのコマンドを実コマンドとして検証する。
+ */
+const stepWrapperPattern =
+  /^node \.github\/scripts\/ci-step\.mjs --id ([a-z0-9-]+) --parser ([a-z]+) -- (.+)$/;
+
+/** run の 1 行がラッパー形式なら `{ id, parser, command }` を返す。そうでなければ null */
+function unwrapLine(line) {
+  const matched = stepWrapperPattern.exec(line.trim());
+  return matched ? { id: matched[1], parser: matched[2], command: matched[3] } : null;
+}
+
+/** step の run から、ラッパー経由で実行している記録対象を全て取り出す（複数行の run に対応） */
+const wrappedCommandsOf = (step) => runTextOf(step).split('\n').map(unwrapLine).filter(Boolean);
+
+/** step が実際に実行するコマンド。ラッパー形式なら `--` の後ろ、そうでなければ run の本文そのまま */
+const gateCommandOf = (step) => unwrapLine(runTextOf(step))?.command ?? runTextOf(step);
+
+/**
  * 検証 step（合否を判定する実行コマンド）が、実行省略・失敗無視で迂回されていないことを確かめる。
- * `run` が完全一致する step を 1 件に特定し（`|| true` などでコマンド自体が失敗を握りつぶす形も除く）、
+ * 実行コマンドが完全一致する step を 1 件に特定し（`|| true` などでコマンド自体が失敗を握りつぶす形も除く）、
  * `continue-on-error`（失敗の無視）が無いこと、`if`（実行の省略）が無いこと（`allowedIf` を渡した場合はその値と一致）を検証する。
+ * 記録ラッパー経由の実行も、`--` の後ろのコマンドで同じ検証をする。
  */
 function assertGateStep(job, label, command, allowedIf = null) {
-  const step = findStep(job, label, (candidate) => runTextOf(candidate) === command);
+  const step = findStep(job, label, (candidate) => gateCommandOf(candidate) === command);
   if (allowedIf === null) {
     assert.ok(!step.fields.has('if'), `${label} に if があり、実行が省略されうる`);
   } else {
@@ -173,6 +196,13 @@ function assertGateStep(job, label, command, allowedIf = null) {
     `${label} が continue-on-error で失敗を無視する`,
   );
 }
+
+/** ジョブ内のラッパー経由の記録対象を、`id` の並びで返す */
+const wrappedIdsOf = (job) =>
+  stepsOf(job)
+    .flatMap(wrappedCommandsOf)
+    .map((wrapped) => wrapped.id)
+    .sort();
 
 /**
  * ジョブ直下と全 step に `continue-on-error` が無いことを確かめる（失敗してもジョブが success になる迂回の禁止）。
@@ -429,6 +459,8 @@ test('リリースの全ジョブ・全 step は失敗無視・実行省略で�
   assert.ok(!releaseTop.has('continue-on-error'));
   assertNoBypass(releaseJobs, [...releaseJobs.keys()], {
     'e2e/Upload failed E2E traces': 'failure()',
+    // 結果の表示だけの step。失敗・skip 時も出すが、deploy の開始条件には関与しない
+    'e2e/Summarize E2E result': '${{ !cancelled() }}',
   });
   // build・e2e が条件付きで skip されると、検証せず deploy 側の判定だけに頼ることになる。
   for (const name of ['build', 'e2e']) {
@@ -451,28 +483,37 @@ test('リリースの全ジョブ・全 step は失敗無視・実行省略で�
   );
 });
 
-test('PR の必須ジョブは静的チェック・カバレッジ付きテスト・スモーク E2E を実行する', () => {
+/** step の `env` の各行を 1 つの文字列にする（無ければ空文字） */
+const readWorkflowStepEnv = (step) =>
+  (step.fields.get('env')?.lines ?? []).map((line) => line.trim()).join('\n');
+
+test('PR の必須ジョブは静的チェック・カバレッジ付きテスト・スモーク E2E・React Doctor を実行する', () => {
   const jobs = parseJobs(readWorkflow('quality-check.yml'));
-  assert.deepEqual([...jobs.keys()].sort(), ['coverage-comment', 'e2e', 'static', 'test']);
+  assert.deepEqual([...jobs.keys()].sort(), ['e2e', 'react-doctor', 'report', 'static', 'test']);
   // 必須ジョブ全体が skip されるとチェックが成功扱いになりうるため、ジョブ直下の if も許さない。
-  for (const name of ['static', 'test', 'e2e']) {
+  for (const name of ['static', 'test', 'e2e', 'react-doctor']) {
     assert.ok(!jobs.get(name).has('if'), `${name} ジョブに if があります`);
   }
   const notCancelled = "${{ !cancelled() && steps.setup.outcome == 'success' }}";
-  assertNoBypass(jobs, ['static', 'test', 'e2e'], {
+  const always = '${{ !cancelled() }}';
+  assertNoBypass(jobs, ['static', 'test', 'e2e', 'react-doctor'], {
     'static/Run ESLint': notCancelled,
     'static/Check Prettier formatting': notCancelled,
     'static/Build application': notCancelled,
     'static/Security audit': notCancelled,
+    'static/Upload report data': always,
     'test/Build coverage report':
       "${{ !cancelled() && hashFiles('coverage/coverage-summary.json') != '' }}",
-    'test/Upload coverage report':
-      "${{ !cancelled() && github.event_name == 'pull_request' && steps.coverage-report.outputs.created == 'true' }}",
     'test/Verify local dev seed': notCancelled,
+    'test/Upload report data': always,
     'e2e/Install Playwright browser': "steps.playwright-cache.outputs.cache-hit != 'true'",
     'e2e/Install Playwright system dependencies':
       "steps.playwright-cache.outputs.cache-hit == 'true'",
     'e2e/Upload E2E traces': 'failure()',
+    'e2e/Upload report data': always,
+    'react-doctor/Setup Node.js for report': always,
+    'react-doctor/Collect React Doctor report': always,
+    'react-doctor/Upload report data': always,
   });
   // 静的チェックの後続 step は前段の失敗後も実行するための条件（キャンセル時と setup 失敗時は止まる）だけを許す。
   for (const [command, job, condition] of [
@@ -486,9 +527,175 @@ test('PR の必須ジョブは静的チェック・カバレッジ付きテス�
   ]) {
     assertGateStep(jobs.get(job), `${job} の ${command}`, command, condition);
   }
-  // 必須チェックではない投稿専用ジョブは、テストの合否判定を持たない。
-  for (const step of stepsOf(jobs.get('coverage-comment'))) {
-    assert.doesNotMatch(runTextOf(step), /pnpm run test/);
+  // 表示だけを担うジョブは、テストの合否判定を持たない。
+  for (const step of stepsOf(jobs.get('report'))) {
+    assert.doesNotMatch(runTextOf(step), /pnpm (run )?(test|exec playwright)/);
+  }
+});
+
+test('React Doctor は固定した公式 action を error 基準・差分診断で独立ジョブとして実行し、独自の投稿を無効にする', () => {
+  const doctor = parseJobs(readWorkflow('quality-check.yml')).get('react-doctor');
+  const action = findStep(doctor, 'React Doctor action', (step) =>
+    usesOf(step).startsWith('millionco/react-doctor@'),
+  );
+  // SHA 固定は「外部アクションはすべてコミット SHA で固定」のテストが検証する。更新時にこのテストを直さずに済むよう、版は固定しない。
+  assert.match(usesOf(action), /^millionco\/react-doctor@[0-9a-f]{40}$/);
+  assert.ok(!action.fields.has('if'), 'React Doctor の実行が省略されうる');
+  assert.ok(!action.fields.has('continue-on-error'), 'React Doctor の失敗を無視している');
+  assert.equal(scalarOf(action.with.get('blocking'), 'blocking'), 'error');
+  // scope を指定しない（既定の changed = PR が導入した指摘だけを診断する差分診断）。
+  assert.ok(!action.with.has('scope'), 'scope が指定されています（差分診断が変わる）');
+  // 公式の PR コメント・インラインコメント・コミットステータスは、report ジョブの集約と重複するため無効にする。
+  for (const key of ['comment', 'review-comments', 'commit-status']) {
+    assert.equal(scalarOf(action.with.get(key), key), 'false', `${key} が無効になっていません`);
+  }
+  // 差分診断にはマージベースまでの履歴が必要。
+  const checkout = findStep(doctor, 'React Doctor の checkout', (step) =>
+    usesOf(step).startsWith('actions/checkout@'),
+  );
+  assert.equal(scalarOf(checkout.with.get('fetch-depth'), 'fetch-depth'), '0');
+  // 診断の明細は、固定した action の JSON レポートから取得する。
+  const collect = findStep(
+    doctor,
+    'React Doctor の明細取得',
+    (step) => stepNameOf(step) === 'Collect React Doctor report',
+  );
+  assert.match(runTextOf(collect), /react-doctor-report-\$GITHUB_RUN_ID\.json/);
+});
+
+test('書き込み権限は report ジョブだけが持ち、依存パッケージを導入しない', () => {
+  const text = readWorkflow('quality-check.yml');
+  const top = parseMapping(codeLines(text), 0);
+  const topPermissions = parseMapping(top.get('permissions').lines, 2);
+  assert.deepEqual(
+    [...topPermissions.entries()].map(([k, v]) => [k, v.value]),
+    [['contents', 'read']],
+  );
+  const jobs = parseJobs(text);
+  for (const [name, job] of jobs) {
+    if (!job.has('permissions')) continue;
+    const permissions = parseMapping(job.get('permissions').lines, 6);
+    const writes = [...permissions.entries()].filter(([, value]) => value.value === 'write');
+    if (name !== 'report') {
+      assert.deepEqual(writes, [], `${name} ジョブが書き込み権限を持ちます`);
+    }
+  }
+  const report = jobs.get('report');
+  assert.deepEqual(
+    [...parseMapping(report.get('permissions').lines, 6)].map(([k, v]) => [k, v.value]),
+    [
+      ['contents', 'read'],
+      ['actions', 'read'],
+      ['pull-requests', 'write'],
+    ],
+  );
+  // 全ジョブの完了後に、キャンセル以外の全ての結果（失敗・skip を含む）で集約する。
+  assert.deepEqual([...needsOf(report)].sort(), ['e2e', 'react-doctor', 'static', 'test']);
+  assert.equal(scalarOf(report.get('if'), 'report の if'), '${{ !cancelled() }}');
+  assert.ok(!report.has('continue-on-error'));
+  // 失敗を無視してよいのは、取得に失敗してもレポートを作る診断データのダウンロードだけ。
+  const ignored = stepsOf(report).filter((step) => step.fields.has('continue-on-error'));
+  assert.deepEqual(ignored.map(stepNameOf), ['Download report data']);
+  for (const step of stepsOf(report)) {
+    assert.doesNotMatch(runTextOf(step), /pnpm (install|exec)|npm (ci|install)/);
+    assert.ok(!usesOf(step).startsWith('./.github/actions/setup'), 'report が依存を導入しています');
+  }
+  // fork の PR ではコメントを投稿しない（読み取り専用トークンで失敗するため、同一リポジトリの PR に限る）。
+  const comment = findStep(
+    report,
+    'PR コメントの投稿',
+    (step) => stepNameOf(step) === 'Post or update PR comment',
+  );
+  const condition = scalarOf(comment.fields.get('if'), 'コメント投稿の if');
+  assert.match(condition, /github\.event_name == 'pull_request'/);
+  assert.match(
+    condition,
+    /github\.event\.pull_request\.head\.repo\.full_name == github\.repository/,
+  );
+  // 古い実行・再実行で記録が混ざらないよう、アップロードは同名の成果物を最新に置き換える。
+  for (const [name, job] of jobs) {
+    for (const step of stepsOf(job)) {
+      if (
+        usesOf(step).startsWith('actions/upload-artifact@') &&
+        String(step.with.get('name')?.value).startsWith('report-data-')
+      ) {
+        assert.equal(
+          scalarOf(step.with.get('overwrite'), `${name} の overwrite`),
+          'true',
+          `${name} の記録が再実行で置き換わりません`,
+        );
+      }
+    }
+  }
+});
+
+test('ワークフローで記録するステップは、レポート集約の期待リストと一致する', () => {
+  const jobs = parseJobs(readWorkflow('quality-check.yml'));
+  for (const definition of jobDefinitions.filter((job) => job.id !== 'react-doctor')) {
+    assert.deepEqual(
+      wrappedIdsOf(jobs.get(definition.id)),
+      definition.steps.map((step) => step.id).sort(),
+      `${definition.id} の記録ステップが集約側の期待と異なります`,
+    );
+  }
+  // 解析器の種類は実在するものだけ。
+  for (const job of jobs.values()) {
+    for (const step of stepsOf(job)) {
+      for (const wrapped of wrappedCommandsOf(step)) {
+        assert.ok(parserNames.includes(wrapped.parser), `未知の解析器: ${wrapped.parser}`);
+      }
+    }
+  }
+  // Release の E2E も記録ステップで、集約側（release-summary.mjs）が読む id と一致する。
+  assert.deepEqual(wrappedIdsOf(releaseJobs.get('e2e')), ['release-e2e']);
+});
+
+test('Release の Summary は deploy の各工程の結果を出力として受け取り、他のジョブの開始条件に関与しない', () => {
+  const deploy = releaseJobs.get('deploy');
+  const outputs = parseMapping(deploy.get('outputs').lines, 6);
+  const expected = {
+    verify: 'verify',
+    credentials: 'credentials',
+    secrets: 'secrets',
+    migrate: 'migrate',
+    deploy: 'deploy',
+  };
+  for (const [key, id] of Object.entries(expected)) {
+    assert.equal(scalarOf(outputs.get(key), key), `\${{ steps.${id}.outcome }}`);
+    const step = findStep(
+      deploy,
+      `deploy の ${id}`,
+      (candidate) => candidate.fields.get('id')?.value === id,
+    );
+    assert.ok(step, `${id} の step がありません`);
+  }
+  const summary = releaseJobs.get('summary');
+  assert.ok(summary, 'summary ジョブがありません');
+  assert.deepEqual([...needsOf(summary)].sort(), [
+    'build',
+    'deploy',
+    'e2e',
+    'health-check',
+    'prepare',
+    'release',
+  ]);
+  // 失敗・skip・キャンセルでも出すが、prepare が動かなかった実行では出さない。
+  assert.equal(
+    scalarOf(summary.get('if'), 'summary の if'),
+    "${{ always() && needs.prepare.result != 'skipped' }}",
+  );
+  // 他のどのジョブも summary に依存しない（合否・開始条件に影響しない）。
+  for (const [name, job] of releaseJobs) {
+    if (job.has('needs')) {
+      assert.ok(!needsOf(job).includes('summary'), `${name} が summary に依存しています`);
+    }
+  }
+  // 本番の認証情報を扱わない。
+  for (const step of stepsOf(summary)) {
+    for (const entry of step.with.values()) {
+      assert.doesNotMatch(entry.value, /secrets\./);
+    }
+    assert.doesNotMatch(readWorkflowStepEnv(step), /secrets\./);
   }
 });
 

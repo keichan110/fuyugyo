@@ -5,6 +5,9 @@ import { pathToFileURL } from 'node:url';
 /** PR コメントを探し当てて上書きするための目印。レポートの先頭行に置く */
 export const COVERAGE_REPORT_MARKER = '<!-- fuyugyo-coverage-report -->';
 
+/** 構造化データの形式名 */
+export const COVERAGE_DATA_SCHEMA = 'fuyugyo-coverage/v1';
+
 const metrics = ['lines', 'statements', 'functions', 'branches'];
 
 /** 未カバー分岐の多いファイルとして表に載せる上限件数 */
@@ -48,10 +51,9 @@ export function topUncoveredBranchFiles(files) {
 }
 
 /** 未カバー分岐の上位ファイルを Markdown の節にする */
-function formatUncoveredBranchSection(files) {
-  const top = topUncoveredBranchFiles(files);
+function formatUncoveredBranchSection(top, headingLevel) {
   return [
-    `### 未カバー分岐が多いファイル（上位 ${UNCOVERED_BRANCH_FILE_LIMIT} 件）`,
+    `${headingLevel}# 未カバー分岐が多いファイル（上位 ${UNCOVERED_BRANCH_FILE_LIMIT} 件）`,
     '',
     ...(top.length === 0
       ? ['未カバーの分岐を持つファイルはありません。']
@@ -69,8 +71,9 @@ function formatUncoveredBranchSection(files) {
 }
 
 /**
- * Vitest の json-summary と coverage.thresholds から、全体と glob ごとのカバー率を Markdown の表にする。
+ * Vitest の json-summary と coverage.thresholds から、全体と glob ごとのカバー率を構造化データにする。
  * glob ごとの値は Vitest の閾値判定と同じく、該当ファイルのカバー数・総数を合算して求める。
+ * PR コメント・Actions Summary の Markdown と、再利用できる JSON の両方がこのデータから作られる。
  *
  * @param {object} options
  * @param {Record<string, Record<string, { covered: number, total: number, pct: number }>>} options.summary
@@ -78,20 +81,25 @@ function formatUncoveredBranchSection(files) {
  * @param {Record<string, unknown>} options.thresholds `vitest.config.ts` の `coverage.thresholds`
  * @param {string} options.root ファイルパスを glob と照合するための基準ディレクトリ
  * @param {string} [options.sha] 計測したコミット
- * @returns {string} 先頭に {@link COVERAGE_REPORT_MARKER} を置いた Markdown
+ * @returns {{
+ *   schema: string,
+ *   sha?: string,
+ *   rows: { label: string, glob?: string, fileCount: number, pcts: Record<string, number>, thresholds: Record<string, number> }[],
+ *   uncoveredBranchFiles: { path: string, uncovered: number, total: number, pct: number }[],
+ * }}
  */
-export function buildCoverageReport({ summary, thresholds, root, sha }) {
+export function buildCoverageData({ summary, thresholds, root, sha }) {
   const files = Object.entries(summary)
     .filter(([path]) => path !== 'total')
     .map(([path, coverage]) => ({ path: relative(root, path), coverage }));
 
   const rows = [
-    formatRow(
-      'src 全体',
-      files.length,
-      Object.fromEntries(metrics.map((metric) => [metric, summary.total[metric].pct])),
-      thresholds,
-    ),
+    {
+      label: 'src 全体',
+      fileCount: files.length,
+      pcts: Object.fromEntries(metrics.map((metric) => [metric, summary.total[metric].pct])),
+      thresholds: numericThresholds(thresholds),
+    },
   ];
   // 指標名・perFile などのキーを除き、値がオブジェクトのものを glob ごとの閾値として扱う
   for (const [glob, globThresholds] of Object.entries(thresholds)) {
@@ -108,37 +116,83 @@ export function buildCoverageReport({ summary, thresholds, root, sha }) {
         }),
       ]),
     );
-    rows.push(formatRow(`\`${glob}\``, matched.length, pcts, globThresholds));
+    rows.push({
+      label: `\`${glob}\``,
+      glob,
+      fileCount: matched.length,
+      pcts,
+      thresholds: numericThresholds(globThresholds),
+    });
   }
 
+  return {
+    schema: COVERAGE_DATA_SCHEMA,
+    ...(sha ? { sha } : {}),
+    rows,
+    uncoveredBranchFiles: topUncoveredBranchFiles(files),
+  };
+}
+
+/** 閾値の設定から、4 指標の数値だけを取り出す */
+function numericThresholds(thresholds) {
+  return Object.fromEntries(
+    metrics
+      .filter((metric) => typeof thresholds[metric] === 'number')
+      .map((metric) => [metric, thresholds[metric]]),
+  );
+}
+
+/**
+ * カバレッジのデータを、見出しから始まる Markdown の節にする（目印は含めない）。
+ * PR コメントでは他のチェック結果と同じ階層に並べるため、見出しの階層を選べる。
+ *
+ * @param {ReturnType<typeof buildCoverageData>} data
+ * @param {string} [headingLevel] 節見出しの記号（既定は `##`）
+ * @returns {string[]} 行の配列
+ */
+export function renderCoverageSection(data, headingLevel = '##') {
   return [
-    COVERAGE_REPORT_MARKER,
-    '## テストカバレッジ',
+    `${headingLevel} テストカバレッジ`,
     '',
-    ...(sha ? [`計測コミット: \`${sha.slice(0, 7)}\``, ''] : []),
+    ...(data.sha ? [`計測コミット: \`${data.sha.slice(0, 7)}\``, ''] : []),
     '| 対象 | ファイル数 | Lines | Statements | Functions | Branches |',
     '| --- | ---: | ---: | ---: | ---: | ---: |',
-    ...rows,
+    ...data.rows.map((row) => formatRow(row.label, row.fileCount, row.pcts, row.thresholds)),
     '',
     '閾値は `vitest.config.ts` の `coverage.thresholds`。UI 層は E2E が主体のため全体値にのみ含める。',
     '',
-    ...formatUncoveredBranchSection(files),
-  ].join('\n');
+    ...formatUncoveredBranchSection(data.uncoveredBranchFiles, headingLevel),
+  ];
 }
 
-// CLI: node .github/scripts/coverage-report.mjs <coverage-summary.json>（リポジトリ直下で実行）
+/**
+ * Vitest の json-summary と coverage.thresholds から、カバー率の Markdown を組み立てる。
+ *
+ * @param {Parameters<typeof buildCoverageData>[0]} options {@link buildCoverageData} と同じ
+ * @returns {string} 先頭に {@link COVERAGE_REPORT_MARKER} を置いた Markdown
+ */
+export function buildCoverageReport(options) {
+  return [COVERAGE_REPORT_MARKER, ...renderCoverageSection(buildCoverageData(options))].join('\n');
+}
+
+// CLI: node .github/scripts/coverage-report.mjs <coverage-summary.json> [--json]（リポジトリ直下で実行）
+// --json は構造化データ（CI レポートの集約用）、省略時は PR コメント用の Markdown を標準出力へ出す
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const summaryPath = process.argv[2];
+  const args = process.argv.slice(2);
+  const summaryPath = args.find((arg) => !arg.startsWith('--'));
   if (!summaryPath) {
     throw new Error('coverage-summary.json のパスを指定してください');
   }
   const { default: config } = await import(pathToFileURL(resolve('vitest.config.ts')).href);
+  const options = {
+    summary: JSON.parse(readFileSync(summaryPath, 'utf8')),
+    thresholds: config.test?.coverage?.thresholds ?? {},
+    root: process.cwd(),
+    sha: process.env.COVERAGE_SHA,
+  };
   process.stdout.write(
-    buildCoverageReport({
-      summary: JSON.parse(readFileSync(summaryPath, 'utf8')),
-      thresholds: config.test?.coverage?.thresholds ?? {},
-      root: process.cwd(),
-      sha: process.env.COVERAGE_SHA,
-    }),
+    args.includes('--json')
+      ? `${JSON.stringify(buildCoverageData(options))}\n`
+      : buildCoverageReport(options),
   );
 }

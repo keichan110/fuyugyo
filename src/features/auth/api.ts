@@ -57,6 +57,8 @@ const authSessionSchema = z.object({
   inviteToken: z.string().optional(),
   redirectUrl: z.string(),
   createdAt: z.number().int().nonnegative(),
+  // 友だち追加の再誘導中。本人確認済みで JWT 発行済み
+  friendPrompt: z.literal(true).optional(),
 });
 
 type AuthSession = z.infer<typeof authSessionSchema>;
@@ -309,8 +311,17 @@ export const authRoute = new Hono<{
       redirectUrl: session.redirectUrl,
       inviteToken: session.inviteToken ?? stateCheck.inviteToken,
     };
+    // 友だち追加の再誘導の画面でキャンセルしたり再認可に失敗しても、本人確認済みでログインは
+    // 完了している（JWT は1回目のコールバックで発行済み）ため、エラーにせず元の画面へ戻す
+    const fail = (reason: string) => {
+      if (session.friendPrompt) {
+        deleteCookie(c, SESSION_COOKIE, { path: '/' });
+        return c.redirect(`${c.env.APP_URL}${safeRedirectPath(session.redirectUrl)}`, 302);
+      }
+      return c.redirect(loginErrorUrl(c.env, reason, retry), 302);
+    };
     if (c.req.query('error') !== undefined || !code) {
-      return c.redirect(loginErrorUrl(c.env, 'auth_failed', retry), 302);
+      return fail('auth_failed');
     }
 
     // コード交換 → プロフィール取得（LINE への外部呼び出し）
@@ -319,15 +330,15 @@ export const authRoute = new Hono<{
     try {
       accessToken = await exchangeCodeForToken(lineConfig(c.env), code);
       if (!accessToken) {
-        return c.redirect(loginErrorUrl(c.env, 'token_exchange_failed', retry), 302);
+        return fail('token_exchange_failed');
       }
       profile = await fetchLineUserProfile(accessToken);
     } catch (error) {
       captureServerError(error);
-      return c.redirect(loginErrorUrl(c.env, 'auth_failed', retry), 302);
+      return fail('auth_failed');
     }
     if (!profile) {
-      return c.redirect(loginErrorUrl(c.env, 'profile_fetch_failed', retry), 302);
+      return fail('profile_fetch_failed');
     }
 
     // User 取得/作成（招待トークンは session 由来を優先）
@@ -349,14 +360,21 @@ export const authRoute = new Hono<{
     if (friendPrompt !== 'skip') {
       setCookie(c, FRIEND_PROMPT_COOKIE, '1', friendPromptCookieOptions(isProduction(c.env)));
     }
+    // JWT 発行 → Cookie に載せてログインセッションとする
+    const token = await signJwt(toJwtPayload(result.user), c.env.JWT_SECRET, c.env.JWT_EXPIRES_IN);
+    const maxAge = durationToSeconds(c.env.JWT_EXPIRES_IN);
+    setCookie(c, AUTH_COOKIE, token, authCookieOptions(maxAge, isProduction(c.env)));
+
     if (friendPrompt === 'prompt') {
-      // 新しい state で認可をやり直す。JWT はここでは発行せず、2回目のコールバックで発行する
+      // JWT は発行済みのまま、新しい state で認可をやり直す。再誘導の画面でキャンセルされても
+      // ログインは完了しているため、session.friendPrompt で2回目の失敗を元の画面へ流す
       // （上の Cookie が、2回目のコールバックで再び誘導するループを防ぐ）
       const state = generateState();
       const nextSession: AuthSession = {
         state,
         redirectUrl: session.redirectUrl,
         createdAt: Date.now(),
+        friendPrompt: true,
       };
       setCookie(
         c,
@@ -370,10 +388,6 @@ export const authRoute = new Hono<{
       );
     }
 
-    // JWT 発行 → Cookie に載せてログインセッションとする
-    const token = await signJwt(toJwtPayload(result.user), c.env.JWT_SECRET, c.env.JWT_EXPIRES_IN);
-    const maxAge = durationToSeconds(c.env.JWT_EXPIRES_IN);
-    setCookie(c, AUTH_COOKIE, token, authCookieOptions(maxAge, isProduction(c.env)));
     deleteCookie(c, SESSION_COOKIE, { path: '/' });
 
     const redirectPath = safeRedirectPath(session.redirectUrl);

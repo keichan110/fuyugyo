@@ -631,7 +631,7 @@ describe('LINE OAuth コールバック', () => {
       return { res, fetchMock, reqEnv };
     }
 
-    it('友だちでない既存ユーザーは prompt=consent で認可へ戻し、JWT は発行しない', async () => {
+    it('友だちでない既存ユーザーは JWT を発行したうえで prompt=consent で認可へ戻す', async () => {
       const { res } = await callbackAsExisting({
         friendship: Response.json({ friendFlag: false }),
       });
@@ -646,7 +646,61 @@ describe('LINE OAuth コールバック', () => {
       expect(setCookie).toContain('line-friend-prompted=');
       expect(setCookie).toContain('Max-Age=604800');
       expect(setCookie).toContain('auth-session=');
-      expect(setCookie).not.toContain('auth-token=');
+      expect(setCookie).toContain('auth-token=');
+      expect(nextSessionCookie(res)).toContain('friendPrompt');
+    });
+
+    /** 再誘導の認可へ戻された後の、新しい state とセッション Cookie を取り出す */
+    function nextSessionCookie(res: Response) {
+      const raw = res.headers.get('set-cookie')?.match(/auth-session=([^;]+)/)?.[1] ?? '';
+      return decodeURIComponent(raw);
+    }
+
+    async function startReprompt() {
+      const { res, reqEnv } = await callbackAsExisting({
+        friendship: Response.json({ friendFlag: false }),
+      });
+      const session = nextSessionCookie(res);
+      const parsed: unknown = JSON.parse(session);
+      expect(parsed).toMatchObject({ friendPrompt: true });
+      const state = new URL(res.headers.get('location') ?? '').searchParams.get('state') ?? '';
+      const raw = res.headers.get('set-cookie')?.match(/auth-session=([^;]+)/)?.[1] ?? '';
+      return { reqEnv, state, cookie: `auth-session=${raw}` };
+    }
+
+    it('再誘導の画面でキャンセルしても、エラーにせず元の画面へ戻す', async () => {
+      const { reqEnv, state, cookie } = await startReprompt();
+      const fetchMock = vi.spyOn(globalThis, 'fetch').mockClear();
+      const res = await app.request(
+        `/api/auth/line/callback?error=access_denied&state=${encodeURIComponent(state)}`,
+        { headers: { cookie } },
+        reqEnv,
+      );
+      expect(res.status).toBe(302);
+      expect(res.headers.get('location')).toBe(`${reqEnv.APP_URL}/shifts`);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('再誘導後のトークン交換に失敗しても、エラーにせず元の画面へ戻す', async () => {
+      const { reqEnv, state, cookie } = await startReprompt();
+      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(null, { status: 400 }));
+      const res = await app.request(
+        `/api/auth/line/callback?code=test-code&state=${encodeURIComponent(state)}`,
+        { headers: { cookie } },
+        reqEnv,
+      );
+      expect(res.status).toBe(302);
+      expect(res.headers.get('location')).toBe(`${reqEnv.APP_URL}/shifts`);
+    });
+
+    it('再誘導中でない通常のセッションは、キャンセル時にログインエラーへ戻す', async () => {
+      const { reqEnv, state, cookie } = await startOAuth('/api/auth/line/login?redirect=%2Fshifts');
+      const res = await app.request(
+        `/api/auth/line/callback?error=access_denied&state=${encodeURIComponent(state)}`,
+        { headers: { cookie } },
+        reqEnv,
+      );
+      expect(res.headers.get('location')).toContain('/login?error=auth_failed');
     });
 
     it('誘導済み Cookie があれば友だち状態を問い合わせず通常ログインする', async () => {

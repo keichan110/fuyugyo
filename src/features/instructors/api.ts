@@ -3,7 +3,6 @@ import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { validator } from 'hono/validator';
 
-import { departmentCodeSchema } from '@/features/departments/schema';
 import { createDb } from '@/server/db/client';
 import { isUniqueViolation } from '@/server/db/errors';
 import { certifications, instructorCertifications, instructors } from '@/server/db/schema';
@@ -27,89 +26,6 @@ export const instructorsRoute = new Hono<{
   Bindings: Env;
   Variables: AuthVariables;
 }>()
-  /**
-   * 部門別アクティブ Instructor を返す（N+1 なし）。
-   * 静的セグメントが `:id` より先に評価されるよう、先頭に登録する。
-   * 返す certifications は指定 Department に属するアクティブなもののみ。
-   */
-  .get('/by-department/:departmentCode/active', requireAuth, async (c) => {
-    const { departmentCode } = c.req.param();
-    if (!departmentCodeSchema.safeParse(departmentCode).success) {
-      throw new HTTPException(400, { message: 'departmentCode が不正です' });
-    }
-    const db = createDb(c.env.DB);
-
-    // 1 回の JOIN クエリで全データを取得してから JS 側でグルーピングする（N+1 回避）
-    const rows = await db
-      .select({
-        id: instructors.id,
-        lastName: instructors.lastName,
-        firstName: instructors.firstName,
-        lastNameKana: instructors.lastNameKana,
-        firstNameKana: instructors.firstNameKana,
-        status: instructors.status,
-        notes: instructors.notes,
-        createdAt: instructors.createdAt,
-        updatedAt: instructors.updatedAt,
-        certId: certifications.id,
-        certName: certifications.name,
-        certShortName: certifications.shortName,
-      })
-      .from(instructors)
-      .innerJoin(
-        instructorCertifications,
-        eq(instructorCertifications.instructorId, instructors.id),
-      )
-      .innerJoin(certifications, eq(certifications.id, instructorCertifications.certificationId))
-      .where(
-        and(
-          eq(instructors.status, 'ACTIVE'),
-          eq(certifications.departmentCode, departmentCode),
-          eq(certifications.isActive, true),
-        ),
-      );
-
-    // JS 側で instructor ごとに certifications をグルーピングする
-    type DeptInstructor = {
-      id: string;
-      lastName: string;
-      firstName: string;
-      lastNameKana: string | null;
-      firstNameKana: string | null;
-      status: string;
-      notes: string | null;
-      createdAt: Date;
-      updatedAt: Date;
-      certifications: Array<{ id: string; name: string; shortName: string }>;
-    };
-
-    const map = new Map<string, DeptInstructor>();
-    for (const row of rows) {
-      const existing = map.get(row.id);
-      if (existing) {
-        existing.certifications.push({
-          id: row.certId,
-          name: row.certName,
-          shortName: row.certShortName,
-        });
-      } else {
-        map.set(row.id, {
-          id: row.id,
-          lastName: row.lastName,
-          firstName: row.firstName,
-          lastNameKana: row.lastNameKana,
-          firstNameKana: row.firstNameKana,
-          status: row.status,
-          notes: row.notes,
-          createdAt: row.createdAt,
-          updatedAt: row.updatedAt,
-          certifications: [{ id: row.certId, name: row.certName, shortName: row.certShortName }],
-        });
-      }
-    }
-
-    return c.json(Array.from(map.values()));
-  })
   /**
    * インストラクター一覧を返す（status=INACTIVE 指定がない限りアクティブのみ）。
    * 各インストラクターには保有 Certification（バッジ表示用の最低限情報）を含める。

@@ -3,7 +3,6 @@ import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import {
-  activeInstructorInDepartmentListSchema,
   instructorCertificationSchema,
   instructorListSchema,
   instructorSchema,
@@ -21,7 +20,7 @@ import type { Env } from '../src/server/types';
 import { authHeader, seedToken } from './fixtures/auth';
 
 /**
- * Instructor CRUD・M:N・部門別抽出の統合テスト（実 D1）。
+ * Instructor CRUD・M:N の統合テスト（実 D1）。
  * Hono の HTTP 境界 × 実 D1 を継ぎ目として CRUD 操作を検証する。
  */
 
@@ -559,122 +558,5 @@ describe('DELETE /api/instructors/:id/certifications/:certId', () => {
       envWith({}),
     );
     expect(res.status).toBe(403);
-  });
-});
-
-// ─── GET /api/instructors/by-department/:departmentCode/active ─────────────────
-
-describe('GET /api/instructors/by-department/:departmentCode/active', () => {
-  it('指定部門のアクティブ Instructor と Certification を返す（N+1 なし）', async () => {
-    const deptId = await seedDepartment('スキー');
-    const certId1 = await seedCertification(deptId, 'スキー指導員');
-    const certId2 = await seedCertification(deptId, 'スキー準指導員');
-    const instructorId = await seedInstructor('山田', '太郎', 'ACTIVE');
-    const db = createDb(env.DB);
-    await db.insert(instructorCertifications).values({ instructorId, certificationId: certId1 });
-    await db.insert(instructorCertifications).values({ instructorId, certificationId: certId2 });
-
-    const token = await seedManagerToken();
-    const res = await app.request(
-      `/api/instructors/by-department/${deptId}/active`,
-      authHeader(token, { json: true }),
-      envWith({}),
-    );
-
-    expect(res.status).toBe(200);
-    const body = activeInstructorInDepartmentListSchema.parse(await res.json());
-    expect(body).toHaveLength(1);
-    expect(body[0]?.lastName).toBe('山田');
-    expect(body[0]?.certifications).toHaveLength(2);
-  });
-
-  it('INACTIVE インストラクターは含まれない', async () => {
-    const deptId = await seedDepartment();
-    const certId = await seedCertification(deptId);
-    const instructorId = await seedInstructor('山田', '太郎', 'INACTIVE');
-    const db = createDb(env.DB);
-    await db.insert(instructorCertifications).values({ instructorId, certificationId: certId });
-
-    const token = await seedManagerToken();
-    const res = await app.request(
-      `/api/instructors/by-department/${deptId}/active`,
-      authHeader(token, { json: true }),
-      envWith({}),
-    );
-
-    expect(res.status).toBe(200);
-    const body = activeInstructorInDepartmentListSchema.parse(await res.json());
-    expect(body).toHaveLength(0);
-  });
-
-  it('別部門の Certification を持つインストラクターは含まれない', async () => {
-    const deptId1 = await seedDepartment('スキー');
-    const deptId2 = await seedDepartment('スノーボード');
-    const certSki = await seedCertification(deptId1, 'スキー指導員');
-    const certSb = await seedCertification(deptId2, 'SB インストラクター');
-    const instSki = await seedInstructor('山田', '太郎', 'ACTIVE');
-    const instSb = await seedInstructor('鈴木', '花子', 'ACTIVE');
-    const db = createDb(env.DB);
-    await db
-      .insert(instructorCertifications)
-      .values({ instructorId: instSki, certificationId: certSki });
-    await db
-      .insert(instructorCertifications)
-      .values({ instructorId: instSb, certificationId: certSb });
-
-    const token = await seedManagerToken();
-    const res = await app.request(
-      `/api/instructors/by-department/${deptId1}/active`,
-      authHeader(token, { json: true }),
-      envWith({}),
-    );
-
-    expect(res.status).toBe(200);
-    const body = activeInstructorInDepartmentListSchema.parse(await res.json());
-    expect(body).toHaveLength(1);
-    expect(body[0]?.lastName).toBe('山田');
-  });
-
-  it('無効化された Certification を持つインストラクターは含まれない', async () => {
-    const deptId = await seedDepartment();
-    const db = createDb(env.DB);
-    const [inactiveCert] = await db
-      .insert(certifications)
-      .values({
-        departmentCode: deptId,
-        name: '廃止資格',
-        shortName: '廃止',
-        organization: '旧団体',
-        isActive: false,
-      })
-      .returning();
-    if (!inactiveCert) throw new Error('insert failed');
-
-    const instructorId = await seedInstructor();
-    await db
-      .insert(instructorCertifications)
-      .values({ instructorId, certificationId: inactiveCert.id });
-
-    const token = await seedManagerToken();
-    const res = await app.request(
-      `/api/instructors/by-department/${deptId}/active`,
-      authHeader(token, { json: true }),
-      envWith({}),
-    );
-
-    expect(res.status).toBe(200);
-    const body = activeInstructorInDepartmentListSchema.parse(await res.json());
-    expect(body).toHaveLength(0);
-  });
-
-  it('固定語彙にない部門コードを拒否する', async () => {
-    const token = await seedManagerToken();
-    const res = await app.request(
-      '/api/instructors/by-department/nonexistent-dept/active',
-      authHeader(token, { json: true }),
-      envWith({}),
-    );
-
-    expect(res.status).toBe(400);
   });
 });

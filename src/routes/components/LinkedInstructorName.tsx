@@ -1,6 +1,6 @@
 import { Text } from '@mantine/core';
 
-import { useInstructor } from '@/features/instructors/queries';
+import { useLinkedInstructor } from '@/features/instructors/queries';
 
 type LinkedInstructorNameProps = {
   /** ログインユーザーに紐付けられた Instructor ID（未紐付けなら null） */
@@ -27,7 +27,7 @@ export function LinkedInstructorName({ instructorId }: LinkedInstructorNameProps
  * 取得に失敗した場合は「読み込み中」のまま残さず、取得できなかったことを示す。
  */
 function LinkedInstructorFullName({ instructorId }: { instructorId: string }) {
-  const { data: instructor, isError } = useInstructor(instructorId);
+  const { data: instructor, isError } = useLinkedInstructor(instructorId);
 
   let label = '読み込み中';
   if (instructor) label = `${instructor.lastName} ${instructor.firstName}`;

@@ -68,6 +68,15 @@ export const instructorWithCertificationsSchema = instructorSchema.extend({
 
 export type InstructorWithCertifications = z.infer<typeof instructorWithCertificationsSchema>;
 
+/**
+ * アカウント表示用の紐付け先 Instructor。
+ * MEMBER には notes を返さないため notes を持たない。
+ * MANAGER 以上の応答に含まれる notes は parse で落ちる。
+ */
+export const linkedInstructorSchema = instructorWithCertificationsSchema.omit({ notes: true });
+
+export type LinkedInstructor = z.infer<typeof linkedInstructorSchema>;
+
 /** Instructor 作成リクエスト */
 export const createInstructorSchema = z.object({
   /** 姓 */

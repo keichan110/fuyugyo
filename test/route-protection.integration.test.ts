@@ -100,7 +100,7 @@ const PROTECTED_ROUTES: readonly RouteSpec[] = [
   { method: 'GET', path: '/api/shift-types/:id', minRole: 'MEMBER' },
   { method: 'PATCH', path: '/api/shift-types/:id', minRole: 'ADMIN', body: { name: '改名' } },
 
-  { method: 'GET', path: '/api/instructors', minRole: 'MEMBER' },
+  { method: 'GET', path: '/api/instructors', minRole: 'MANAGER' },
   { method: 'GET', path: '/api/instructors/:id', minRole: 'MEMBER' },
   {
     method: 'POST',

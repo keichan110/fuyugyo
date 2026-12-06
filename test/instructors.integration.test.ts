@@ -7,6 +7,7 @@ import {
   instructorListSchema,
   instructorSchema,
   instructorWithCertificationsSchema,
+  linkedInstructorSchema,
 } from '../src/features/instructors/schema';
 import app from '../src/index';
 import { createDb } from '../src/server/db/client';
@@ -64,12 +65,19 @@ async function seedInstructor(
   lastName = '山田',
   firstName = '太郎',
   status: 'ACTIVE' | 'INACTIVE' = 'ACTIVE',
+  notes: string | null = null,
 ): Promise<string> {
   const db = createDb(env.DB);
-  const [inst] = await db.insert(instructors).values({ lastName, firstName, status }).returning();
+  const [inst] = await db
+    .insert(instructors)
+    .values({ lastName, firstName, status, notes })
+    .returning();
   if (!inst) throw new Error('seedInstructor: insert failed');
   return inst.id;
 }
+
+/** 備考（notes）を読めるロール。it.each でロールごとに同じ検証を回すために使う */
+const NOTES_READER_ROLES: readonly ('MANAGER' | 'ADMIN')[] = ['MANAGER', 'ADMIN'];
 
 beforeEach(async () => {
   const db = createDb(env.DB);
@@ -198,6 +206,23 @@ describe('GET /api/instructors', () => {
     const body = instructorListSchema.parse(await res.json());
     expect(body[0]?.certifications[0]?.isActive).toBe(false);
   });
+
+  it('MEMBER（紐付けあり）は 403 を返す', async () => {
+    const instructorId = await seedInstructor();
+    const token = await seedToken({ role: 'MEMBER', instructorId });
+    const res = await app.request('/api/instructors', authHeader(token), envWith({}));
+    expect(res.status).toBe(403);
+  });
+
+  it.each(NOTES_READER_ROLES)('%s は一覧で notes の値を取得できる', async (role) => {
+    await seedInstructor('山田', '太郎', 'ACTIVE', '内部メモ');
+    const token = await seedToken({ role });
+    const res = await app.request('/api/instructors', authHeader(token), envWith({}));
+
+    expect(res.status).toBe(200);
+    const body = instructorListSchema.parse(await res.json());
+    expect(body[0]?.notes).toBe('内部メモ');
+  });
 });
 
 // ─── GET /api/instructors/:id ─────────────────────────────────────────────────
@@ -235,6 +260,78 @@ describe('GET /api/instructors/:id', () => {
     );
     expect(res.status).toBe(404);
   });
+
+  it('MEMBER が他人のインストラクターを取得すると 403 を返す', async () => {
+    const ownId = await seedInstructor('山田', '太郎');
+    const otherId = await seedInstructor('鈴木', '花子', 'ACTIVE', '内部メモ');
+    const token = await seedToken({ role: 'MEMBER', instructorId: ownId });
+    const res = await app.request(`/api/instructors/${otherId}`, authHeader(token), envWith({}));
+    expect(res.status).toBe(403);
+  });
+
+  it('MEMBER が存在しない ID を取得しても 404 ではなく 403 を返す', async () => {
+    const ownId = await seedInstructor();
+    const token = await seedToken({ role: 'MEMBER', instructorId: ownId });
+    const res = await app.request(
+      '/api/instructors/nonexistent-id',
+      authHeader(token),
+      envWith({}),
+    );
+    expect(res.status).toBe(403);
+  });
+
+  it('未連携の MEMBER は 403 を返す', async () => {
+    const instructorId = await seedInstructor();
+    const token = await seedToken({ role: 'MEMBER' });
+    const res = await app.request(
+      `/api/instructors/${instructorId}`,
+      authHeader(token),
+      envWith({}),
+    );
+    expect(res.status).toBe(403);
+  });
+
+  it('MEMBER は自分のインストラクターを notes なしで取得できる', async () => {
+    const deptId = await seedDepartment();
+    const certId = await seedCertification(deptId);
+    const instructorId = await seedInstructor('山田', '太郎', 'ACTIVE', '内部メモ');
+    const db = createDb(env.DB);
+    await db.insert(instructorCertifications).values({ instructorId, certificationId: certId });
+
+    const token = await seedToken({ role: 'MEMBER', instructorId });
+    const res = await app.request(
+      `/api/instructors/${instructorId}`,
+      authHeader(token),
+      envWith({}),
+    );
+
+    expect(res.status).toBe(200);
+    const json: unknown = await res.json();
+    const body = linkedInstructorSchema.parse(json);
+    expect(body.id).toBe(instructorId);
+    expect(body.lastName).toBe('山田');
+    expect(body.certifications).toHaveLength(1);
+    expect('notes' in body).toBe(false);
+    expect(JSON.stringify(json)).not.toContain('内部メモ');
+    expect(typeof json === 'object' && json !== null && 'notes' in json).toBe(false);
+  });
+
+  it.each(NOTES_READER_ROLES)(
+    '%s は他人のインストラクターを notes 付きで取得できる',
+    async (role) => {
+      const instructorId = await seedInstructor('山田', '太郎', 'ACTIVE', '内部メモ');
+      const token = await seedToken({ role });
+      const res = await app.request(
+        `/api/instructors/${instructorId}`,
+        authHeader(token),
+        envWith({}),
+      );
+
+      expect(res.status).toBe(200);
+      const body = instructorWithCertificationsSchema.parse(await res.json());
+      expect(body.notes).toBe('内部メモ');
+    },
+  );
 });
 
 // ─── POST /api/instructors ───────────────────────────────────────────────────

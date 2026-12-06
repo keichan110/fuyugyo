@@ -14,9 +14,9 @@ import { getPlatformProxy, unstable_splitSqlQuery } from 'wrangler';
  * 実際の `drizzle/*.sql` を書き換えずに、Wrangler のローカル D1（Miniflare）を
  * 専用の永続化ディレクトリで1つ起動し、`wrangler d1 execute --local` と同じ
  * 分割・batch 実行をプロセス内で行う。プロセスを都度起動しないことで実行時間を短縮する。
- * `unstable_splitSqlQuery` は Wrangler の不安定 API だが、廃止された場合は
- * import の時点で失敗するため気づける。実テーブル名・外部キー・既存トリガーのまま
- * 検証し、開発用 D1（`.wrangler/state`）や他のテストの D1 には触れない。
+ * `unstable_splitSqlQuery` は Wrangler の不安定 API である。廃止された場合は
+ * import の時点で失敗するため気づける。
+ * 実テーブル名・外部キー・既存トリガーのまま検証し、開発用 D1（`.wrangler/state`）や他のテストの D1 には触れない。
  * 空の D1 へ全件を適用するだけの `test/apply-migrations.ts` では検出できない、
  * 「移行前の行が移行後も同じ意味で残るか」を確認するのが目的。
  */
@@ -35,14 +35,21 @@ const D_NEW = epoch('2026-01-20T00:00:00.000Z');
 /** 独立したローカル D1 を作り、SQL とマイグレーションの適用を提供する。 */
 async function createDatabase() {
   const dir = mkdtempSync(join(tmpdir(), 'fuyugyo-migration-data-'));
-  const proxy = await getPlatformProxy({
-    configPath: join(root, 'wrangler.toml'),
-    persist: { path: dir },
-    remoteBindings: false,
-  });
+  let proxy;
+  try {
+    proxy = await getPlatformProxy({
+      configPath: join(root, 'wrangler.toml'),
+      persist: { path: dir },
+      remoteBindings: false,
+    });
+  } catch (e) {
+    // 起動に失敗すると呼び出し側へ dispose が渡らないため、ここで一時ディレクトリを片付ける。
+    rmSync(dir, { recursive: true, force: true });
+    throw e;
+  }
   const d1 = proxy.env.DB;
 
-  /** SQL を実行して、全文の結果（ステートメントごとの行配列）か失敗内容を返す。wrangler d1 execute --local と同じく、分割した文を 1 回の batch で実行する。 */
+  /** SQL を実行して、全文の結果（ステートメントごとの行配列）か失敗内容を返す。wrangler d1 execute --local と同じく、分割した文を 1 回の batch で実行する（wrangler が行う結果行の配列値の文字列化は、このテストが BLOB 列を検証しないため行わない）。 */
   const run = async (sqlText) => {
     try {
       const results = await d1.batch(unstable_splitSqlQuery(sqlText).map((q) => d1.prepare(q)));
@@ -84,8 +91,11 @@ async function createDatabase() {
     },
     /** Miniflare を停止し、一時ディレクトリを削除する。 */
     async dispose() {
-      await proxy.dispose();
-      rmSync(dir, { recursive: true, force: true });
+      try {
+        await proxy.dispose();
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
     },
   };
 }

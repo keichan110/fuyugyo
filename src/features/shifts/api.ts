@@ -19,7 +19,11 @@ import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { validator } from 'hono/validator';
 
-import { DEPARTMENT_LABELS, departmentCodeSchema } from '@/features/departments/schema';
+import {
+  DEPARTMENT_LABELS,
+  departmentCodeSchema,
+  type DepartmentCode,
+} from '@/features/departments/schema';
 import { addDays, formatDate, isValidCalendarDate, parseDate } from '@/lib/date';
 import { scheduleMaximumDate, scheduleToday } from '@/lib/schedule-date-range';
 import { resolveInstructorId } from '@/server/auth/resolve-instructor-id';
@@ -46,6 +50,7 @@ import {
 import { requireAuth, requireRole, type AuthVariables } from '@/server/middleware/auth';
 import { readRateLimit } from '@/server/middleware/rate-limit';
 import type { Env } from '@/server/types';
+import { parseDepartmentCode } from '@/server/validate';
 
 import { groupShiftsByWorkingDay, summarizeShifts } from './aggregators';
 import {
@@ -85,11 +90,7 @@ function formatNameKana(lastNameKana: string | null, firstNameKana: string | nul
   return null;
 }
 
-/**
- * D1 のクエリあたりバインドパラメータ上限（100個）を超えないよう、
- * 配列を最大 `size` 件ずつのチャンクに分割する。
- * リクエスト由来の動的 ID リストを `inArray` に渡す前に使う。
- */
+/** D1 のクエリあたりバインドパラメータ上限（100個）を超えないための、`inArray` 1回あたりの最大件数。 */
 const MAX_IN_ARRAY_CHUNK_SIZE = 90;
 
 // junction がない既存 Shift は可用性から外れていても表示する必要があるため、
@@ -103,12 +104,25 @@ const shiftViewOrder = [
   asc(shiftTypes.id),
 ];
 
+/**
+ * 配列を最大 `size` 件ずつのチャンクに分割する。
+ * リクエスト由来の動的 ID リストを `inArray` に渡す前に使う。
+ */
 function chunkArray<T>(items: T[], size: number = MAX_IN_ARRAY_CHUNK_SIZE): T[][] {
   const chunks: T[][] = [];
   for (let i = 0; i < items.length; i += size) {
     chunks.push(items.slice(i, i + size));
   }
   return chunks;
+}
+
+/**
+ * `items` を {@link MAX_IN_ARRAY_CHUNK_SIZE} 件ずつに分け、チャンクごとのクエリを並列実行して
+ * 入力チャンク順に平坦化した結果を返す。空配列ではクエリを発行しない。
+ */
+async function selectInChunks<T, R>(items: T[], query: (chunk: T[]) => Promise<R[]>): Promise<R[]> {
+  const rowsByChunk = await Promise.all(chunkArray(items).map((chunk) => query(chunk)));
+  return rowsByChunk.flat();
 }
 
 /**
@@ -602,6 +616,607 @@ function parseListLimit(value: string | undefined): number {
   return Math.min(parsed, MAX_LIMIT);
 }
 
+/** 日付文字列が YYYY-MM-DD 形式か判定する（実在日は問わない）。 */
+function isDateString(value: string): boolean {
+  return dateStringSchema.safeParse(value).success;
+}
+
+/** 日付文字列が YYYY-MM-DD 形式で、かつ暦に実在するか判定する。 */
+function isExistingDateString(value: string): boolean {
+  return isDateString(value) && isValidCalendarDate(value);
+}
+
+/** 自動割当の候補が持つ可用性申告の提出状態。 */
+type AvailabilityStatus = 'SUBMITTED' | 'NOT_SUBMITTED' | 'NOT_LINKED';
+
+/**
+ * 候補の可用性申告の提出状態を判定する。
+ * ユーザー未連携は申告の有無に関係なく NOT_LINKED を優先する。
+ */
+function availabilityStatusOf(
+  linkedUserId: string | null,
+  instructorId: string,
+  submittedInstructorIds: ReadonlySet<string>,
+): AvailabilityStatus {
+  if (!linkedUserId) {
+    return 'NOT_LINKED';
+  }
+  return submittedInstructorIds.has(instructorId) ? 'SUBMITTED' : 'NOT_SUBMITTED';
+}
+
+/**
+ * 自動割当コンテキストのクエリを検証する。
+ * 部門の欠落・空文字や期間の不正は従来の文言で先に拒否し、
+ * 期間が有効で部門コードだけが不正な場合は共通の部門エラーにする。
+ */
+function parseAutoAssignQuery(input: {
+  departmentCode: string | undefined;
+  from: string | undefined;
+  to: string | undefined;
+}): { departmentCode: DepartmentCode; from: string; to: string } {
+  const { from, to } = input;
+  if (
+    !input.departmentCode ||
+    !from ||
+    !to ||
+    !isExistingDateString(from) ||
+    !isExistingDateString(to) ||
+    from > to
+  ) {
+    throw new HTTPException(400, {
+      message: 'departmentCode, from, to を正しい期間で指定してください',
+    });
+  }
+  return {
+    departmentCode: parseDepartmentCode(input.departmentCode),
+    from,
+    to,
+  };
+}
+
+/** 自動割当の候補（ACTIVE かつ部門の有効資格を持つ Instructor）を資格単位の行で取得する。 */
+function selectAutoAssignCandidateRows(db: Database, departmentCode: DepartmentCode) {
+  return db
+    .select({
+      id: instructors.id,
+      lastName: instructors.lastName,
+      firstName: instructors.firstName,
+      certificationId: certifications.id,
+      linkedUserId: users.id,
+    })
+    .from(instructors)
+    .innerJoin(instructorCertifications, eq(instructorCertifications.instructorId, instructors.id))
+    .innerJoin(certifications, eq(certifications.id, instructorCertifications.certificationId))
+    .leftJoin(users, eq(users.instructorId, instructors.id))
+    .where(
+      and(
+        eq(instructors.status, 'ACTIVE'),
+        eq(certifications.departmentCode, departmentCode),
+        eq(certifications.isActive, true),
+      ),
+    )
+    .orderBy(asc(instructors.lastName), asc(instructors.firstName), asc(instructors.id));
+}
+
+/** 自動割当の対象部門の枠と、その資格要件を行単位で取得する。 */
+function selectAutoAssignFrameRows(db: Database, departmentCode: DepartmentCode) {
+  return db
+    .select({
+      frameId: departmentShiftTypes.id,
+      shiftTypeId: departmentShiftTypes.shiftTypeId,
+      certificationId: certificationRequirements.certificationId,
+      tierRank: certificationRequirements.tierRank,
+      shortName: certifications.shortName,
+    })
+    .from(departmentShiftTypes)
+    .leftJoin(
+      certificationRequirements,
+      eq(certificationRequirements.departmentShiftTypeId, departmentShiftTypes.id),
+    )
+    .leftJoin(certifications, eq(certifications.id, certificationRequirements.certificationId))
+    .where(eq(departmentShiftTypes.departmentCode, departmentCode))
+    .orderBy(asc(departmentShiftTypes.sortOrder), asc(certificationRequirements.tierRank));
+}
+
+/** 候補の行を Instructor 単位にまとめ、保有資格 ID を集約する。 */
+function groupAutoAssignCandidates(
+  rows: Awaited<ReturnType<typeof selectAutoAssignCandidateRows>>,
+) {
+  const instructorById = new Map<
+    string,
+    {
+      id: string;
+      displayName: string;
+      certificationIds: string[];
+      linkedUserId: string | null;
+    }
+  >();
+  for (const row of rows) {
+    const instructor = instructorById.get(row.id);
+    if (instructor) {
+      instructor.certificationIds.push(row.certificationId);
+    } else {
+      instructorById.set(row.id, {
+        id: row.id,
+        displayName: formatName(row.lastName, row.firstName),
+        certificationIds: [row.certificationId],
+        linkedUserId: row.linkedUserId,
+      });
+    }
+  }
+  return instructorById;
+}
+
+/** 枠の行を枠単位にまとめ、資格要件（優先段）を集約する。 */
+function groupAutoAssignFrames(rows: Awaited<ReturnType<typeof selectAutoAssignFrameRows>>) {
+  const framesById = new Map<
+    string,
+    {
+      shiftTypeId: string;
+      certificationTiers: {
+        certificationId: string;
+        tierRank: number;
+        shortName: string;
+      }[];
+    }
+  >();
+  for (const row of rows) {
+    const frame = framesById.get(row.frameId) ?? {
+      shiftTypeId: row.shiftTypeId,
+      certificationTiers: [],
+    };
+    if (row.certificationId !== null && row.tierRank !== null && row.shortName !== null) {
+      frame.certificationTiers.push({
+        certificationId: row.certificationId,
+        tierRank: row.tierRank,
+        shortName: row.shortName,
+      });
+    }
+    framesById.set(row.frameId, frame);
+  }
+  return framesById;
+}
+
+/** 保存済み割当を (日付, 部門, 種別) 単位にまとめ、日付昇順で返す。 */
+function groupExistingAssignments(
+  rows: Array<{
+    date: Date;
+    departmentCode: string;
+    shiftTypeId: string;
+    instructorId: string;
+  }>,
+) {
+  const assignmentsByShift = new Map<
+    string,
+    {
+      date: string;
+      departmentCode: string;
+      shiftTypeId: string;
+      instructorIds: string[];
+    }
+  >();
+  for (const row of rows) {
+    const date = formatDate(row.date);
+    const key = `${date}:${row.departmentCode}:${row.shiftTypeId}`;
+    const assignment = assignmentsByShift.get(key) ?? {
+      date,
+      departmentCode: row.departmentCode,
+      shiftTypeId: row.shiftTypeId,
+      instructorIds: [],
+    };
+    assignment.instructorIds.push(row.instructorId);
+    assignmentsByShift.set(key, assignment);
+  }
+  return [...assignmentsByShift.values()].sort((left, right) =>
+    left.date.localeCompare(right.date),
+  );
+}
+
+/** 自動割当ソルバーに渡すコンテキストを取得して整形する。 */
+async function loadAutoAssignContext(
+  db: Database,
+  input: { departmentCode: DepartmentCode; from: string; to: string },
+) {
+  const { departmentCode, from, to } = input;
+  const targetFrom = parseDate(from);
+  const targetTo = parseDate(to);
+
+  const [candidateRows, frameRows] = await Promise.all([
+    selectAutoAssignCandidateRows(db, departmentCode),
+    selectAutoAssignFrameRows(db, departmentCode),
+  ]);
+  const instructorById = groupAutoAssignCandidates(candidateRows);
+  const framesById = groupAutoAssignFrames(frameRows);
+  const candidateIds = [...instructorById.keys()];
+  const seasonRange = seasonRangeForDate(from);
+
+  // 申告・有資格 ID・既存割当・公開枠は互いに独立なので並列に取得する。
+  // 公開枠は候補・枠に依存せず、期間中の全部門を返す。
+  const [availabilityRows, frames, assignmentRows, publishedSlots] = await Promise.all([
+    selectInChunks(candidateIds, (chunk) =>
+      db
+        .select({
+          instructorId: instructorAvailabilities.instructorId,
+          date: instructorAvailabilities.date,
+          type: instructorAvailabilities.type,
+          note: instructorAvailabilities.note,
+        })
+        .from(instructorAvailabilities)
+        .where(
+          and(
+            inArray(instructorAvailabilities.instructorId, chunk),
+            gte(instructorAvailabilities.date, targetFrom),
+            lte(instructorAvailabilities.date, targetTo),
+          ),
+        ),
+    ),
+    Promise.all(
+      [...framesById.entries()].map(async ([frameId, frame]) => ({
+        ...frame,
+        // #191 の共有クエリを使い、枠の資格を満たす ACTIVE 候補を一貫して求める。
+        eligibleInstructorIds: await selectInstructorIdsWithFrameCertification(db, frameId),
+      })),
+    ),
+    selectInChunks(candidateIds, (chunk) =>
+      db
+        .select({
+          date: shifts.date,
+          departmentCode: shifts.departmentCode,
+          shiftTypeId: shifts.shiftTypeId,
+          instructorId: shiftAssignments.instructorId,
+        })
+        .from(shiftAssignments)
+        .innerJoin(shifts, eq(shifts.id, shiftAssignments.shiftId))
+        .where(
+          and(
+            inArray(shiftAssignments.instructorId, chunk),
+            gte(shifts.date, parseDate(seasonRange.from)),
+            lte(shifts.date, parseDate(seasonRange.to)),
+          ),
+        ),
+    ),
+    db
+      .select({
+        date: shifts.date,
+        departmentCode: shifts.departmentCode,
+        shiftTypeId: shifts.shiftTypeId,
+      })
+      .from(shifts)
+      .where(
+        and(
+          eq(shifts.status, 'PUBLISHED'),
+          gte(shifts.date, targetFrom),
+          lte(shifts.date, targetTo),
+        ),
+      ),
+  ]);
+  const submittedInstructorIds = new Set(availabilityRows.map((row) => row.instructorId));
+
+  return {
+    publishedSlots: publishedSlots.map((slot) => ({
+      ...slot,
+      date: formatDate(slot.date),
+    })),
+    departmentCode,
+    period: { from, to },
+    instructors: [...instructorById.values()].map((instructor) => ({
+      id: instructor.id,
+      displayName: instructor.displayName,
+      certificationIds: instructor.certificationIds,
+      availabilityStatus: availabilityStatusOf(
+        instructor.linkedUserId,
+        instructor.id,
+        submittedInstructorIds,
+      ),
+    })),
+    frames,
+    availabilities: availabilityRows.map((row) => ({
+      instructorId: row.instructorId,
+      date: formatDate(row.date),
+      type: row.type,
+      note: row.note,
+    })),
+    existingAssignments: groupExistingAssignments(assignmentRows),
+  };
+}
+
+/** 割当編集のクエリを検証する。必須項目は従来どおりまとめて確認する。 */
+function parseAssignmentEditorQuery(input: {
+  date: string | undefined;
+  departmentCode: string | undefined;
+  shiftTypeId: string | undefined;
+}): { dateStr: string; departmentCode: DepartmentCode; shiftTypeId: string } {
+  const { date: dateStr, shiftTypeId } = input;
+  if (!(dateStr && input.departmentCode && shiftTypeId)) {
+    throw new HTTPException(400, {
+      message: 'date, departmentCode, shiftTypeId は必須です',
+    });
+  }
+  const departmentCode = parseDepartmentCode(input.departmentCode);
+  if (!isDateString(dateStr)) {
+    throw new HTTPException(400, {
+      message: '日付は YYYY-MM-DD 形式で指定してください',
+    });
+  }
+  return { dateStr, departmentCode, shiftTypeId };
+}
+
+/** 資格要件のない枠の編集候補として、部門の有効資格を持つ ACTIVE の Instructor を取得する。 */
+function selectCandidatesForDepartment(db: Database, departmentCode: DepartmentCode) {
+  return db
+    .select({
+      id: instructors.id,
+      lastName: instructors.lastName,
+      firstName: instructors.firstName,
+      lastNameKana: instructors.lastNameKana,
+      firstNameKana: instructors.firstNameKana,
+      status: instructors.status,
+      certificationId: certifications.id,
+      certShortName: certifications.shortName,
+    })
+    .from(instructors)
+    .innerJoin(instructorCertifications, eq(instructorCertifications.instructorId, instructors.id))
+    .innerJoin(certifications, eq(certifications.id, instructorCertifications.certificationId))
+    .where(
+      and(
+        eq(instructors.status, 'ACTIVE'),
+        eq(certifications.departmentCode, departmentCode),
+        eq(certifications.isActive, true),
+      ),
+    )
+    .orderBy(asc(instructors.lastName), asc(instructors.firstName));
+}
+
+/** 競合先として扱う同日の別 Shift 情報。 */
+type ConflictShift = {
+  id: string;
+  departmentCode: string;
+  shiftTypeName: string;
+};
+
+/**
+ * 同日の別 Shift とその割当を取得し、Instructor ごとの最初の競合先を返す。
+ * 別 Shift がなければ割当は取得しない。
+ */
+async function loadConflictByInstructor(
+  db: Database,
+  date: Date,
+  existingShiftId: string | undefined,
+): Promise<Map<string, ConflictShift>> {
+  // 編集モードでは対象 Shift 自身を競合から除く
+  const sameDayOtherShifts = existingShiftId
+    ? and(eq(shifts.date, date), ne(shifts.id, existingShiftId))
+    : eq(shifts.date, date);
+
+  const otherShiftRows = await db
+    .select({
+      id: shifts.id,
+      departmentCode: shifts.departmentCode,
+      shiftTypeName: shiftTypes.name,
+    })
+    .from(shifts)
+    .innerJoin(shiftTypes, eq(shiftTypes.id, shifts.shiftTypeId))
+    .where(sameDayOtherShifts);
+
+  const conflictByInstructor = new Map<string, ConflictShift>();
+  if (otherShiftRows.length === 0) {
+    return conflictByInstructor;
+  }
+
+  // inArray ではなく同日条件で shifts へ innerJoin し、バインド件数の上限を気にせず済ませる
+  const otherAssignRows = await db
+    .select({
+      shiftId: shiftAssignments.shiftId,
+      instructorId: shiftAssignments.instructorId,
+    })
+    .from(shiftAssignments)
+    .innerJoin(shifts, eq(shifts.id, shiftAssignments.shiftId))
+    .where(sameDayOtherShifts);
+
+  const shiftById = new Map(otherShiftRows.map((s) => [s.id, s]));
+  for (const row of otherAssignRows) {
+    if (!conflictByInstructor.has(row.instructorId)) {
+      const shift = shiftById.get(row.shiftId);
+      if (shift) {
+        conflictByInstructor.set(row.instructorId, shift);
+      }
+    }
+  }
+  return conflictByInstructor;
+}
+
+/** 割当編集フォームの集約データを取得して整形する。 */
+async function loadAssignmentEditor(
+  db: Database,
+  input: {
+    dateStr: string;
+    departmentCode: DepartmentCode;
+    shiftTypeId: string;
+  },
+) {
+  const { dateStr, departmentCode, shiftTypeId } = input;
+  const date = parseDate(dateStr);
+
+  // 既存 Shift と枠の資格要件は互いに独立
+  const [existingShift, frameRequirement] = await Promise.all([
+    db
+      .select()
+      .from(shifts)
+      .where(
+        and(
+          eq(shifts.date, date),
+          eq(shifts.departmentCode, departmentCode),
+          eq(shifts.shiftTypeId, shiftTypeId),
+        ),
+      )
+      .limit(1)
+      .then(([shift]) => shift),
+    findFrameQualificationRequirement(db, departmentCode, shiftTypeId),
+  ]);
+  const mode: 'create' | 'edit' = existingShift ? 'edit' : 'create';
+
+  const assignedInstructorIdsPromise = existingShift
+    ? db
+        .select({ instructorId: shiftAssignments.instructorId })
+        .from(shiftAssignments)
+        .where(eq(shiftAssignments.shiftId, existingShift.id))
+        .then((rows) => rows.map((row) => row.instructorId))
+    : Promise.resolve<string[]>([]);
+  const qualifiedCandidateIdsPromise = frameRequirement.isRequired
+    ? selectInstructorIdsWithFrameCertification(db, frameRequirement.frameId)
+    : Promise.resolve<string[]>([]);
+  // 資格要件がある枠では #191 の共有クエリを利用し、既存割り当ては候補外でも
+  // 再保存・解除できるよう結果に残す。要件がない枠は従来どおり部門資格で絞る。
+  const candidateRowsPromise = frameRequirement.isRequired
+    ? Promise.all([assignedInstructorIdsPromise, qualifiedCandidateIdsPromise]).then(
+        ([assigned, qualified]) =>
+          selectCandidatesForQualifiedFrame(
+            db,
+            [...new Set([...qualified, ...assigned])],
+            assigned,
+            departmentCode,
+          ),
+      )
+    : selectCandidatesForDepartment(db, departmentCode);
+
+  const [assignedInstructorIds, qualifiedCandidateIds, candidateRows, conflictByInstructor] =
+    await Promise.all([
+      assignedInstructorIdsPromise,
+      qualifiedCandidateIdsPromise,
+      candidateRowsPromise,
+      loadConflictByInstructor(db, date, existingShift?.id),
+    ]);
+  const qualifiedCandidateSet = new Set(qualifiedCandidateIds);
+  const assignedSet = new Set(assignedInstructorIds);
+
+  // Instructor ごとに候補をグルーピングし、この勤務種別の要件に該当する資格だけをまとめる。
+  const tierRankByCertificationId = new Map(
+    frameRequirement.certificationTiers.map((tier) => [tier.certificationId, tier.tierRank]),
+  );
+  const candidateMap = new Map<
+    string,
+    {
+      id: string;
+      displayName: string;
+      displayNameKana: string | null;
+      status: string;
+      certifications: Array<{ shortName: string; tierRank: number }>;
+    }
+  >();
+  for (const row of candidateRows) {
+    const existing = candidateMap.get(row.id);
+    const relevantCertification = toRelevantCertification(
+      row.certificationId,
+      row.certShortName,
+      tierRankByCertificationId,
+    );
+    if (existing) {
+      if (relevantCertification) {
+        existing.certifications.push(relevantCertification);
+      }
+    } else {
+      candidateMap.set(row.id, {
+        id: row.id,
+        displayName: formatName(row.lastName, row.firstName),
+        displayNameKana: formatNameKana(row.lastNameKana, row.firstNameKana),
+        status: row.status,
+        certifications: relevantCertification ? [relevantCertification] : [],
+      });
+    }
+  }
+
+  // 対象月（dateStr の年月）を除いた保存済みシーズン勤務日数を Instructor 別に数える。
+  // 対象月分はステージ中の未保存編集を含めてクライアント側でライブ計算し、この値と合算する。
+  const seasonRange = seasonRangeForDate(dateStr);
+  const workloadRows = await selectInChunks([...candidateMap.keys()], (chunk) =>
+    db
+      .select({
+        instructorId: shiftAssignments.instructorId,
+        date: shifts.date,
+      })
+      .from(shiftAssignments)
+      .innerJoin(shifts, eq(shifts.id, shiftAssignments.shiftId))
+      .where(
+        and(
+          inArray(shiftAssignments.instructorId, chunk),
+          gte(shifts.date, parseDate(seasonRange.from)),
+          lte(shifts.date, parseDate(seasonRange.to)),
+        ),
+      ),
+  );
+  const targetMonth = dateStr.slice(0, 7);
+  const outsideMonthDatesByInstructor = new Map<string, Set<string>>();
+  for (const row of workloadRows) {
+    const workDate = formatDate(row.date);
+    if (workDate.slice(0, 7) === targetMonth) {
+      continue;
+    }
+    const dates = outsideMonthDatesByInstructor.get(row.instructorId) ?? new Set<string>();
+    dates.add(workDate);
+    outsideMonthDatesByInstructor.set(row.instructorId, dates);
+  }
+
+  // 候補の最終形と競合一覧を、候補順に一度の走査で組み立てる。
+  const conflicts: Array<{
+    instructorId: string;
+    instructorName: string;
+    conflictingShift: {
+      id: string;
+      departmentName: string;
+      shiftTypeName: string;
+    };
+  }> = [];
+  const availableInstructors = [...candidateMap.values()].map((cand) => {
+    const isAssigned = assignedSet.has(cand.id);
+    const conflictShift = conflictByInstructor.get(cand.id);
+    if (conflictShift) {
+      conflicts.push({
+        instructorId: cand.id,
+        instructorName: cand.displayName,
+        conflictingShift: {
+          id: conflictShift.id,
+          departmentName:
+            DEPARTMENT_LABELS[departmentCodeSchema.parse(conflictShift.departmentCode)],
+          shiftTypeName: conflictShift.shiftTypeName,
+        },
+      });
+    }
+    return {
+      id: cand.id,
+      displayName: cand.displayName,
+      displayNameKana: cand.displayNameKana,
+      status: cand.status,
+      certifications: cand.certifications.sort(
+        (left, right) =>
+          left.tierRank - right.tierRank || left.shortName.localeCompare(right.shortName, 'ja-JP'),
+      ),
+      isAssigned,
+      hasConflict: conflictShift !== undefined,
+      hasQualificationWarning:
+        frameRequirement.isRequired && isAssigned && !qualifiedCandidateSet.has(cand.id),
+      seasonWorkDaysOutsideMonth: outsideMonthDatesByInstructor.get(cand.id)?.size ?? 0,
+    };
+  });
+
+  return {
+    mode,
+    shift: existingShift
+      ? {
+          id: existingShift.id,
+          date: formatDate(existingShift.date),
+          departmentCode: existingShift.departmentCode,
+          shiftTypeId: existingShift.shiftTypeId,
+          description: existingShift.description,
+          status: existingShift.status,
+          revision: existingShift.revision,
+          assignedInstructorIds,
+        }
+      : null,
+    availableInstructors,
+    conflicts,
+  };
+}
+
 /**
  * Shift + ShiftAssignment の Hono ルート。
  * Shift 本体と複数割り当ての作成/更新は `db.batch` で原子的に行う。
@@ -614,229 +1229,18 @@ export const shiftsRoute = new Hono<{
 }>()
   /** 自動割当ソルバーが必要とする候補・資格・可用性・既存割当を集約して返す。 */
   .get('/auto-assign-context', requireAuth, requireRole('MANAGER'), async (c) => {
-    const departmentCodeResult = departmentCodeSchema.safeParse(c.req.query('departmentCode'));
-    const from = c.req.query('from');
-    const to = c.req.query('to');
-    if (
-      !departmentCodeResult.success ||
-      !from ||
-      !to ||
-      !dateStringSchema.safeParse(from).success ||
-      !dateStringSchema.safeParse(to).success ||
-      !isValidCalendarDate(from) ||
-      !isValidCalendarDate(to) ||
-      from > to
-    ) {
-      throw new HTTPException(400, {
-        message: 'departmentCode, from, to を正しい期間で指定してください',
-      });
-    }
-
-    const departmentCode = departmentCodeResult.data;
-    const db = createDb(c.env.DB);
-    const [candidateRows, frameRows] = await Promise.all([
-      db
-        .select({
-          id: instructors.id,
-          lastName: instructors.lastName,
-          firstName: instructors.firstName,
-          certificationId: certifications.id,
-          linkedUserId: users.id,
-        })
-        .from(instructors)
-        .innerJoin(
-          instructorCertifications,
-          eq(instructorCertifications.instructorId, instructors.id),
-        )
-        .innerJoin(certifications, eq(certifications.id, instructorCertifications.certificationId))
-        .leftJoin(users, eq(users.instructorId, instructors.id))
-        .where(
-          and(
-            eq(instructors.status, 'ACTIVE'),
-            eq(certifications.departmentCode, departmentCode),
-            eq(certifications.isActive, true),
-          ),
-        )
-        .orderBy(asc(instructors.lastName), asc(instructors.firstName), asc(instructors.id)),
-      db
-        .select({
-          frameId: departmentShiftTypes.id,
-          shiftTypeId: departmentShiftTypes.shiftTypeId,
-          certificationId: certificationRequirements.certificationId,
-          tierRank: certificationRequirements.tierRank,
-          shortName: certifications.shortName,
-        })
-        .from(departmentShiftTypes)
-        .leftJoin(
-          certificationRequirements,
-          eq(certificationRequirements.departmentShiftTypeId, departmentShiftTypes.id),
-        )
-        .leftJoin(certifications, eq(certifications.id, certificationRequirements.certificationId))
-        .where(eq(departmentShiftTypes.departmentCode, departmentCode))
-        .orderBy(asc(departmentShiftTypes.sortOrder), asc(certificationRequirements.tierRank)),
-    ]);
-
-    const instructorById = new Map<
-      string,
-      { id: string; displayName: string; certificationIds: string[]; linkedUserId: string | null }
-    >();
-    for (const row of candidateRows) {
-      const instructor = instructorById.get(row.id);
-      if (instructor) {
-        instructor.certificationIds.push(row.certificationId);
-      } else {
-        instructorById.set(row.id, {
-          id: row.id,
-          displayName: formatName(row.lastName, row.firstName),
-          certificationIds: [row.certificationId],
-          linkedUserId: row.linkedUserId,
-        });
-      }
-    }
-    const candidateIds = [...instructorById.keys()];
-    const targetFrom = parseDate(from);
-    const targetTo = parseDate(to);
-    const availabilityRows = (
-      await Promise.all(
-        chunkArray(candidateIds).map((chunk) =>
-          db
-            .select({
-              instructorId: instructorAvailabilities.instructorId,
-              date: instructorAvailabilities.date,
-              type: instructorAvailabilities.type,
-              note: instructorAvailabilities.note,
-            })
-            .from(instructorAvailabilities)
-            .where(
-              and(
-                inArray(instructorAvailabilities.instructorId, chunk),
-                gte(instructorAvailabilities.date, targetFrom),
-                lte(instructorAvailabilities.date, targetTo),
-              ),
-            ),
-        ),
-      )
-    ).flat();
-    const submittedInstructorIds = new Set(availabilityRows.map((row) => row.instructorId));
-
-    const framesById = new Map<
-      string,
-      {
-        shiftTypeId: string;
-        certificationTiers: { certificationId: string; tierRank: number; shortName: string }[];
-      }
-    >();
-    for (const row of frameRows) {
-      const frame = framesById.get(row.frameId) ?? {
-        shiftTypeId: row.shiftTypeId,
-        certificationTiers: [],
-      };
-      if (row.certificationId !== null && row.tierRank !== null && row.shortName !== null) {
-        frame.certificationTiers.push({
-          certificationId: row.certificationId,
-          tierRank: row.tierRank,
-          shortName: row.shortName,
-        });
-      }
-      framesById.set(row.frameId, frame);
-    }
-    const frames = await Promise.all(
-      [...framesById.entries()].map(async ([frameId, frame]) => ({
-        ...frame,
-        // #191 の共有クエリを使い、枠の資格を満たす ACTIVE 候補を一貫して求める。
-        eligibleInstructorIds: await selectInstructorIdsWithFrameCertification(db, frameId),
-      })),
-    );
-
-    const seasonRange = seasonRangeForDate(from);
-    const assignmentRows = (
-      await Promise.all(
-        chunkArray(candidateIds).map((chunk) =>
-          db
-            .select({
-              date: shifts.date,
-              departmentCode: shifts.departmentCode,
-              shiftTypeId: shifts.shiftTypeId,
-              instructorId: shiftAssignments.instructorId,
-            })
-            .from(shiftAssignments)
-            .innerJoin(shifts, eq(shifts.id, shiftAssignments.shiftId))
-            .where(
-              and(
-                inArray(shiftAssignments.instructorId, chunk),
-                gte(shifts.date, parseDate(seasonRange.from)),
-                lte(shifts.date, parseDate(seasonRange.to)),
-              ),
-            ),
-        ),
-      )
-    ).flat();
-    const assignmentsByShift = new Map<
-      string,
-      { date: string; departmentCode: string; shiftTypeId: string; instructorIds: string[] }
-    >();
-    for (const row of assignmentRows) {
-      const date = formatDate(row.date);
-      const key = `${date}:${row.departmentCode}:${row.shiftTypeId}`;
-      const assignment = assignmentsByShift.get(key) ?? {
-        date,
-        departmentCode: row.departmentCode,
-        shiftTypeId: row.shiftTypeId,
-        instructorIds: [],
-      };
-      assignment.instructorIds.push(row.instructorId);
-      assignmentsByShift.set(key, assignment);
-    }
-
-    const publishedSlots = await db
-      .select({
-        date: shifts.date,
-        departmentCode: shifts.departmentCode,
-        shiftTypeId: shifts.shiftTypeId,
-      })
-      .from(shifts)
-      .where(
-        and(
-          eq(shifts.status, 'PUBLISHED'),
-          gte(shifts.date, parseDate(from)),
-          lte(shifts.date, parseDate(to)),
-        ),
-      );
-    return c.json({
-      publishedSlots: publishedSlots.map((slot) => ({ ...slot, date: formatDate(slot.date) })),
-      departmentCode,
-      period: { from, to },
-      instructors: [...instructorById.values()].map((instructor) => ({
-        id: instructor.id,
-        displayName: instructor.displayName,
-        certificationIds: instructor.certificationIds,
-        availabilityStatus: instructor.linkedUserId
-          ? submittedInstructorIds.has(instructor.id)
-            ? 'SUBMITTED'
-            : 'NOT_SUBMITTED'
-          : 'NOT_LINKED',
-      })),
-      frames,
-      availabilities: availabilityRows.map((row) => ({
-        instructorId: row.instructorId,
-        date: formatDate(row.date),
-        type: row.type,
-        note: row.note,
-      })),
-      existingAssignments: [...assignmentsByShift.values()].sort((left, right) =>
-        left.date.localeCompare(right.date),
-      ),
+    const input = parseAutoAssignQuery({
+      departmentCode: c.req.query('departmentCode'),
+      from: c.req.query('from'),
+      to: c.req.query('to'),
     });
+    return c.json(await loadAutoAssignContext(createDb(c.env.DB), input));
   })
   /**
    * シフト作成フォームの集約データを返す（1リクエスト・N+1 なし）。
    */
   .get('/creation-context', requireAuth, async (c) => {
-    const departmentCodeResult = departmentCodeSchema.safeParse(c.req.query('departmentCode'));
-    if (!departmentCodeResult.success) {
-      throw new HTTPException(400, { message: '不正な部門コードです' });
-    }
-    const departmentCode = departmentCodeResult.data;
+    const departmentCode = parseDepartmentCode(c.req.query('departmentCode'));
     const db = createDb(c.env.DB);
 
     const [shiftTypeRows, activeCountRows] = await Promise.all([
@@ -911,279 +1315,12 @@ export const shiftsRoute = new Hono<{
    * 対象部門の割り当て候補 Instructor（資格フィルタ済み・割り当て/競合状態付き）を返す。
    */
   .get('/assignment-editor', requireAuth, requireRole('MANAGER'), async (c) => {
-    const dateStr = c.req.query('date');
-    const departmentCode = c.req.query('departmentCode');
-    const shiftTypeId = c.req.query('shiftTypeId');
-
-    if (!(dateStr && departmentCode && shiftTypeId)) {
-      throw new HTTPException(400, {
-        message: 'date, departmentCode, shiftTypeId は必須です',
-      });
-    }
-    if (!departmentCodeSchema.safeParse(departmentCode).success) {
-      throw new HTTPException(400, { message: '不正な部門コードです' });
-    }
-    if (!dateStringSchema.safeParse(dateStr).success) {
-      throw new HTTPException(400, {
-        message: '日付は YYYY-MM-DD 形式で指定してください',
-      });
-    }
-
-    const db = createDb(c.env.DB);
-    const date = parseDate(dateStr);
-
-    // 既存 Shift を引いて mode を判定する
-    const [existingShift] = await db
-      .select()
-      .from(shifts)
-      .where(
-        and(
-          eq(shifts.date, date),
-          eq(shifts.departmentCode, departmentCode),
-          eq(shifts.shiftTypeId, shiftTypeId),
-        ),
-      )
-      .limit(1);
-
-    const mode = existingShift ? 'edit' : 'create';
-
-    // 既存 Shift の割り当て済み Instructor ID
-    let assignedInstructorIds: string[] = [];
-    if (existingShift) {
-      const assignRows = await db
-        .select({ instructorId: shiftAssignments.instructorId })
-        .from(shiftAssignments)
-        .where(eq(shiftAssignments.shiftId, existingShift.id));
-      assignedInstructorIds = assignRows.map((r) => r.instructorId);
-    }
-
-    const frameRequirement = await findFrameQualificationRequirement(
-      db,
-      departmentCode,
-      shiftTypeId,
-    );
-    const qualifiedCandidateIds = frameRequirement.isRequired
-      ? await selectInstructorIdsWithFrameCertification(db, frameRequirement.frameId)
-      : [];
-    const qualifiedCandidateSet = new Set(qualifiedCandidateIds);
-
-    // 資格要件がない枠は従来どおり部門資格で絞る。要件がある枠では #191 の共有クエリを
-    // 利用し、既存割り当ては候補外でも再保存・解除できるよう結果に残す。
-    const candidateRows = frameRequirement.isRequired
-      ? await selectCandidatesForQualifiedFrame(
-          db,
-          [...new Set([...qualifiedCandidateIds, ...assignedInstructorIds])],
-          assignedInstructorIds,
-          departmentCode,
-        )
-      : await db
-          .select({
-            id: instructors.id,
-            lastName: instructors.lastName,
-            firstName: instructors.firstName,
-            lastNameKana: instructors.lastNameKana,
-            firstNameKana: instructors.firstNameKana,
-            status: instructors.status,
-            certificationId: certifications.id,
-            certShortName: certifications.shortName,
-          })
-          .from(instructors)
-          .innerJoin(
-            instructorCertifications,
-            eq(instructorCertifications.instructorId, instructors.id),
-          )
-          .innerJoin(
-            certifications,
-            eq(certifications.id, instructorCertifications.certificationId),
-          )
-          .where(
-            and(
-              eq(instructors.status, 'ACTIVE'),
-              eq(certifications.departmentCode, departmentCode),
-              eq(certifications.isActive, true),
-            ),
-          )
-          .orderBy(asc(instructors.lastName), asc(instructors.firstName));
-
-    // 同日の別 Shift（競合候補）と、その割り当てを取得する
-    const otherShiftRows = await db
-      .select({
-        id: shifts.id,
-        departmentCode: shifts.departmentCode,
-        shiftTypeName: shiftTypes.name,
-      })
-      .from(shifts)
-      .innerJoin(shiftTypes, eq(shiftTypes.id, shifts.shiftTypeId))
-      .where(
-        existingShift
-          ? and(eq(shifts.date, date), ne(shifts.id, existingShift.id))
-          : eq(shifts.date, date),
-      );
-
-    // otherShiftIds の inArray ではなく、shifts へ同日条件で innerJoin して絞り込む
-    // （同日の別 Shift 数自体は少ないが、JOIN の方が inArray の件数上限を気にせず済み自然）
-    const otherAssignRows =
-      otherShiftRows.length > 0
-        ? await db
-            .select({
-              shiftId: shiftAssignments.shiftId,
-              instructorId: shiftAssignments.instructorId,
-            })
-            .from(shiftAssignments)
-            .innerJoin(shifts, eq(shifts.id, shiftAssignments.shiftId))
-            .where(
-              existingShift
-                ? and(eq(shifts.date, date), ne(shifts.id, existingShift.id))
-                : eq(shifts.date, date),
-            )
-        : [];
-
-    // instructorId → 競合先 Shift 情報（最初の1件）のマップを構築する
-    const conflictShiftById = new Map(otherShiftRows.map((s) => [s.id, s]));
-    const conflictByInstructor = new Map<
-      string,
-      { id: string; departmentCode: string; shiftTypeName: string }
-    >();
-    for (const row of otherAssignRows) {
-      if (!conflictByInstructor.has(row.instructorId)) {
-        const shift = conflictShiftById.get(row.shiftId);
-        if (shift) {
-          conflictByInstructor.set(row.instructorId, shift);
-        }
-      }
-    }
-
-    // Instructor ごとに候補をグルーピングし、この勤務種別の要件に該当する資格だけをまとめる。
-    const assignedSet = new Set(assignedInstructorIds);
-    type Candidate = {
-      id: string;
-      displayName: string;
-      displayNameKana: string | null;
-      status: string;
-      certifications: Array<{ shortName: string; tierRank: number }>;
-      isAssigned: boolean;
-      hasConflict: boolean;
-    };
-    const tierRankByCertificationId = new Map(
-      frameRequirement.certificationTiers.map((tier) => [tier.certificationId, tier.tierRank]),
-    );
-    const candidateMap = new Map<string, Candidate>();
-    for (const row of candidateRows) {
-      const existing = candidateMap.get(row.id);
-      const relevantCertification = toRelevantCertification(
-        row.certificationId,
-        row.certShortName,
-        tierRankByCertificationId,
-      );
-      if (existing) {
-        if (relevantCertification) {
-          existing.certifications.push(relevantCertification);
-        }
-      } else {
-        candidateMap.set(row.id, {
-          id: row.id,
-          displayName: formatName(row.lastName, row.firstName),
-          displayNameKana: formatNameKana(row.lastNameKana, row.firstNameKana),
-          status: row.status,
-          certifications: relevantCertification ? [relevantCertification] : [],
-          isAssigned: assignedSet.has(row.id),
-          hasConflict: conflictByInstructor.has(row.id),
-        });
-      }
-    }
-
-    const availableInstructors = Array.from(candidateMap.values()).map((cand) => ({
-      id: cand.id,
-      displayName: cand.displayName,
-      displayNameKana: cand.displayNameKana,
-      status: cand.status,
-      certifications: cand.certifications.sort(
-        (left, right) =>
-          left.tierRank - right.tierRank || left.shortName.localeCompare(right.shortName, 'ja-JP'),
-      ),
-      isAssigned: cand.isAssigned,
-      hasConflict: cand.hasConflict,
-      hasQualificationWarning:
-        frameRequirement.isRequired && cand.isAssigned && !qualifiedCandidateSet.has(cand.id),
-    }));
-
-    const seasonRange = seasonRangeForDate(dateStr);
-    // candidateIds が多い場合に備え、日付範囲の2パラメータ分の余裕を見てチャンク分割して問い合わせる
-    const candidateIds = availableInstructors.map((inst) => inst.id);
-    const workloadRows = (
-      await Promise.all(
-        chunkArray(candidateIds).map((chunk) =>
-          db
-            .select({
-              instructorId: shiftAssignments.instructorId,
-              date: shifts.date,
-            })
-            .from(shiftAssignments)
-            .innerJoin(shifts, eq(shifts.id, shiftAssignments.shiftId))
-            .where(
-              and(
-                inArray(shiftAssignments.instructorId, chunk),
-                gte(shifts.date, parseDate(seasonRange.from)),
-                lte(shifts.date, parseDate(seasonRange.to)),
-              ),
-            ),
-        ),
-      )
-    ).flat();
-
-    // 対象月（dateStr の年月）を除いた保存済みシーズン勤務日数を Instructor 別に数える。
-    // 対象月分はステージ中の未保存編集を含めてクライアント側でライブ計算し、この値と合算する。
-    const targetMonth = dateStr.slice(0, 7);
-    const outsideMonthDatesByInstructor = new Map<string, Set<string>>();
-    for (const row of workloadRows) {
-      const date = formatDate(row.date);
-      if (date.slice(0, 7) === targetMonth) {
-        continue;
-      }
-      const dates = outsideMonthDatesByInstructor.get(row.instructorId) ?? new Set<string>();
-      dates.add(date);
-      outsideMonthDatesByInstructor.set(row.instructorId, dates);
-    }
-
-    const availableInstructorsWithLoad = availableInstructors.map((inst) => ({
-      ...inst,
-      seasonWorkDaysOutsideMonth: outsideMonthDatesByInstructor.get(inst.id)?.size ?? 0,
-    }));
-
-    const conflicts = [];
-    for (const inst of availableInstructorsWithLoad) {
-      if (!inst.hasConflict) continue;
-      const conflictShift = conflictByInstructor.get(inst.id);
-      if (!conflictShift) continue;
-      conflicts.push({
-        instructorId: inst.id,
-        instructorName: inst.displayName,
-        conflictingShift: {
-          id: conflictShift.id,
-          departmentName:
-            DEPARTMENT_LABELS[departmentCodeSchema.parse(conflictShift.departmentCode)],
-          shiftTypeName: conflictShift.shiftTypeName,
-        },
-      });
-    }
-
-    return c.json({
-      mode,
-      shift: existingShift
-        ? {
-            id: existingShift.id,
-            date: formatDate(existingShift.date),
-            departmentCode: existingShift.departmentCode,
-            shiftTypeId: existingShift.shiftTypeId,
-            description: existingShift.description,
-            status: existingShift.status,
-            revision: existingShift.revision,
-            assignedInstructorIds,
-          }
-        : null,
-      availableInstructors: availableInstructorsWithLoad,
-      conflicts,
+    const input = parseAssignmentEditorQuery({
+      date: c.req.query('date'),
+      departmentCode: c.req.query('departmentCode'),
+      shiftTypeId: c.req.query('shiftTypeId'),
     });
+    return c.json(await loadAssignmentEditor(createDb(c.env.DB), input));
   })
   /**
    * アジェンダビュー: 起点日から未来/過去方向へ、Shift が 1 件以上ある稼働日だけを返す。
@@ -1193,9 +1330,9 @@ export const shiftsRoute = new Hono<{
   .get('/agenda', requireAuth, readRateLimit(), async (c) => {
     const cursor = c.req.query('cursor');
     const directionQuery = c.req.query('direction') ?? 'future';
-    const departmentCode = c.req.query('departmentCode');
+    const departmentCodeQuery = c.req.query('departmentCode');
 
-    if (!(cursor && dateStringSchema.safeParse(cursor).success)) {
+    if (!(cursor && isDateString(cursor))) {
       throw new HTTPException(400, {
         message: 'cursor は YYYY-MM-DD 形式で指定してください',
       });
@@ -1206,9 +1343,9 @@ export const shiftsRoute = new Hono<{
         message: 'direction は future または past を指定してください',
       });
     }
-    if (departmentCode && !departmentCodeSchema.safeParse(departmentCode).success) {
-      throw new HTTPException(400, { message: 'departmentCode が不正です' });
-    }
+    const departmentCode = departmentCodeQuery
+      ? parseDepartmentCode(departmentCodeQuery)
+      : undefined;
 
     const direction = directionResult.data;
     const limit = parseAgendaLimit(c.req.query('limit'));
@@ -1322,16 +1459,14 @@ export const shiftsRoute = new Hono<{
     if (dateStrings.length < 1 || dateStrings.length > 7) {
       throw new HTTPException(400, { message: 'dates は1〜7件で指定してください' });
     }
-    if (
-      dateStrings.some((d) => !(dateStringSchema.safeParse(d).success && isValidCalendarDate(d)))
-    ) {
+    if (dateStrings.some((d) => !isExistingDateString(d))) {
       throw new HTTPException(400, { message: 'dates は YYYY-MM-DD 形式で指定してください' });
     }
 
-    const departmentCode = c.req.query('departmentCode');
-    if (departmentCode && !departmentCodeSchema.safeParse(departmentCode).success) {
-      throw new HTTPException(400, { message: 'departmentCode が不正です' });
-    }
+    const departmentCodeQuery = c.req.query('departmentCode');
+    const departmentCode = departmentCodeQuery
+      ? parseDepartmentCode(departmentCodeQuery)
+      : undefined;
 
     const db = createDb(c.env.DB);
     const dates = dateStrings.map((d) => parseDate(d));
@@ -1359,10 +1494,10 @@ export const shiftsRoute = new Hono<{
     const limit = parseListLimit(c.req.query('limit'));
 
     const conditions = [publishedShiftVisibility(db)];
-    if (dateFrom && dateStringSchema.safeParse(dateFrom).success) {
+    if (dateFrom && isDateString(dateFrom)) {
       conditions.push(gte(shifts.date, parseDate(dateFrom)));
     }
-    if (dateTo && dateStringSchema.safeParse(dateTo).success) {
+    if (dateTo && isDateString(dateTo)) {
       conditions.push(lte(shifts.date, parseDate(dateTo)));
     }
     if (instructorId) {
@@ -1412,20 +1547,16 @@ export const shiftsRoute = new Hono<{
     // shiftRows は limit で有界なので inArray で安全だが、D1 のバインドパラメータ上限
     // （100個）を超えないよう chunkArray でチャンク分割して問い合わせる。
     const shiftIds = shiftRows.map((s) => s.id);
-    const assignRows = (
-      await Promise.all(
-        chunkArray(shiftIds).map((chunk) =>
-          db
-            .select({
-              shiftId: shiftAssignments.shiftId,
-              instructorId: shiftAssignments.instructorId,
-            })
-            .from(shiftAssignments)
-            .innerJoin(shifts, eq(shifts.id, shiftAssignments.shiftId))
-            .where(and(inArray(shiftAssignments.shiftId, chunk), publishedShiftVisibility(db))),
-        ),
-      )
-    ).flat();
+    const assignRows = await selectInChunks(shiftIds, (chunk) =>
+      db
+        .select({
+          shiftId: shiftAssignments.shiftId,
+          instructorId: shiftAssignments.instructorId,
+        })
+        .from(shiftAssignments)
+        .innerJoin(shifts, eq(shifts.id, shiftAssignments.shiftId))
+        .where(and(inArray(shiftAssignments.shiftId, chunk), publishedShiftVisibility(db))),
+    );
 
     const assignedByShift = new Map<string, string[]>();
     for (const row of assignRows) {

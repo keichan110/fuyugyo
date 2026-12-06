@@ -935,6 +935,9 @@ describe('公開件数・バッチ実行・重複検出・後段の公開再評�
     });
     expect(replace.status).toBe(200);
     expect(await replace.json()).toEqual({ changedCount: 1 });
+
+    const [restated] = await db.select().from(shifts).where(eq(shifts.id, first.id));
+    expect(restated?.revision).toBe(first.revision + 1);
   });
 
   it('公開: 変更がなければ batch を実行せず、変更があれば1回だけ実行する', async () => {

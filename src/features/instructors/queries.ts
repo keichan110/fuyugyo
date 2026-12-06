@@ -8,12 +8,14 @@ import {
   instructorListSchema,
   instructorSchema,
   instructorWithCertificationsSchema,
+  linkedInstructorSchema,
   type ChangeInstructorStatusInput,
   type CreateInstructorInput,
   type Instructor,
   type InstructorCertification,
   type InstructorListItem,
   type InstructorWithCertifications,
+  type LinkedInstructor,
   type UpdateInstructorInput,
 } from './schema';
 
@@ -53,6 +55,25 @@ export function useInstructor(id: string) {
         throw new Error('インストラクターの取得に失敗しました');
       }
       return instructorWithCertificationsSchema.parse(await res.json());
+    },
+    enabled: !!id,
+  });
+}
+
+/**
+ * アカウント表示用に、本人に紐付いたインストラクターを1件取得する（notes なし）。
+ * MEMBER でも取得できるよう、備考を持たないスキーマで parse する。
+ * @param id - 紐付け先インストラクターの ID
+ */
+export function useLinkedInstructor(id: string) {
+  return useQuery<LinkedInstructor>({
+    queryKey: [...INSTRUCTORS_QUERY_KEY, id, 'linked'],
+    queryFn: async () => {
+      const res = await client.api.instructors[':id'].$get({ param: { id } });
+      if (!res.ok) {
+        throw new Error('インストラクターの取得に失敗しました');
+      }
+      return linkedInstructorSchema.parse(await res.json());
     },
     enabled: !!id,
   });

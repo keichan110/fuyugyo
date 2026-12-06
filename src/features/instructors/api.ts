@@ -3,6 +3,8 @@ import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { validator } from 'hono/validator';
 
+import { resolveInstructorId } from '@/server/auth/resolve-instructor-id';
+import { hasMinimumRole } from '@/server/auth/roles';
 import { createDb } from '@/server/db/client';
 import { isUniqueViolation } from '@/server/db/errors';
 import { certifications, instructorCertifications, instructors } from '@/server/db/schema';
@@ -30,8 +32,9 @@ export const instructorsRoute = new Hono<{
    * インストラクター一覧を返す（status=INACTIVE 指定がない限りアクティブのみ）。
    * 各インストラクターには保有 Certification（バッジ表示用の最低限情報）を含める。
    * 資格を持たないインストラクターも返す必要があるため leftJoin を使用する。
+   * 備考（notes）を含むため MANAGER 以上のみ。
    */
-  .get('/', requireAuth, async (c) => {
+  .get('/', requireAuth, requireRole('MANAGER'), async (c) => {
     const db = createDb(c.env.DB);
     const statusFilter = c.req.query('status');
     const targetStatus = statusFilter ?? 'ACTIVE';
@@ -115,10 +118,26 @@ export const instructorsRoute = new Hono<{
 
     return c.json(Array.from(map.values()));
   })
-  /** インストラクターを1件取得する（Certification 一覧付き） */
+  /**
+   * インストラクターを1件取得する（Certification 一覧付き）。
+   * MANAGER 以上は全員分を備考（notes）付きで取得できる。
+   * MANAGER 未満は本人に紐付いたインストラクターのみ取得でき、備考は返さない
+   * （備考は運営向けの内部メモのため）。他人の ID は存在有無を知らせないよう、
+   * 存在しない ID でも 404 ではなく 403 にする。
+   */
   .get('/:id', requireAuth, async (c) => {
     const db = createDb(c.env.DB);
     const id = c.req.param('id');
+    const user = c.get('user');
+    const canReadNotes = hasMinimumRole(user.role, 'MANAGER');
+
+    // DB 参照の前に本人確認を済ませ、他人の ID の存在有無を漏らさない
+    if (!canReadNotes) {
+      const ownInstructorId = await resolveInstructorId(db, user.userId);
+      if (ownInstructorId !== id) {
+        throw new HTTPException(403, { message: 'You can only view your own instructor' });
+      }
+    }
 
     const [instructor] = await db.select().from(instructors).where(eq(instructors.id, id)).limit(1);
 
@@ -131,7 +150,22 @@ export const instructorsRoute = new Hono<{
       .from(instructorCertifications)
       .where(eq(instructorCertifications.instructorId, id));
 
-    return c.json({ ...instructor, certifications: certs });
+    if (canReadNotes) {
+      return c.json({ ...instructor, certifications: certs });
+    }
+
+    // 許可リスト方式: 将来カラムが増えても MANAGER 未満へ自動で漏れないようにする
+    return c.json({
+      id: instructor.id,
+      lastName: instructor.lastName,
+      firstName: instructor.firstName,
+      lastNameKana: instructor.lastNameKana,
+      firstNameKana: instructor.firstNameKana,
+      status: instructor.status,
+      createdAt: instructor.createdAt,
+      updatedAt: instructor.updatedAt,
+      certifications: certs,
+    });
   })
   /** インストラクターを作成する（MANAGER 以上） */
   .post(

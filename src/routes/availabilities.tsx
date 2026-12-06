@@ -1,9 +1,9 @@
 import { Container, Stack, Title } from '@mantine/core';
 import { IconLock } from '@tabler/icons-react';
-import { createFileRoute, redirect } from '@tanstack/react-router';
+import { createFileRoute } from '@tanstack/react-router';
 
 import { ListEmptyState } from '@/components/ListEmptyState';
-import { ensureAuthenticated } from '@/features/auth/auth-guard';
+import { requireAuthenticated } from '@/features/auth/auth-guard';
 import { useMe } from '@/features/auth/queries';
 import { AvailabilityCalendar } from '@/features/availabilities/components/AvailabilityCalendar';
 import { scheduleToday } from '@/lib/schedule-date-range';
@@ -24,12 +24,8 @@ export const Route = createFileRoute('/availabilities')({
         ? search.month
         : scheduleToday().slice(0, 7),
   }),
-  beforeLoad: async ({ context, location }) => {
-    const result = await ensureAuthenticated(
-      context.queryClient,
-      location.pathname + location.searchStr,
-    );
-    if (!result.authenticated) throw redirect({ to: result.loginTo });
+  beforeLoad: async (args) => {
+    await requireAuthenticated(args);
   },
   component: AvailabilitiesPage,
 });

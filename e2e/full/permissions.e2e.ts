@@ -159,3 +159,33 @@ test.describe('ADMIN のユーザー管理', () => {
     expect(userSchema.parse(await target.json()).role).toBe('MANAGER');
   });
 });
+
+// ログイン URL の戻り先（パスと検索文字列）を、権限に応じて着地させる
+const RETURN_TARGETS = [
+  '/shift-types?tab=a&q=%E3%82%B9%E3%82%AD%E3%83%BC',
+  '/weather-point?x=1&y=2',
+];
+
+test.describe('ADMIN のログイン後の復帰', () => {
+  test.use({ storageState: authStatePath('admin') });
+  test('戻り先付きのログイン URL から、検索文字列を保持した管理画面へ着地する', async ({
+    page,
+  }) => {
+    for (const target of RETURN_TARGETS) {
+      await page.goto(`/login?${new URLSearchParams({ redirect: target })}`);
+      await expect(page).toHaveURL(target);
+    }
+  });
+});
+
+for (const role of ['member', 'manager'] as const) {
+  test.describe(`${role} のログイン後の復帰`, () => {
+    test.use({ storageState: authStatePath(role) });
+    test('管理者専用画面への戻り先は権限不足のため / に着地する', async ({ page }) => {
+      for (const target of RETURN_TARGETS) {
+        await page.goto(`/login?${new URLSearchParams({ redirect: target })}`);
+        await expect(page).toHaveURL('/');
+      }
+    });
+  });
+}

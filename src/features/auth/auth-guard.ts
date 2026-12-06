@@ -4,7 +4,7 @@ import { redirect } from '@tanstack/react-router';
 import { readAutoLoginAttempt, saveAutoLoginAttempt } from './auto-login-attempt';
 import { getLineAutoLoginUrl, type LoginSearch } from './login-policy';
 import { meQueryOptions } from './queries';
-import type { MeResponse } from './schema';
+import { hasMinimumRole, type MeResponse, type Role } from './schema';
 
 /**
  * 現在の認証状態を取得する（未認証なら null）。
@@ -15,23 +15,50 @@ export async function fetchMe(queryClient: QueryClient): Promise<MeResponse | nu
   return await queryClient.fetchQuery(meQueryOptions());
 }
 
+/** ルートガードが受け取る構造型の引数。TanStack Router の `beforeLoad` 引数から必要な部分だけを取る */
+export type RouteGuardArgs = {
+  /** ルーターコンテキスト */
+  context: { queryClient: QueryClient };
+  /** 現在のルート位置（認証後の戻り先に使う） */
+  location: { pathname: string; searchStr: string };
+};
+
 /**
- * 認証必須ルートのガード。未認証なら現在地を `redirect` に積んで返す（呼び出し側で `redirect()` する）。
+ * 認証必須ルートのガード。未認証なら現在のパスと検索文字列を戻り先に付けてログインへ遷移させる。
+ * 401・403 は未認証として扱い、通信エラー・5xx・レスポンス検証エラーはそのまま投げる。
  *
- * @param queryClient - ルーターコンテキストの QueryClient
- * @param currentPath - 認証後に戻すための現在パス
- * @returns 認証済みなら User、未認証ならログインへのリダイレクト先
+ * @param args - ルーターコンテキストと現在位置
+ * @returns 認証済みの User
+ * @throws 未認証時は `/login` への redirect
  */
-export async function ensureAuthenticated(
-  queryClient: QueryClient,
-  currentPath: string,
-): Promise<{ authenticated: true; user: MeResponse } | { authenticated: false; loginTo: string }> {
-  const user = await fetchMe(queryClient);
-  if (user) {
-    return { authenticated: true, user };
+export async function requireAuthenticated({
+  context,
+  location,
+}: RouteGuardArgs): Promise<MeResponse> {
+  const user = await fetchMe(context.queryClient);
+  if (!user) {
+    throw redirect({
+      to: '/login',
+      search: { redirect: location.pathname + location.searchStr },
+    });
   }
-  const params = new URLSearchParams({ redirect: currentPath });
-  return { authenticated: false, loginTo: `/login?${params.toString()}` };
+  return user;
+}
+
+/**
+ * 最低ロールを要求するルートのガード。未認証ならログインへ、ロール不足なら `/` へ遷移させる。
+ *
+ * @param args - ルーターコンテキストと現在位置
+ * @param role - 要求する最低ロール
+ * @returns 条件を満たした User
+ * @throws 未認証時は `/login`、ロール不足時は `/` への redirect
+ */
+export async function requireMinimumRole(args: RouteGuardArgs, role: Role): Promise<MeResponse> {
+  const user = await requireAuthenticated(args);
+  if (!hasMinimumRole(user.role, role)) {
+    throw redirect({ to: '/' });
+  }
+  return user;
 }
 
 /** ログインページ用。既に認証済みかどうかを返す（認証済みなら遷移先を弾く） */

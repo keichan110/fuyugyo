@@ -1,7 +1,7 @@
 import { Container, Stack, Title, VisuallyHidden } from '@mantine/core';
-import { createFileRoute, redirect } from '@tanstack/react-router';
+import { createFileRoute } from '@tanstack/react-router';
 
-import { ensureAuthenticated } from '@/features/auth/auth-guard';
+import { requireAuthenticated } from '@/features/auth/auth-guard';
 import { useMe } from '@/features/auth/queries';
 import { PersonalSchedule } from '@/features/dashboard/components/PersonalSchedule';
 import { SeasonStatsSection } from '@/features/dashboard/components/SeasonStatsSection';
@@ -14,14 +14,8 @@ import { scheduleToday } from '@/lib/schedule-date-range';
  * 個人の予定・今シーズンの統計も表示する。
  */
 export const Route = createFileRoute('/')({
-  beforeLoad: async ({ context, location }) => {
-    const result = await ensureAuthenticated(
-      context.queryClient,
-      location.pathname + location.searchStr,
-    );
-    if (!result.authenticated) {
-      throw redirect({ to: result.loginTo });
-    }
+  beforeLoad: async (args) => {
+    await requireAuthenticated(args);
   },
   component: DashboardPage,
 });

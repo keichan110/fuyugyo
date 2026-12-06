@@ -1,8 +1,7 @@
 import { Container } from '@mantine/core';
-import { createFileRoute, redirect } from '@tanstack/react-router';
+import { createFileRoute } from '@tanstack/react-router';
 
-import { fetchMe } from '@/features/auth/auth-guard';
-import { hasMinimumRole } from '@/features/auth/schema';
+import { requireMinimumRole } from '@/features/auth/auth-guard';
 import { departmentCodeSchema, type DepartmentCode } from '@/features/departments/schema';
 import { SeasonAnalysisPage } from '@/features/season-analysis/components/SeasonAnalysisPage';
 import { currentSeasonStartYear } from '@/features/season-analysis/season-label';
@@ -29,11 +28,8 @@ export const Route = createFileRoute('/analysis/season')({
       ...(department.success ? { department: department.data } : {}),
     };
   },
-  beforeLoad: async ({ context }) => {
-    const user = await fetchMe(context.queryClient);
-    if (!user || !hasMinimumRole(user.role, 'MANAGER')) {
-      throw redirect({ to: '/' });
-    }
+  beforeLoad: async (args) => {
+    await requireMinimumRole(args, 'MANAGER');
   },
   component: SeasonAnalysisRoute,
 });

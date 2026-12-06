@@ -1,8 +1,7 @@
 import { Container } from '@mantine/core';
-import { createFileRoute, redirect } from '@tanstack/react-router';
+import { createFileRoute } from '@tanstack/react-router';
 
-import { fetchMe } from '@/features/auth/auth-guard';
-import { hasMinimumRole } from '@/features/auth/schema';
+import { requireMinimumRole } from '@/features/auth/auth-guard';
 import { ShiftDepartmentEntry } from '@/features/shifts/components/ShiftDepartmentEntry';
 import { ShiftManager } from '@/features/shifts/components/ShiftManager';
 import { parseShiftManagerSearch } from '@/features/shifts/manager-search';
@@ -15,11 +14,8 @@ import { parseShiftManagerSearch } from '@/features/shifts/manager-search';
  */
 export const Route = createFileRoute('/shifts/manage')({
   validateSearch: parseShiftManagerSearch,
-  beforeLoad: async ({ context }) => {
-    const user = await fetchMe(context.queryClient);
-    if (!user || !hasMinimumRole(user.role, 'MANAGER')) {
-      throw redirect({ to: '/' });
-    }
+  beforeLoad: async (args) => {
+    await requireMinimumRole(args, 'MANAGER');
   },
   component: ShiftManagePage,
 });

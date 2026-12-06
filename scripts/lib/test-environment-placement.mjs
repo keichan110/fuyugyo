@@ -1,3 +1,7 @@
+// Node 環境に置かれたテストのうち、サーバーで動くコードを「直接」読み込むものを検出する。
+// 直接とは、テスト本体と test/ 配下ヘルパー経由で読み込む src モジュールを指す。
+// 画面専用モジュールが内部でサーバー到達モジュール（両側で使う schema.ts など）を読み込むのは
+// 本番でもブラウザで動くため、そこから先は辿らない。
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 

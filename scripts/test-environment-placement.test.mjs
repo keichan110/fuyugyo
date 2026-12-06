@@ -2,6 +2,8 @@
 // Node 環境は本番の Workers と標準 API の細部が異なりうるため、サーバーで動くコード
 // （サーバー入口 src/index.ts から到達するモジュール）を読み込むテストは必ず Workers 環境で走らせたい。
 // このテストは、その振り分けの付け忘れ（Node 側に置かれたままのテスト）を CI で検出する。
+// 判定対象はテストが「直接」読み込むモジュール（test/ 配下ヘルパー経由を含む）だけで、
+// 画面専用モジュールが内部で読み込むサーバー到達モジュールは本番でもブラウザで動くため問わない。
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

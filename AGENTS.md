@@ -67,7 +67,7 @@ pnpm run db:migrate:local # ローカルD1にマイグレーション適用
 - **認証**: ステートレス JWT（ロールは JWT クレームで保持）。KV セッションは使わない。Rate Limit は未認証で到達できる認証系エンドポイントにのみ適用し、認証済み API には適用しない
 - **部門**: `DepartmentCode` はコード側の固定語彙。DB に FK・CHECK 制約は置かず、API 境界の `z.enum` で整合性を担保する。部門ごとの表示設定は `Record<DepartmentCode, ...>` の全域マップで持ち、部門追加時の設定漏れを型で検出する
 - **シフト**: Shift の明示的な作成・削除 API は作らない。`(date, departmentCode, shiftTypeId)` 単位で割り当て集合を丸ごと upsert し、割り当てが0件で備考もなければ Shift を削除する。必要人数は Shift とは別テーブルに保存する（意味は `CONTEXT.md` 参照）
-- **テスト**: 実 D1 の統合テストを主役にし、純粋関数のユニットテストはロジックが濃い所に絞る。型で保証される部分（RPC・Drizzle の型）はテストしない。E2E は主要業務のハッピーパスと重大な禁止操作に限る。Vitest は Workers 環境（`*.integration.test.ts`・`*.workers.test.ts`）と Node 環境（その他）の 2 プロジェクトで動かし、本番でサーバー上で動くコードを読み込むテストは `*.workers.test.ts` にする（振り分けは `scripts/test-environment-placement.test.mjs` が検査する）
+- **テスト**: 実 D1 の統合テストを主役にし、純粋関数のユニットテストはロジックが濃い所に絞る。型で保証される部分（RPC・Drizzle の型）はテストしない。E2E は主要業務のハッピーパスと重大な禁止操作に限る。Vitest は Workers 環境（`*.integration.test.ts`・`*.workers.test.ts`）と Node 環境（その他）の 2 プロジェクトで動かし、本番でサーバー上で動くコードを「直接」読み込むテストは `*.workers.test.ts` にする（画面専用モジュールが内部でサーバー到達モジュールを読み込むのは本番でもブラウザで動くため対象外。振り分けは `scripts/test-environment-placement.test.mjs` が検査する）
 - **見送った設計**: Cache API による共有 read キャッシュは、認可・鮮度・キャッシュ汚染の安全性担保が重いため採用していない
 
 # コーディング規約

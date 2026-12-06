@@ -12,7 +12,9 @@ export default defineConfig({
     // - 本番で Workers 上で動くコード（サーバーの入口 src/index.ts から到達するモジュール）を
     //   直接読み込むテストは `*.workers.test.ts`、D1・API を使う統合テストは `*.integration.test.ts`。
     //   どちらも Workers 環境（workers プロジェクト）で動かす
-    // - それ以外（画面専用ロジック・純粋関数など）は Node 環境（node プロジェクト）で動かす
+    // - それ以外（画面専用ロジック・純粋関数など）は Node 環境（node プロジェクト）で動かす。
+    //   画面専用モジュールが内部でサーバー到達モジュール（両側で使う schema.ts など）を読み込むのは
+    //   本番でもブラウザで動くため問題なく、判定はテストが直接読み込むモジュールに限る
     // 振り分けの付け忘れは scripts/test-environment-placement.test.mjs が検査する。
     // ルートの設定は coverage など全体に効く項目のみ。プラグインはルートに置かず workers 側だけに持たせる
     projects: [

@@ -28,11 +28,13 @@ import { AppBadge } from '@/components/AppBadge';
 import { AppButton } from '@/components/AppButton';
 import type { Availability } from '@/features/availabilities/schema';
 import type { DepartmentCode } from '@/features/departments/schema';
+import { MAX_REQUIRED_COUNT } from '@/features/shifts/schema';
 
 import { groupAssignmentCandidates, type CandidateSortMode } from '../candidate-display';
 import { useShiftAssignmentEditor } from '../queries';
 import type { AvailableInstructor } from '../schema';
 import { calculateFairShare } from '../workload';
+import { createRequiredCountIsAllowed, normalizeRequiredCountInput } from './required-count-input';
 import type { StagedCell } from './shift-manager-types';
 import classes from './ShiftManager.module.css';
 
@@ -201,9 +203,12 @@ export function AssignmentPanel({
         allowDecimal={false}
         allowNegative={false}
         min={0}
+        max={MAX_REQUIRED_COUNT}
+        clampBehavior="none"
+        isAllowed={createRequiredCountIsAllowed(onRequiredCountChange)}
         disabled={readOnly || !requirementsReady}
         value={requiredCount ?? ''}
-        onChange={(value) => onRequiredCountChange(typeof value === 'number' ? value : null)}
+        onChange={(value) => onRequiredCountChange(normalizeRequiredCountInput(value))}
       />
       {editData.isLoading && (
         <Text c="dimmed" size="sm">

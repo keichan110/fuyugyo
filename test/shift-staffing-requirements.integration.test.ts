@@ -190,6 +190,39 @@ describe('必要人数の保存と取得', () => {
   });
 });
 
+describe('必要人数の上限', () => {
+  it('99 を保存して再取得できる', async () => {
+    const token = await seedToken({ role: 'MANAGER' });
+    const shiftTypeId = await seedShiftType();
+    const res = await put(token, {
+      month: '2027-01',
+      departmentCode: 'ski',
+      cells: [],
+      requirements: [{ date: '2027-01-02', shiftTypeId, requiredCount: 99 }],
+    });
+    expect(res.status).toBe(200);
+    expect(await fetchRequirements(token, '2027-01')).toEqual([
+      { date: '2027-01-02', departmentCode: 'ski', shiftTypeId, requiredCount: 99 },
+    ]);
+  });
+
+  it('100 を含むリクエストは全体を拒否し、正常枠も保存しない', async () => {
+    const token = await seedToken({ role: 'MANAGER' });
+    const shiftTypeId = await seedShiftType();
+    const res = await put(token, {
+      month: '2027-01',
+      departmentCode: 'ski',
+      cells: [],
+      requirements: [
+        { date: '2027-01-02', shiftTypeId, requiredCount: 100 },
+        { date: '2027-01-03', shiftTypeId, requiredCount: 3 },
+      ],
+    });
+    expect(res.status).toBe(400);
+    expect(await fetchRequirements(token, '2027-01')).toEqual([]);
+  });
+});
+
 describe('必要人数の入力検証と認可', () => {
   const invalidCases: [string, (shiftTypeId: string) => unknown][] = [
     ['対象月外の日付', (shiftTypeId) => ({ date: '2027-02-01', shiftTypeId, requiredCount: 1 })],

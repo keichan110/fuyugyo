@@ -2,6 +2,9 @@ import { z } from 'zod';
 
 import { departmentCodeSchema } from '@/features/departments/schema';
 
+/** 必要人数の上限。入力スキーマと入力欄で共有する。 */
+export const MAX_REQUIRED_COUNT = 99;
+
 /**
  * Shift / ShiftAssignment feature の境界スキーマ（isomorphic）。
  * サーバー（`api.ts`）の入出力検証とクライアント（`queries.ts`）の表示で共有する。
@@ -74,12 +77,12 @@ export type MonthlyAssignmentCell = z.infer<typeof monthlyAssignmentCellSchema>;
 
 /**
  * 必要人数の保存1件分（日付 × シフト種別）。部門は入力全体の departmentCode を使う。
- * requiredCount の null は未設定に戻す操作、数値は 0 以上の整数で保存する。
+ * requiredCount の null は未設定に戻す操作、数値は 0 以上 MAX_REQUIRED_COUNT 以下の整数で保存する。
  */
 export const staffingRequirementInputSchema = z.object({
   date: dateStringSchema,
   shiftTypeId: z.string().min(1),
-  requiredCount: z.number().int().min(0).nullable(),
+  requiredCount: z.number().int().min(0).max(MAX_REQUIRED_COUNT).nullable(),
   expectedRevision: z.number().int().min(0).nullable().optional(),
   expectedShiftId: z.string().nullable().optional(),
 });

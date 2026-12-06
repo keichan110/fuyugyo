@@ -26,7 +26,7 @@ import { authHeader, seedToken } from './fixtures/auth';
 /**
  * シフト表示ビュー（週次/月次）の統合テスト（実 D1）。
  * Hono の HTTP 境界 × 実 D1 を継ぎ目とし、期間絞り込み・集計値（件数・割り当て総数・
- * 部門別）・認可を検証する。集計の純粋関数自体は shift-aggregators.test.ts で網羅する。
+ * 部門別）・認可を検証する。集計の純粋関数自体は shift-aggregators.workers.test.ts で網羅する。
  */
 
 function envWith(overrides: Partial<Env>): Env {

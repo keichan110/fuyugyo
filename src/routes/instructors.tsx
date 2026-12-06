@@ -2,6 +2,7 @@ import { Container } from '@mantine/core';
 import { createFileRoute, redirect } from '@tanstack/react-router';
 
 import { ensureAuthenticated } from '@/features/auth/auth-guard';
+import { hasMinimumRole } from '@/features/auth/schema';
 import { InstructorList } from '@/features/instructors/components/InstructorList';
 
 export const Route = createFileRoute('/instructors')({
@@ -12,6 +13,10 @@ export const Route = createFileRoute('/instructors')({
     );
     if (!result.authenticated) {
       throw redirect({ to: result.loginTo });
+    }
+    // MANAGER 以上のみアクセス可（MEMBER は / にリダイレクト）
+    if (!hasMinimumRole(result.user.role, 'MANAGER')) {
+      throw redirect({ to: '/' });
     }
   },
   component: InstructorsPage,

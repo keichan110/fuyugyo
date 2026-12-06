@@ -1,25 +1,3 @@
-import type { UserRole } from './jwt';
-
-/**
- * ロールの序列。ADMIN > MANAGER > MEMBER。
- * 数値が大きいほど強い権限を表す。
- */
-export const ROLE_HIERARCHY: Record<UserRole, number> = {
-  ADMIN: 3,
-  MANAGER: 2,
-  MEMBER: 1,
-};
-
-/**
- * `role` が `required` 以上の権限を持つか判定する。
- *
- * @param role - 判定対象のロール
- * @param required - 要求する最低ロール
- */
-export function hasMinimumRole(role: UserRole, required: UserRole): boolean {
-  return ROLE_HIERARCHY[role] >= ROLE_HIERARCHY[required];
-}
-
 /** 時間文字列（例: "12h", "7d", "30m", "45s"）を秒に変換する */
 const DURATION_UNITS: Record<string, number> = {
   s: 1,

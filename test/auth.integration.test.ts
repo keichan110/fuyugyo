@@ -1413,3 +1413,96 @@ describe('招待による新規登録（LINE callback → 実D1）', () => {
     });
   });
 });
+
+describe('ロール値の検証（JWT クレームと DB 行）', () => {
+  /** 任意のロール値を載せた署名済み JWT を作る */
+  async function tokenWithRole(userId: string, role: unknown, issuedAt: number): Promise<string> {
+    return await new SignJWT({
+      userId,
+      displayName: 'テスト太郎',
+      role,
+      isActive: true,
+      authTime: issuedAt,
+    })
+      .setProtectedHeader({ alg: 'HS256' })
+      .setIssuer('fuyugyo')
+      .setAudience('fuyugyo-users')
+      .setIssuedAt(issuedAt)
+      .setExpirationTime(issuedAt + 7200)
+      .sign(new TextEncoder().encode(env.JWT_SECRET));
+  }
+
+  it.each(['OWNER', 'admin', '', null, 1])(
+    'JWT の未知のロール %j はクレーム不正として拒否し、保護APIは401を返す',
+    async (role) => {
+      const user = await seedUser({ role: 'ADMIN' });
+      const token = await tokenWithRole(user.id, role, Math.floor(Date.now() / 1000));
+
+      expect(await verifyJwt(token, env.JWT_SECRET)).toEqual({
+        success: false,
+        error: 'Invalid token claims',
+      });
+      const res = await app.request('/api/auth/me', cookieHeader(token), envWith({}));
+      expect(res.status).toBe(401);
+      expect(issuesAuthCookie(res)).toBe(false);
+    },
+  );
+
+  it('DB 行の未知のロールは、JWT 更新と /me の双方で MEMBER として扱う', async () => {
+    const user = await seedUser({ role: 'OWNER' });
+    const now = Math.floor(Date.now() / 1000);
+    const token = await tokenWithRole(user.id, 'MANAGER', now - 900);
+
+    const res = await app.request('/api/auth/me', cookieHeader(token), envWith({}));
+
+    expect(res.status).toBe(200);
+    expect(meResponseSchema.parse(await res.json()).role).toBe('MEMBER');
+    const refreshedToken = res.headers.get('set-cookie')?.match(/auth-token=([^;]+)/)?.[1] ?? '';
+    expect(await verifyJwt(refreshedToken, env.JWT_SECRET)).toMatchObject({
+      success: true,
+      payload: { role: 'MEMBER' },
+    });
+  });
+});
+
+describe('認証 Cookie の Secure 属性（APP_URL の接頭辞で決まる）', () => {
+  /** Set-Cookie から指定名の Cookie 行を取り出す */
+  function cookieLine(res: Response, name: string): string {
+    // 複数の Set-Cookie は「, 」で連結されるため、次の `名前=` の直前で分割する（Expires の日付内のカンマは対象外）
+    const lines = (res.headers.get('set-cookie') ?? '').split(/,\s*(?=[\w-]+=)/);
+    const line = lines.find((value) => value.startsWith(`${name}=`));
+    if (!line) throw new Error(`${name} の Set-Cookie がありません`);
+    return line;
+  }
+
+  it.each([
+    ['https://example.com', true],
+    ['http://localhost:5173', false],
+  ])(
+    'APP_URL が %s のとき、OAuth state・JWT・友だち追加誘導 Cookie の Secure は %s',
+    async (appUrl, secure) => {
+      const user = await seedUser({ role: 'MEMBER' });
+      const reqEnv = envWith({ APP_URL: appUrl, AUTH_RATE_LIMITER: makeRateLimiter(20) });
+      const login = await app.request('/api/auth/line/login?redirect=%2Fshifts', {}, reqEnv);
+      expect(cookieLine(login, 'auth-session').includes('Secure')).toBe(secure);
+      const state = new URL(login.headers.get('location') ?? '').searchParams.get('state') ?? '';
+      const sessionCookie = (login.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+      vi.spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(Response.json({ access_token: 'line-access-token' }))
+        .mockResolvedValueOnce(
+          Response.json({ userId: user.lineUserId, displayName: user.displayName }),
+        )
+        .mockResolvedValueOnce(Response.json({ friendFlag: false }));
+
+      const res = await app.request(
+        `/api/auth/line/callback?code=test-code&state=${encodeURIComponent(state)}`,
+        { headers: { cookie: sessionCookie } },
+        reqEnv,
+      );
+
+      for (const name of ['auth-session', 'auth-token', 'line-friend-prompted']) {
+        expect(cookieLine(res, name).includes('Secure')).toBe(secure);
+      }
+    },
+  );
+});

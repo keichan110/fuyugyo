@@ -1,8 +1,11 @@
-import { VALID_ROLES, type JwtPayload, type UserRole } from './jwt';
+import { roleSchema } from '@/features/auth/schema';
+
+import type { JwtPayload, UserRole } from './jwt';
 
 /** DB のロールを有効な UserRole に絞り込む。不正値は MEMBER として扱う */
 export function toUserRole(role: string): UserRole {
-  return VALID_ROLES.find((validRole) => validRole === role) ?? 'MEMBER';
+  const parsed = roleSchema.safeParse(role);
+  return parsed.success ? parsed.data : 'MEMBER';
 }
 
 /** DB から取得した最新のユーザー情報を JWT ペイロードへ変換する */

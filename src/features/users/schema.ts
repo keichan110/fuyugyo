@@ -1,13 +1,15 @@
 import { z } from 'zod';
 
+import { roleSchema, type Role } from '@/features/auth/schema';
+
 /**
  * User feature の境界スキーマ（isomorphic）。
  * サーバー（`api.ts`）の入出力検証とクライアント（`queries.ts`）の表示で共有する。
  */
 
 /** ユーザーロール（ADMIN > MANAGER > MEMBER） */
-export const userRoleSchema = z.enum(['ADMIN', 'MANAGER', 'MEMBER']);
-export type UserRole = z.infer<typeof userRoleSchema>;
+export const userRoleSchema = roleSchema;
+export type UserRole = Role;
 
 /** User の単一レコード */
 export const userSchema = z.object({

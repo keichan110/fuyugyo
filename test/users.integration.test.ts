@@ -329,6 +329,22 @@ describe('POST /api/users/:id/deactivate', () => {
     expect(userSchema.parse(await res.json()).isActive).toBe(false);
   });
 
+  it('DB 行の未知のロールの対象は MEMBER として扱い、MANAGER が無効化できる', async () => {
+    const { token } = await seedManagerToken();
+    const userId = await seedUser();
+    await env.DB.prepare('UPDATE users SET role = ? WHERE id = ?').bind('OWNER', userId).run();
+
+    const res = await app.request(
+      `/api/users/${userId}/deactivate`,
+      { method: 'POST', ...authHeader(token, { json: true }) },
+      envWith({}),
+    );
+
+    expect(res.status).toBe(200);
+    const [updated] = await createDb(env.DB).select().from(users).where(eq(users.id, userId));
+    expect(updated?.isActive).toBe(false);
+  });
+
   it('MANAGER が MANAGER / ADMIN を無効化しようとすると 403', async () => {
     const { token } = await seedManagerToken();
     for (const role of ['MANAGER', 'ADMIN'] as const) {

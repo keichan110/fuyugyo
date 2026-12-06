@@ -5,9 +5,10 @@ import { getCookie, setCookie } from 'hono/cookie';
 import { createMiddleware } from 'hono/factory';
 import { HTTPException } from 'hono/http-exception';
 
-import { AUTH_COOKIE, authCookieOptions } from '@/server/auth/cookies';
+import { hasMinimumRole } from '@/features/auth/schema';
+import { AUTH_COOKIE, authCookieOptions, isProductionEnv } from '@/server/auth/cookies';
 import { signJwt, verifyJwt, type JwtPayload, type UserRole } from '@/server/auth/jwt';
-import { durationToSeconds, hasMinimumRole } from '@/server/auth/roles';
+import { durationToSeconds } from '@/server/auth/roles';
 import { toJwtPayload } from '@/server/auth/user';
 import { createDb } from '@/server/db/client';
 import { users } from '@/server/db/schema';
@@ -86,10 +87,7 @@ export const requireAuth = createMiddleware<{
       c,
       AUTH_COOKIE,
       token,
-      authCookieOptions(
-        durationToSeconds(c.env.JWT_EXPIRES_IN),
-        c.env.APP_URL.startsWith('https://'),
-      ),
+      authCookieOptions(durationToSeconds(c.env.JWT_EXPIRES_IN), isProductionEnv(c.env)),
     );
   }
 

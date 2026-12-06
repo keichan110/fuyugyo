@@ -186,7 +186,7 @@ paths:
   /api/instructors:
     get:
       summary: インストラクター一覧取得
-      description: ステータスや部門で絞り込んだインストラクター一覧を取得します。
+      description: ステータスや部門で絞り込んだインストラクター一覧を取得します。MANAGER 以上のみ利用できます。
       tags:
         - インストラクター管理
       security:
@@ -216,6 +216,8 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/ServerError'
 
@@ -224,7 +226,7 @@ paths:
       - $ref: '#/components/parameters/Id'
     get:
       summary: インストラクター詳細取得
-      description: ID で指定したインストラクターの詳細を返します。
+      description: ID で指定したインストラクターの詳細を返します。MANAGER 未満は本人に紐付いたインストラクターのみ取得でき、notes は含まれません。
       tags:
         - インストラクター管理
       security:
@@ -241,6 +243,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '500':

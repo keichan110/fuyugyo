@@ -1,7 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
-import { validator } from 'hono/validator';
 
 import { resolveInstructorId } from '@/server/auth/resolve-instructor-id';
 import { hasMinimumRole } from '@/server/auth/roles';
@@ -10,6 +9,7 @@ import { isUniqueViolation } from '@/server/db/errors';
 import { certifications, instructorCertifications, instructors } from '@/server/db/schema';
 import { requireAuth, requireRole, type AuthVariables } from '@/server/middleware/auth';
 import type { Env } from '@/server/types';
+import { jsonBody } from '@/server/validate';
 
 import {
   assignCertificationSchema,
@@ -17,6 +17,18 @@ import {
   createInstructorSchema,
   updateInstructorSchema,
 } from './schema';
+
+const instructorColumns = {
+  id: instructors.id,
+  lastName: instructors.lastName,
+  firstName: instructors.firstName,
+  lastNameKana: instructors.lastNameKana,
+  firstNameKana: instructors.firstNameKana,
+  status: instructors.status,
+  notes: instructors.notes,
+  createdAt: instructors.createdAt,
+  updatedAt: instructors.updatedAt,
+};
 
 /**
  * Instructor CRUD の Hono ルート。
@@ -41,15 +53,7 @@ export const instructorsRoute = new Hono<{
 
     const rows = await db
       .select({
-        id: instructors.id,
-        lastName: instructors.lastName,
-        firstName: instructors.firstName,
-        lastNameKana: instructors.lastNameKana,
-        firstNameKana: instructors.firstNameKana,
-        status: instructors.status,
-        notes: instructors.notes,
-        createdAt: instructors.createdAt,
-        updatedAt: instructors.updatedAt,
+        ...instructorColumns,
         certId: certifications.id,
         certName: certifications.name,
         certShortName: certifications.shortName,
@@ -62,26 +66,18 @@ export const instructorsRoute = new Hono<{
       .where(eq(instructors.status, targetStatus));
 
     // JS 側で instructor ごとに certifications をグルーピングする（N+1 回避）
-    type InstructorListItem = {
-      id: string;
-      lastName: string;
-      firstName: string;
-      lastNameKana: string | null;
-      firstNameKana: string | null;
-      status: string;
-      notes: string | null;
-      createdAt: Date;
-      updatedAt: Date;
+    type InstructorRow = (typeof rows)[number];
+    type InstructorWithCertifications = Pick<InstructorRow, keyof typeof instructorColumns> & {
       certifications: Array<{
-        id: string;
-        name: string;
-        shortName: string;
-        isActive: boolean;
-        departmentCode: string;
+        id: NonNullable<InstructorRow['certId']>;
+        name: NonNullable<InstructorRow['certName']>;
+        shortName: NonNullable<InstructorRow['certShortName']>;
+        isActive: NonNullable<InstructorRow['certIsActive']>;
+        departmentCode: NonNullable<InstructorRow['certDepartmentCode']>;
       }>;
     };
 
-    const map = new Map<string, InstructorListItem>();
+    const map = new Map<string, InstructorWithCertifications>();
     for (const row of rows) {
       let existing = map.get(row.id);
       if (!existing) {
@@ -174,60 +170,36 @@ export const instructorsRoute = new Hono<{
     });
   })
   /** インストラクターを作成する（MANAGER 以上） */
-  .post(
-    '/',
-    requireAuth,
-    requireRole('MANAGER'),
-    validator('json', (value, c) => {
-      const parsed = createInstructorSchema.safeParse(value);
-      if (!parsed.success) {
-        return c.json({ message: parsed.error.message }, 400);
-      }
-      return parsed.data;
-    }),
-    async (c) => {
-      const input = c.req.valid('json');
-      const db = createDb(c.env.DB);
+  .post('/', requireAuth, requireRole('MANAGER'), jsonBody(createInstructorSchema), async (c) => {
+    const input = c.req.valid('json');
+    const db = createDb(c.env.DB);
 
-      const [created] = await db
-        .insert(instructors)
-        .values({
-          lastName: input.lastName,
-          firstName: input.firstName,
-          lastNameKana: input.lastNameKana ?? null,
-          firstNameKana: input.firstNameKana ?? null,
-          notes: input.notes ?? null,
-        })
-        .returning();
+    const [created] = await db
+      .insert(instructors)
+      .values({
+        lastName: input.lastName,
+        firstName: input.firstName,
+        lastNameKana: input.lastNameKana ?? null,
+        firstNameKana: input.firstNameKana ?? null,
+        notes: input.notes ?? null,
+      })
+      .returning();
 
-      if (!created) {
-        throw new HTTPException(500, { message: 'Failed to create instructor' });
-      }
-      return c.json(created, 201);
-    },
-  )
+    if (!created) {
+      throw new HTTPException(500, { message: 'Failed to create instructor' });
+    }
+    return c.json(created, 201);
+  })
   /** インストラクター情報を更新する（MANAGER 以上） */
   .patch(
     '/:id',
     requireAuth,
     requireRole('MANAGER'),
-    validator('json', (value, c) => {
-      const parsed = updateInstructorSchema.safeParse(value);
-      if (!parsed.success) {
-        return c.json({ message: parsed.error.message }, 400);
-      }
-      return parsed.data;
-    }),
+    jsonBody(updateInstructorSchema),
     async (c) => {
       const input = c.req.valid('json');
       const db = createDb(c.env.DB);
       const id = c.req.param('id');
-
-      const [existing] = await db.select().from(instructors).where(eq(instructors.id, id)).limit(1);
-
-      if (!existing) {
-        throw new HTTPException(404, { message: 'Instructor not found' });
-      }
 
       const [updated] = await db
         .update(instructors)
@@ -242,7 +214,7 @@ export const instructorsRoute = new Hono<{
         .returning();
 
       if (!updated) {
-        throw new HTTPException(500, { message: 'Failed to update instructor' });
+        throw new HTTPException(404, { message: 'Instructor not found' });
       }
       return c.json(updated);
     },
@@ -252,23 +224,11 @@ export const instructorsRoute = new Hono<{
     '/:id/change-status',
     requireAuth,
     requireRole('MANAGER'),
-    validator('json', (value, c) => {
-      const parsed = changeInstructorStatusSchema.safeParse(value);
-      if (!parsed.success) {
-        return c.json({ message: parsed.error.message }, 400);
-      }
-      return parsed.data;
-    }),
+    jsonBody(changeInstructorStatusSchema),
     async (c) => {
       const input = c.req.valid('json');
       const db = createDb(c.env.DB);
       const id = c.req.param('id');
-
-      const [existing] = await db.select().from(instructors).where(eq(instructors.id, id)).limit(1);
-
-      if (!existing) {
-        throw new HTTPException(404, { message: 'Instructor not found' });
-      }
 
       const [updated] = await db
         .update(instructors)
@@ -277,7 +237,7 @@ export const instructorsRoute = new Hono<{
         .returning();
 
       if (!updated) {
-        throw new HTTPException(500, { message: 'Failed to change instructor status' });
+        throw new HTTPException(404, { message: 'Instructor not found' });
       }
       return c.json(updated);
     },
@@ -287,13 +247,7 @@ export const instructorsRoute = new Hono<{
     '/:id/certifications',
     requireAuth,
     requireRole('MANAGER'),
-    validator('json', (value, c) => {
-      const parsed = assignCertificationSchema.safeParse(value);
-      if (!parsed.success) {
-        return c.json({ message: parsed.error.message }, 400);
-      }
-      return parsed.data;
-    }),
+    jsonBody(assignCertificationSchema),
     async (c) => {
       const input = c.req.valid('json');
       const db = createDb(c.env.DB);

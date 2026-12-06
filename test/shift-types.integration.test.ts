@@ -159,6 +159,18 @@ describe('GET /api/shift-types/:id', () => {
       envWith({}),
     );
     expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ message: 'ShiftType not found' });
+  });
+
+  it('更新項目がない空ボディは 400 を返す', async () => {
+    const token = await seedAdminToken();
+    const res = await app.request(
+      '/api/shift-types/nonexistent-id',
+      { method: 'PATCH', ...authJsonRequest(token, {}) },
+      envWith({}),
+    );
+
+    expect(res.status).toBe(400);
   });
 });
 
@@ -189,6 +201,7 @@ describe('PATCH /api/shift-types/:id', () => {
       envWith({}),
     );
     expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ message: 'ShiftType not found' });
   });
 
   it('空文字の name は 400 を返す', async () => {

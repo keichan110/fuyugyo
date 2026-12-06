@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
   certificationListSchema,
   certificationSchema,
+  createCertificationSchema,
 } from '../src/features/certifications/schema';
 import app from '../src/index';
 import { createDb } from '../src/server/db/client';
@@ -153,6 +154,48 @@ describe('GET /api/certifications', () => {
     expect(body).toHaveLength(1);
     expect(body[0]?.departmentCode).toBe(deptId1);
   });
+
+  it('departmentCode の空文字は未指定と同じ結果を返す', async () => {
+    const db = createDb(env.DB);
+    await db.insert(certifications).values({
+      departmentCode: 'ski',
+      name: 'スキー指導員',
+      shortName: '指導員',
+      organization: '全日本スキー連盟',
+    });
+    await db.insert(certifications).values({
+      departmentCode: 'snowboard',
+      name: 'スノーボードインストラクター',
+      shortName: 'SB-I',
+      organization: 'JSF',
+    });
+
+    const token = await seedManagerToken();
+    const [unspecified, empty] = await Promise.all([
+      app.request('/api/certifications', authHeader(token, { json: true }), envWith({})),
+      app.request(
+        '/api/certifications?departmentCode=',
+        authHeader(token, { json: true }),
+        envWith({}),
+      ),
+    ]);
+
+    expect(unspecified.status).toBe(200);
+    expect(empty.status).toBe(200);
+    expect(await empty.json()).toEqual(await unspecified.json());
+  });
+
+  it('不正な departmentCode クエリは共通の 400 を返す', async () => {
+    const token = await seedManagerToken();
+    const res = await app.request(
+      '/api/certifications?departmentCode=invalid',
+      authHeader(token, { json: true }),
+      envWith({}),
+    );
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ message: 'Invalid department code' });
+  });
 });
 
 describe('GET /api/certifications/:id', () => {
@@ -265,20 +308,24 @@ describe('POST /api/certifications', () => {
   it('バリデーションエラーは 400 を返す', async () => {
     const departmentCode = await seedDepartment();
     const token = await seedManagerToken();
+    const body = {
+      departmentCode,
+      name: '',
+      shortName: '指導員',
+      organization: '全日本スキー連盟',
+    };
     const res = await app.request(
       '/api/certifications',
       {
         method: 'POST',
-        ...authJsonRequest(token, {
-          departmentCode,
-          name: '',
-          shortName: '指導員',
-          organization: '全日本スキー連盟',
-        }),
+        ...authJsonRequest(token, body),
       },
       envWith({}),
     );
     expect(res.status).toBe(400);
+    const expected = createCertificationSchema.safeParse(body);
+    if (expected.success) throw new Error('不正な資格入力が通過しました');
+    expect(await res.json()).toEqual({ message: expected.error.message });
   });
 });
 
@@ -330,6 +377,7 @@ describe('PATCH /api/certifications/:id', () => {
       envWith({}),
     );
     expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ message: 'Certification not found' });
   });
 
   it('更新フィールドが1つもない空ボディは 400 を返す', async () => {
@@ -424,6 +472,7 @@ describe('POST /api/certifications/:id/deactivate', () => {
       envWith({}),
     );
     expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ message: 'Certification not found' });
   });
 
   it('MEMBER は 403 で拒否される', async () => {

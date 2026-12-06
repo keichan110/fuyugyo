@@ -2,7 +2,6 @@ import { and, asc, eq, gte, inArray, lte } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
-import { validator } from 'hono/validator';
 
 import { departmentCodeSchema } from '@/features/departments/schema';
 import { dateStringSchema } from '@/features/shifts/schema';
@@ -14,6 +13,7 @@ import { instructorAvailabilities, shiftAssignments, shifts } from '@/server/db/
 import { rethrowShiftWriteError } from '@/server/db/shift-writes';
 import { requireAuth, requireRole, type AuthVariables } from '@/server/middleware/auth';
 import type { Env } from '@/server/types';
+import { jsonBody } from '@/server/validate';
 
 import { countDays, loadAnswerStatus } from './answer-status/api';
 import { AVAILABILITY_STATUS_MAX_DAYS, updateMyAvailabilitiesSchema } from './schema';
@@ -88,81 +88,72 @@ export const availabilitiesRoute = new Hono<{ Bindings: Env; Variables: AuthVari
     });
   })
   /** 本人の申告を差分で更新する。全件を upsert し、未入力への解除は受け付けない。 */
-  .put(
-    '/me',
-    requireAuth,
-    validator('json', (value, c) => {
-      const parsed = updateMyAvailabilitiesSchema.safeParse(value);
-      if (!parsed.success) return c.json({ message: parsed.error.message }, 400);
-      return parsed.data;
-    }),
-    async (c) => {
-      const db = createDb(c.env.DB);
-      const instructorId = await resolveInstructorId(db, c.get('user').userId);
-      const input = c.req.valid('json');
-      const currentDate = scheduleToday();
-      const minimumDate = parseDate(currentDate);
-      const maximumDate = scheduleMaximumDate(currentDate);
+  .put('/me', requireAuth, jsonBody(updateMyAvailabilitiesSchema), async (c) => {
+    const db = createDb(c.env.DB);
+    const instructorId = await resolveInstructorId(db, c.get('user').userId);
+    const input = c.req.valid('json');
+    const currentDate = scheduleToday();
+    const minimumDate = parseDate(currentDate);
+    const maximumDate = scheduleMaximumDate(currentDate);
 
-      for (const change of input.changes) {
-        if (!isValidCalendarDate(change.date)) {
-          throw new HTTPException(400, { message: `${change.date} は実在しない日付です` });
-        }
-        if (change.date > maximumDate) {
-          throw new HTTPException(400, { message: `勤務可否は ${maximumDate} まで指定できます` });
-        }
-        if (parseDate(change.date) < minimumDate) {
-          throw new HTTPException(400, { message: '過去日の勤務可否は変更できません' });
-        }
+    for (const change of input.changes) {
+      if (!isValidCalendarDate(change.date)) {
+        throw new HTTPException(400, { message: `${change.date} は実在しない日付です` });
       }
-
-      const requestedDates = input.changes.map((change) => parseDate(change.date));
-      if (requestedDates.length > 0) {
-        const lockedRows = await db
-          .selectDistinct({ date: shifts.date })
-          .from(shiftAssignments)
-          .innerJoin(shifts, eq(shiftAssignments.shiftId, shifts.id))
-          .where(
-            and(
-              eq(shiftAssignments.instructorId, instructorId),
-              eq(shifts.status, 'PUBLISHED'),
-              inArray(shifts.date, requestedDates),
-            ),
-          );
-        if (lockedRows.length > 0) {
-          throw new HTTPException(409, {
-            message: '公開済みシフトに割り当てられた日の勤務可否は変更できません',
-          });
-        }
+      if (change.date > maximumDate) {
+        throw new HTTPException(400, { message: `勤務可否は ${maximumDate} まで指定できます` });
       }
-
-      const operations: BatchItem<'sqlite'>[] = input.changes.map((change) => {
-        const date = parseDate(change.date);
-        return db
-          .insert(instructorAvailabilities)
-          .values({
-            instructorId,
-            date,
-            type: change.type,
-            note: change.note?.trim() || null,
-          })
-          .onConflictDoUpdate({
-            target: [instructorAvailabilities.instructorId, instructorAvailabilities.date],
-            set: { type: change.type, note: change.note?.trim() || null },
-          });
-      });
-
-      const [first, ...rest] = operations;
-      if (first) {
-        try {
-          await db.batch([first, ...rest]);
-        } catch (error) {
-          rethrowShiftWriteError(error);
-        }
+      if (parseDate(change.date) < minimumDate) {
+        throw new HTTPException(400, { message: '過去日の勤務可否は変更できません' });
       }
-      return c.json({ updatedCount: input.changes.length });
-    },
-  )
+    }
+
+    const requestedDates = input.changes.map((change) => parseDate(change.date));
+    if (requestedDates.length > 0) {
+      const lockedRows = await db
+        .selectDistinct({ date: shifts.date })
+        .from(shiftAssignments)
+        .innerJoin(shifts, eq(shiftAssignments.shiftId, shifts.id))
+        .where(
+          and(
+            eq(shiftAssignments.instructorId, instructorId),
+            eq(shifts.status, 'PUBLISHED'),
+            inArray(shifts.date, requestedDates),
+          ),
+        );
+      if (lockedRows.length > 0) {
+        throw new HTTPException(409, {
+          message: '公開済みシフトに割り当てられた日の勤務可否は変更できません',
+        });
+      }
+    }
+
+    const operations: BatchItem<'sqlite'>[] = input.changes.map((change) => {
+      const date = parseDate(change.date);
+      return db
+        .insert(instructorAvailabilities)
+        .values({
+          instructorId,
+          date,
+          type: change.type,
+          note: change.note?.trim() || null,
+        })
+        .onConflictDoUpdate({
+          target: [instructorAvailabilities.instructorId, instructorAvailabilities.date],
+          set: { type: change.type, note: change.note?.trim() || null },
+        });
+    });
+
+    const [first, ...rest] = operations;
+    if (first) {
+      try {
+        await db.batch([first, ...rest]);
+      } catch (error) {
+        rethrowShiftWriteError(error);
+      }
+    }
+    return c.json({ updatedCount: input.changes.length });
+  })
   /**
    * 部門のインストラクターごとの未入力日を返す（MANAGER 以上）。
    * 集計は開始日と日本時間の当日の遅い方から始め、対象日がなければ countFrom を null にする。

@@ -1,7 +1,6 @@
 import { and, eq, isNotNull, isNull } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
-import { validator } from 'hono/validator';
 
 import { type UserRole } from '@/server/auth/jwt';
 import { toUserRole } from '@/server/auth/user';
@@ -11,6 +10,7 @@ import { instructors, users } from '@/server/db/schema';
 import { assignInstructorRichMenu, unlinkUserRichMenu } from '@/server/line/rich-menu';
 import { requireAuth, requireRole, type AuthVariables } from '@/server/middleware/auth';
 import type { Env } from '@/server/types';
+import { jsonBody } from '@/server/validate';
 
 import { changeRoleSchema, linkInstructorSchema } from './schema';
 import { canChangeUserStatus } from './status-policy';
@@ -102,13 +102,7 @@ export const usersRoute = new Hono<{
     '/:id/change-role',
     requireAuth,
     requireRole('ADMIN'),
-    validator('json', (value, c) => {
-      const parsed = changeRoleSchema.safeParse(value);
-      if (!parsed.success) {
-        return c.json({ message: parsed.error.message }, 400);
-      }
-      return parsed.data;
-    }),
+    jsonBody(changeRoleSchema),
     async (c) => {
       const input = c.req.valid('json');
       const db = createDb(c.env.DB);
@@ -119,16 +113,6 @@ export const usersRoute = new Hono<{
         throw new HTTPException(400, { message: 'Cannot change your own role' });
       }
 
-      const [existing] = await db
-        .select({ id: users.id })
-        .from(users)
-        .where(eq(users.id, id))
-        .limit(1);
-
-      if (!existing) {
-        throw new HTTPException(404, { message: 'User not found' });
-      }
-
       const [updated] = await db
         .update(users)
         .set({ role: input.role })
@@ -136,7 +120,7 @@ export const usersRoute = new Hono<{
         .returning(userColumns);
 
       if (!updated) {
-        throw new HTTPException(500, { message: 'Failed to change role' });
+        throw new HTTPException(404, { message: 'User not found' });
       }
       return c.json(updated);
     },
@@ -172,13 +156,7 @@ export const usersRoute = new Hono<{
     '/:id/link-instructor',
     requireAuth,
     requireRole('MANAGER'),
-    validator('json', (value, c) => {
-      const parsed = linkInstructorSchema.safeParse(value);
-      if (!parsed.success) {
-        return c.json({ message: parsed.error.message }, 400);
-      }
-      return parsed.data;
-    }),
+    jsonBody(linkInstructorSchema),
     async (c) => {
       const input = c.req.valid('json');
       const db = createDb(c.env.DB);

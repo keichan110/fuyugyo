@@ -101,6 +101,7 @@ describe('GET /api/department-shift-types/:departmentCode', () => {
       envWith({}),
     );
     expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ message: 'Invalid department code' });
   });
 });
 

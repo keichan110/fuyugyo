@@ -1,12 +1,12 @@
 import { eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
-import { validator } from 'hono/validator';
 
 import { createDb } from '@/server/db/client';
 import { departmentShiftTypes, shiftTypes } from '@/server/db/schema';
 import { requireAuth, requireRole, type AuthVariables } from '@/server/middleware/auth';
 import type { Env } from '@/server/types';
+import { jsonBody } from '@/server/validate';
 
 import { updateShiftTypeSchema } from './schema';
 
@@ -65,44 +65,22 @@ export const shiftTypesRoute = new Hono<{
     return c.json(row);
   })
   /** シフト種別名または有効状態を更新する（ADMIN） */
-  .patch(
-    '/:id',
-    requireAuth,
-    requireRole('ADMIN'),
-    validator('json', (value, c) => {
-      const parsed = updateShiftTypeSchema.safeParse(value);
-      if (!parsed.success) {
-        return c.json({ message: parsed.error.message }, 400);
-      }
-      return parsed.data;
-    }),
-    async (c) => {
-      const input = c.req.valid('json');
-      const db = createDb(c.env.DB);
+  .patch('/:id', requireAuth, requireRole('ADMIN'), jsonBody(updateShiftTypeSchema), async (c) => {
+    const input = c.req.valid('json');
+    const db = createDb(c.env.DB);
 
-      const [existing] = await db
-        .select()
-        .from(shiftTypes)
-        .where(eq(shiftTypes.id, c.req.param('id')))
-        .limit(1);
+    const changes = {
+      ...(input.name === undefined ? {} : { name: input.name }),
+      ...(input.isActive === undefined ? {} : { isActive: input.isActive }),
+    };
+    const [updated] = await db
+      .update(shiftTypes)
+      .set(changes)
+      .where(eq(shiftTypes.id, c.req.param('id')))
+      .returning();
 
-      if (!existing) {
-        throw new HTTPException(404, { message: 'ShiftType not found' });
-      }
-
-      const changes = {
-        ...(input.name === undefined ? {} : { name: input.name }),
-        ...(input.isActive === undefined ? {} : { isActive: input.isActive }),
-      };
-      const [updated] = await db
-        .update(shiftTypes)
-        .set(changes)
-        .where(eq(shiftTypes.id, c.req.param('id')))
-        .returning();
-
-      if (!updated) {
-        throw new HTTPException(500, { message: 'Failed to update shift type' });
-      }
-      return c.json(updated);
-    },
-  );
+    if (!updated) {
+      throw new HTTPException(404, { message: 'ShiftType not found' });
+    }
+    return c.json(updated);
+  });

@@ -1,9 +1,8 @@
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
-import { validator } from 'hono/validator';
 
-import { departmentCodeSchema } from '@/features/departments/schema';
+import type { DepartmentCode } from '@/features/departments/schema';
 import { createDb } from '@/server/db/client';
 import {
   certificationRequirements,
@@ -12,21 +11,14 @@ import {
 } from '@/server/db/schema';
 import { requireAuth, requireRole, type AuthVariables } from '@/server/middleware/auth';
 import type { Env } from '@/server/types';
+import { jsonBody, parseDepartmentCode } from '@/server/validate';
 
 import { certificationRequirementUpdateSchema } from './schema';
 import { normalizeTierRanks } from './tier-ranks';
 
-function validateDepartmentCode(value: string): ReturnType<typeof departmentCodeSchema.parse> {
-  const parsed = departmentCodeSchema.safeParse(value);
-  if (!parsed.success) {
-    throw new HTTPException(400, { message: 'Invalid department code' });
-  }
-  return parsed.data;
-}
-
 async function findFrame(
   db: ReturnType<typeof createDb>,
-  departmentCode: ReturnType<typeof departmentCodeSchema.parse>,
+  departmentCode: DepartmentCode,
   shiftTypeId: string,
 ) {
   const [frame] = await db
@@ -68,7 +60,7 @@ export const certificationRequirementsRoute = new Hono<{
   Variables: AuthVariables;
 }>()
   .get('/:departmentCode/:shiftTypeId', requireAuth, requireRole('ADMIN'), async (c) => {
-    const departmentCode = validateDepartmentCode(c.req.param('departmentCode'));
+    const departmentCode = parseDepartmentCode(c.req.param('departmentCode'));
     const db = createDb(c.env.DB);
     const frame = await findFrame(db, departmentCode, c.req.param('shiftTypeId'));
 
@@ -78,15 +70,9 @@ export const certificationRequirementsRoute = new Hono<{
     '/:departmentCode/:shiftTypeId',
     requireAuth,
     requireRole('ADMIN'),
-    validator('json', (value, c) => {
-      const parsed = certificationRequirementUpdateSchema.safeParse(value);
-      if (!parsed.success) {
-        return c.json({ message: parsed.error.message }, 400);
-      }
-      return parsed.data;
-    }),
+    jsonBody(certificationRequirementUpdateSchema),
     async (c) => {
-      const departmentCode = validateDepartmentCode(c.req.param('departmentCode'));
+      const departmentCode = parseDepartmentCode(c.req.param('departmentCode'));
       const input = c.req.valid('json');
       const db = createDb(c.env.DB);
       const frame = await findFrame(db, departmentCode, c.req.param('shiftTypeId'));

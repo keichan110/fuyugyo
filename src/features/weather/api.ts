@@ -1,6 +1,5 @@
 import { and, desc, eq, gte, lt } from 'drizzle-orm';
 import { Hono } from 'hono';
-import { validator } from 'hono/validator';
 
 import { createDb } from '@/server/db/client';
 import {
@@ -11,6 +10,7 @@ import {
 } from '@/server/db/schema';
 import { requireAuth, requireRole, type AuthVariables } from '@/server/middleware/auth';
 import type { Env } from '@/server/types';
+import { jsonBody, queryParams } from '@/server/validate';
 
 import { jstDateString, jstMidnightToUtc, summarizeDay, type StepRow } from './daily';
 import {
@@ -48,13 +48,7 @@ export const weatherRoute = new Hono<{
     '/point',
     requireAuth,
     requireRole('ADMIN'),
-    validator('json', (value, c) => {
-      const parsed = updateWeatherPointSchema.safeParse(value);
-      if (!parsed.success) {
-        return c.json({ message: parsed.error.message }, 400);
-      }
-      return parsed.data;
-    }),
+    jsonBody(updateWeatherPointSchema),
     async (c) => {
       const input = c.req.valid('json');
       const db = createDb(c.env.DB);
@@ -162,47 +156,36 @@ export const weatherRoute = new Hono<{
    * 指定日（JST 0:00〜24:00）に開始するステップを時刻順に返す（ログイン済みなら全ロール）。
    * 日別行の展開表示用。地点未登録なら空配列。
    */
-  .get(
-    '/steps',
-    requireAuth,
-    validator('query', (value, c) => {
-      const parsed = weatherStepsQuerySchema.safeParse(value);
-      if (!parsed.success) {
-        return c.json({ message: parsed.error.message }, 400);
-      }
-      return parsed.data;
-    }),
-    async (c) => {
-      const { date } = c.req.valid('query');
-      const db = createDb(c.env.DB);
-      const [point] = await db
-        .select()
-        .from(weatherPoints)
-        .where(eq(weatherPoints.id, WEATHER_POINT_ID))
-        .limit(1);
-      if (!point) return c.json({ steps: [] });
+  .get('/steps', requireAuth, queryParams(weatherStepsQuerySchema), async (c) => {
+    const { date } = c.req.valid('query');
+    const db = createDb(c.env.DB);
+    const [point] = await db
+      .select()
+      .from(weatherPoints)
+      .where(eq(weatherPoints.id, WEATHER_POINT_ID))
+      .limit(1);
+    if (!point) return c.json({ steps: [] });
 
-      const from = jstMidnightToUtc(date);
-      const to = new Date(from.getTime() + 24 * 60 * 60 * 1000);
-      const rows = await db
-        .select({
-          time: weatherSteps.time,
-          stepHours: weatherSteps.stepHours,
-          condition: weatherSteps.condition,
-          temperatureC: weatherSteps.temperatureC,
-          precipitationMm: weatherSteps.precipitationMm,
-          windSpeedMs: weatherSteps.windSpeedMs,
-        })
-        .from(weatherSteps)
-        .where(
-          and(
-            eq(weatherSteps.pointId, point.id),
-            eq(weatherSteps.source, WEATHER_SOURCE),
-            gte(weatherSteps.time, from),
-            lt(weatherSteps.time, to),
-          ),
-        )
-        .orderBy(weatherSteps.time);
-      return c.json({ steps: rows });
-    },
-  );
+    const from = jstMidnightToUtc(date);
+    const to = new Date(from.getTime() + 24 * 60 * 60 * 1000);
+    const rows = await db
+      .select({
+        time: weatherSteps.time,
+        stepHours: weatherSteps.stepHours,
+        condition: weatherSteps.condition,
+        temperatureC: weatherSteps.temperatureC,
+        precipitationMm: weatherSteps.precipitationMm,
+        windSpeedMs: weatherSteps.windSpeedMs,
+      })
+      .from(weatherSteps)
+      .where(
+        and(
+          eq(weatherSteps.pointId, point.id),
+          eq(weatherSteps.source, WEATHER_SOURCE),
+          gte(weatherSteps.time, from),
+          lt(weatherSteps.time, to),
+        ),
+      )
+      .orderBy(weatherSteps.time);
+    return c.json({ steps: rows });
+  });

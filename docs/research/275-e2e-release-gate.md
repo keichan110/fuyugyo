@@ -142,7 +142,7 @@ D1 migrations applyは、失敗したmigrationを戻す一方、それ以前に�
 - 空DBへ全migrationを適用する試験に加え、前回リリース相当のスキーマ+合成既存データへ新migrationを適用し、ID・割当・公開状態・外部キー・データを維持する。
 - 新スキーマに対する旧コードの読取/書込と、新コードの読取/書込を検証する。nullable/defaultのない必須列追加、rename/drop、triggerによる旧書込拒否は個別レビューする。
 - 破壊的変更はexpand/contractで分割する。各段階と部分適用後の状態も旧コードが利用できることを確認する。データ量による時間/制限はローカル少量fixtureでは保証しない。
-- 既存`test/shift-publication-migration.test.ts`は特定migrationのSQLを別名テーブルへ適用し既存行保持を検証している。良い先例だが、実履歴全体・旧アプリ互換性を網羅した試験ではない。
+- 既存`test/shift-publication-migration.workers.test.ts`は特定migrationのSQLを別名テーブルへ適用し既存行保持を検証している。良い先例だが、実履歴全体・旧アプリ互換性を網羅した試験ではない。
 
 Worker rollbackとDB復元は別操作。Cloudflareはbinding変更等でrollbackを制限する場合がある。DBをTime Travelで戻す際には復元時点以降の書込みへの影響を判断する。E2E合格をrollback可能性の保証にしない。[Workers rollbacks](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/)、[D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/)
 

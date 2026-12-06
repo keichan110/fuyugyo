@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 
 import {
   Affix,
@@ -55,7 +55,6 @@ export function ShiftAgendaViewer({ date, onVisibleDateChange }: ShiftAgendaView
   const [showMineOnly, setShowMineOnly] = useState(false);
   const [printMonth, setPrintMonth] = useState<string | null>(null);
   const me = useMe();
-  const [scroll, scrollTo] = useWindowScroll();
   const myInstructorId = me.data?.instructorId ?? null;
   const effectiveShowMineOnly = showMineOnly && myInstructorId !== null;
   const future = useShiftAgendaFuture(initialDateRef.current, departmentCode ?? undefined);
@@ -72,6 +71,10 @@ export function ShiftAgendaViewer({ date, onVisibleDateChange }: ShiftAgendaView
   );
   const firstDate = days[0]?.date ?? initialDateRef.current;
 
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = future;
+
+  // 未来側の続読用。取得状態の変化で監視を張り直すことで、番兵が画面内に留まっていても次ページへ進める。
+  // departmentCode は部門切り替え時に監視を更新するためだけの依存。
   useEffect(() => {
     const sentinel = sentinelRef.current;
     if (!sentinel) {
@@ -80,13 +83,18 @@ export function ShiftAgendaViewer({ date, onVisibleDateChange }: ShiftAgendaView
 
     const observer = new IntersectionObserver((entries) => {
       const entry = entries[0];
-      if (entry?.isIntersecting && future.hasNextPage && !future.isFetchingNextPage) {
-        void future.fetchNextPage();
+      if (entry?.isIntersecting && hasNextPage && !isFetchingNextPage) {
+        void fetchNextPage();
       }
     });
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [future]);
+  }, [departmentCode, hasNextPage, isFetchingNextPage, fetchNextPage]);
+
+  // 親の再描画で変わりうるコールバックは Observer に持ち込まず、常に最新のものを呼ぶ
+  const notifyVisibleDate = useEffectEvent((nextDate: string) => {
+    onVisibleDateChange(nextDate);
+  });
 
   useEffect(() => {
     const elements = Array.from(document.querySelectorAll<HTMLElement>('[data-agenda-date]'));
@@ -102,7 +110,7 @@ export function ShiftAgendaViewer({ date, onVisibleDateChange }: ShiftAgendaView
         const nextDate = visible?.target.getAttribute('data-agenda-date');
         if (nextDate && nextDate !== lastVisibleDateRef.current) {
           lastVisibleDateRef.current = nextDate;
-          onVisibleDateChange(nextDate);
+          notifyVisibleDate(nextDate);
         }
       },
       { threshold: [0.35, 0.7] },
@@ -112,7 +120,7 @@ export function ShiftAgendaViewer({ date, onVisibleDateChange }: ShiftAgendaView
       observer.observe(element);
     }
     return () => observer.disconnect();
-  }, [filteredDays, onVisibleDateChange]);
+  }, [filteredDays]);
 
   const loadPast = async () => {
     setIsLoadingPast(true);
@@ -228,29 +236,41 @@ export function ShiftAgendaViewer({ date, onVisibleDateChange }: ShiftAgendaView
 
       <ShiftPrintDialog month={printMonth} onClose={() => setPrintMonth(null)} />
 
-      <Affix
-        className={classes.backToTop}
-        position={{
-          bottom:
-            'calc(20px + max(var(--mobile-navigation-visible-offset, var(--app-shell-footer-offset, 0px)), env(safe-area-inset-bottom, 0px)))',
-          right: 20,
-        }}
-      >
-        <Transition transition="fade" mounted={scroll.y > 240}>
-          {(transitionStyles) => (
-            <AppButton
-              intent="secondary"
-              size="xs"
-              radius="xl"
-              style={transitionStyles}
-              onClick={() => scrollTo({ y: 0 })}
-            >
-              ↑ 上へ戻る
-            </AppButton>
-          )}
-        </Transition>
-      </Affix>
+      <BackToTopButton />
     </>
+  );
+}
+
+/**
+ * 「↑ 上へ戻る」の固定ボタン。
+ * スクロール位置はここだけが購読し、一覧や親の再描画を起こさないようにする。
+ */
+function BackToTopButton() {
+  const [scroll, scrollTo] = useWindowScroll();
+
+  return (
+    <Affix
+      className={classes.backToTop}
+      position={{
+        bottom:
+          'calc(20px + max(var(--mobile-navigation-visible-offset, var(--app-shell-footer-offset, 0px)), env(safe-area-inset-bottom, 0px)))',
+        right: 20,
+      }}
+    >
+      <Transition transition="fade" mounted={scroll.y > 240}>
+        {(transitionStyles) => (
+          <AppButton
+            intent="secondary"
+            size="xs"
+            radius="xl"
+            style={transitionStyles}
+            onClick={() => scrollTo({ y: 0 })}
+          >
+            ↑ 上へ戻る
+          </AppButton>
+        )}
+      </Transition>
+    </Affix>
   );
 }
 
@@ -283,7 +303,7 @@ function measurePrintTargetMonth(fallbackDate: string): string {
   );
 }
 
-/** シフトイベントに付随するペイロード（AgendaView は payload を汎用型で扱うため renderEvent 内で参照する） */
+/** シフトイベントに付随するペイロード（イベント ID から引いて renderEvent 内で参照する） */
 type ShiftEventPayload =
   | { kind: 'shift'; shift: ShiftViewItem; includesMe: boolean }
   | { kind: 'weather'; day: DaySummary };
@@ -303,30 +323,41 @@ function groupDaysByMonth(days: ShiftAgendaDay[]): Map<string, ShiftAgendaDay[]>
   return byMonth;
 }
 
+/** 1か月分の AgendaView に渡すイベントと、イベント ID から引ける payload */
+type MonthEvents = {
+  month: string;
+  events: ScheduleEventData[];
+  payloads: Map<ScheduleEventData['id'], ShiftEventPayload>;
+};
+
 /**
  * 稼働日配列を AgendaView 用の終日イベント配列へ変換する。
  * シフトは時刻を持たないため、当日 0時〜翌日 0時の終日イベントとして表現する。
+ * payload は AgendaView 経由では参照同一性に頼れないため、イベント ID をキーにした Map で別に返す。
  */
 function buildMonthEvents(
+  month: string,
   days: ShiftAgendaDay[],
   myInstructorId: string | null,
   weatherByDate: ReadonlyMap<string, DaySummary>,
-): ScheduleEventData<ShiftEventPayload>[] {
-  const events: ScheduleEventData<ShiftEventPayload>[] = [];
+): MonthEvents {
+  const events: ScheduleEventData[] = [];
+  const payloads = new Map<ScheduleEventData['id'], ShiftEventPayload>();
   for (const day of days) {
     const weather = weatherByDate.get(day.date);
     // 天気行は同日の先頭に出す。AgendaView は開始時刻→長さの順に安定ソートするため、
     // シフトと同じ開始・終了で先に push しておけば先頭に残る。
     // シフトのない日に追加すると天気だけの日付が生まれるため、稼働日のみ対象にする。
     if (weather && day.shifts.length > 0) {
+      const id = `weather-${day.date}`;
       events.push({
-        id: `weather-${day.date}`,
+        id,
         title: '天気',
         color: 'gray',
         start: `${day.date} 00:00:00`,
         end: `${addDays(day.date, 1)} 00:00:00`,
-        payload: { kind: 'weather', day: weather },
       });
+      payloads.set(id, { kind: 'weather', day: weather });
     }
     for (const shift of day.shifts) {
       events.push({
@@ -336,36 +367,46 @@ function buildMonthEvents(
         end: `${addDays(shift.date, 1)} 00:00:00`,
         // AgendaView の左端バーで部門を判別できるよう、部門固有の色を使う。
         color: getDepartmentAppearance(shift.department.code, shift.department.name).color,
-        payload: {
-          kind: 'shift',
-          shift,
-          includesMe: containsInstructorAssignment(shift, myInstructorId),
-        },
+      });
+      payloads.set(shift.id, {
+        kind: 'shift',
+        shift,
+        includesMe: containsInstructorAssignment(shift, myInstructorId),
       });
     }
   }
-  return events;
+  return { month, events, payloads };
 }
 
-function AgendaDayList({
+/**
+ * 月ごとの AgendaView を並べる一覧。
+ * memo 化して、日付通知や印刷ダイアログなど入力が変わらない親の再描画では更新しない。
+ */
+const AgendaDayList = memo(function AgendaDayList({
   days,
   myInstructorId,
 }: {
   days: ShiftAgendaDay[];
   myInstructorId: string | null;
 }) {
-  const monthGroups = groupDaysByMonth(days);
   const weatherByDate = useWeatherByDate();
+  const monthEvents = useMemo(
+    () =>
+      Array.from(groupDaysByMonth(days), ([month, monthDays]) =>
+        buildMonthEvents(month, monthDays, myInstructorId, weatherByDate),
+      ),
+    [days, myInstructorId, weatherByDate],
+  );
 
   return (
     <Stack gap="sm">
-      {Array.from(monthGroups, ([month, monthDays]) => (
+      {monthEvents.map(({ month, events, payloads }) => (
         <Fragment key={month}>
           <MonthHeader month={month} />
           <AgendaView
             rangeStart={`${month}-01`}
             rangeEnd={lastDateOfMonth(month)}
-            events={buildMonthEvents(monthDays, myInstructorId, weatherByDate)}
+            events={events}
             mode="static"
             dateHeaderFormat={(date) => shortDateLabel(date.slice(0, 10))}
             styles={{ agendaViewHeader: { display: 'none' } }}
@@ -374,9 +415,11 @@ function AgendaDayList({
               agendaViewDateGroup: classes.agendaDateGroup,
             }}
             renderEvent={(event, props) => {
-              // AgendaView の payload は汎用型のため、ここで自前の型へ絞り込む
-              // （events はこのコンポーネント自身が組み立てているため安全）
-              const payload = event.payload as ShiftEventPayload;
+              // 同じ月の Map から ID で引く。見つからないイベントは描画しない（RenderEvent は要素を要求するため空の Fragment）
+              const payload = payloads.get(event.id);
+              if (!payload) {
+                return <Fragment />;
+              }
               if (payload.kind === 'weather') {
                 // 天気行は開閉だけの行のため、AgendaView の click 等は引き継がず見た目の props だけ使う
                 return (
@@ -416,7 +459,7 @@ function AgendaDayList({
       ))}
     </Stack>
   );
-}
+});
 
 function MonthHeader({ month }: { month: string }) {
   return (

@@ -872,3 +872,203 @@ describe('確認後の競合割り込みと409変換（決定論的な割り込�
     expect(rethrown).not.toBeInstanceOf(HTTPException);
   });
 });
+
+/** `batch` の呼び出し回数を数えつつ実 D1 へ委譲する D1 ラッパー */
+function countBatches(db: D1Database) {
+  let batches = 0;
+  const wrapped: D1Database = {
+    prepare: (query) => db.prepare(query),
+    batch: async (statements) => {
+      batches += 1;
+      return await db.batch(statements);
+    },
+    exec: (query) => db.exec(query),
+    withSession: (constraintOrBookmark) => db.withSession(constraintOrBookmark),
+    dump: () => db.dump(),
+  };
+  return { db: wrapped, batchCount: () => batches };
+}
+
+describe('公開件数・バッチ実行・重複検出・後段の公開再評価', () => {
+  const requestJson = (path: string, token: string, body: unknown, bound: D1Database) =>
+    Promise.resolve(
+      app.request(
+        `/api/${path}`,
+        {
+          method: 'PUT',
+          headers: { cookie: `auth-token=${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        },
+        { ...env, DB: bound },
+      ),
+    );
+
+  it('公開: 状態が実際に変わる枠だけを数え、同一状態と未保存の下書きは0件', async () => {
+    const { manager, instructorId, shiftTypeId, save } = await setup();
+    await save([{ date, instructorIds: [instructorId] }]);
+    const [saved] = await db.select().from(shifts);
+    if (!saved) throw new Error('枠なし');
+    const base = { month: '2027-01', departmentCode: 'ski', shiftTypeId, status: 'DRAFT' };
+
+    // 下書き→公開、未保存→公開は各1件。同一状態の置き換えと未保存→下書きは数えない
+    const mixed = await request('shifts/publication', manager, {
+      ...base,
+      dates: [
+        { date, status: 'PUBLISHED', expectedRevision: saved.revision },
+        { date: nextDate, status: 'PUBLISHED', expectedRevision: null },
+        { date: '2027-01-12', status: 'DRAFT', expectedRevision: null },
+      ],
+    });
+    expect(mixed.status).toBe(200);
+    expect(await mixed.json()).toEqual({ changedCount: 2 });
+
+    const rows = await db.select().from(shifts).orderBy(shifts.date);
+    const [first, second] = rows;
+    if (!first || !second) throw new Error('枠なし');
+    // 置き換えモードの同一状態（PUBLISHED→PUBLISHED）は0件。公開→下書きは1件
+    const replace = await request('shifts/publication', manager, {
+      ...base,
+      dates: [
+        { date, status: 'PUBLISHED', expectedRevision: first.revision },
+        { date: nextDate, status: 'DRAFT', expectedRevision: second.revision },
+      ],
+    });
+    expect(replace.status).toBe(200);
+    expect(await replace.json()).toEqual({ changedCount: 1 });
+  });
+
+  it('公開: 変更がなければ batch を実行せず、変更があれば1回だけ実行する', async () => {
+    const { manager, instructorId, shiftTypeId, save } = await setup();
+    await save([{ date, instructorIds: [instructorId] }]);
+    const [saved] = await db.select().from(shifts);
+    if (!saved) throw new Error('枠なし');
+    const body = (status: string) => ({
+      month: '2027-01',
+      departmentCode: 'ski',
+      shiftTypeId,
+      status,
+      dates: [{ date, expectedRevision: saved.revision }],
+    });
+
+    const none = countBatches(env.DB);
+    const unchanged = await requestJson('shifts/publication', manager, body('DRAFT'), none.db);
+    expect(unchanged.status).toBe(200);
+    expect(await unchanged.json()).toEqual({ changedCount: 0 });
+    expect(none.batchCount()).toBe(0);
+
+    const some = countBatches(env.DB);
+    const changed = await requestJson('shifts/publication', manager, body('PUBLISHED'), some.db);
+    expect(changed.status).toBe(200);
+    expect(await changed.json()).toEqual({ changedCount: 1 });
+    expect(some.batchCount()).toBe(1);
+  });
+
+  it('保存: 同種配列内の重複は、利用できない種別より先に重複として400にする', async () => {
+    const { manager } = await setup();
+    const [otherType] = await db.insert(shiftTypes).values({ name: '部門外' }).returning();
+    if (!otherType) throw new Error('種別作成失敗');
+
+    const response = await request('shifts/assignments', manager, {
+      month: '2027-01',
+      departmentCode: 'ski',
+      cells: [
+        { date, shiftTypeId: otherType.id, instructorIds: [] },
+        { date, shiftTypeId: otherType.id, instructorIds: [] },
+      ],
+      requirements: [],
+    });
+
+    expect(response.status).toBe(400);
+    expect(JSON.stringify(await response.json())).toContain('同じ枠が重複しています');
+  });
+
+  it('保存: 空の変更では batch を実行しない', async () => {
+    const { manager, shiftTypeId } = await setup();
+    const counter = countBatches(env.DB);
+    const response = await requestJson(
+      'shifts/assignments',
+      manager,
+      { month: '2027-01', departmentCode: 'ski', cells: [], requirements: [] },
+      counter.db,
+    );
+    expect(response.status).toBe(200);
+    expect(counter.batchCount()).toBe(0);
+    expect(shiftTypeId).toBeTruthy();
+  });
+
+  it('一覧: 先段の後に公開取り消しと割当変更が入っても、下書きの割当を返さない', async () => {
+    const { member, instructorId, save, publish } = await setup();
+    await save([{ date, instructorIds: [instructorId] }]);
+    expect((await publish([date])).status).toBe(200);
+    const [target] = await db.select().from(shifts);
+    if (!target) throw new Error('枠なし');
+
+    const [replacement] = await db
+      .insert(instructors)
+      .values({ lastName: '下書き', firstName: '花子', status: 'ACTIVE' })
+      .returning();
+    if (!replacement) throw new Error('変更後の担当者を作成できませんでした');
+
+    let interrupts = 0;
+    const originalPrepare = env.DB.prepare.bind(env.DB);
+    const wrapped: D1Database = {
+      prepare: (query) => {
+        const statement = originalPrepare(query);
+        // 後段の割当取得（割当の射影と shifts の JOIN を持つ SELECT）だけを対象にする
+        const isAssignmentLookup =
+          /^select "shift_assignments"\."shift_id", "shift_assignments"\."instructor_id" from "shift_assignments" inner join "shifts"/i.test(
+            query,
+          );
+        if (!isAssignmentLookup) return statement;
+        const interrupt = async () => {
+          if (interrupts > 0) return;
+          interrupts += 1;
+          await db.update(shifts).set({ status: 'DRAFT' }).where(eq(shifts.id, target.id));
+          await db
+            .update(shiftAssignments)
+            .set({ instructorId: replacement.id })
+            .where(eq(shiftAssignments.shiftId, target.id));
+        };
+        const wrapStatement = (inner: D1PreparedStatement): D1PreparedStatement => {
+          function raw<T = unknown[]>(options: { columnNames: true }): Promise<[string[], ...T[]]>;
+          function raw<T = unknown[]>(options?: { columnNames?: false }): Promise<T[]>;
+          async function raw(options?: { columnNames?: boolean }): Promise<unknown> {
+            await interrupt();
+            return options?.columnNames ? inner.raw({ columnNames: true }) : inner.raw();
+          }
+          return {
+            bind: (...values) => wrapStatement(inner.bind(...values)),
+            first: (columnName?: string) =>
+              interrupt().then(() => (columnName ? inner.first(columnName) : inner.first())),
+            run: () => interrupt().then(() => inner.run()),
+            all: () => interrupt().then(() => inner.all()),
+            raw,
+          };
+        };
+        return wrapStatement(statement);
+      },
+      batch: (statements) => env.DB.batch(statements),
+      exec: (query) => env.DB.exec(query),
+      withSession: (constraintOrBookmark) => env.DB.withSession(constraintOrBookmark),
+      dump: () => env.DB.dump(),
+    };
+
+    const response = await Promise.resolve(
+      app.request(
+        '/api/shifts?dateFrom=2027-01-01&dateTo=2027-01-31',
+        { headers: { cookie: `auth-token=${member}` } },
+        { ...env, DB: wrapped },
+      ),
+    );
+
+    expect(interrupts).toBe(1);
+    expect(response.status).toBe(200);
+    const list = shiftListSchema.parse(await response.json());
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({
+      id: target.id,
+      status: 'PUBLISHED',
+      assignedInstructorIds: [],
+    });
+  });
+});

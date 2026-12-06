@@ -17,7 +17,6 @@ import {
 import type { BatchItem } from 'drizzle-orm/batch';
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
-import { validator } from 'hono/validator';
 
 import {
   DEPARTMENT_LABELS,
@@ -30,6 +29,7 @@ import { resolveInstructorId } from '@/server/auth/resolve-instructor-id';
 import { selectInstructorIdsWithFrameCertification } from '@/server/db/certification-requirements';
 import { createDb } from '@/server/db/client';
 import type { Database } from '@/server/db/client';
+import { runBatch } from '@/server/db/run-batch';
 import {
   certificationRequirements,
   certifications,
@@ -50,7 +50,7 @@ import {
 import { requireAuth, requireRole, type AuthVariables } from '@/server/middleware/auth';
 import { readRateLimit } from '@/server/middleware/rate-limit';
 import type { Env } from '@/server/types';
-import { parseDepartmentCode } from '@/server/validate';
+import { jsonBody, parseDepartmentCode } from '@/server/validate';
 
 import { groupShiftsByWorkingDay, summarizeShifts } from './aggregators';
 import {
@@ -125,6 +125,16 @@ async function selectInChunks<T, R>(items: T[], query: (chunk: T[]) => Promise<R
   return rowsByChunk.flat();
 }
 
+/** キーごとの Set に値を追加する（Set がなければ作る）。 */
+function addToSetMap<K, V>(map: Map<K, Set<V>>, key: K, value: V): void {
+  const values = map.get(key);
+  if (values) {
+    values.add(value);
+  } else {
+    map.set(key, new Set([value]));
+  }
+}
+
 /**
  * 指定された Instructor ID が全て実在するかを検証する（N+1 なし）。
  * 空配列は常に true。ID が多い場合はバインドパラメータ上限を超えないようチャンク分割して問い合わせる。
@@ -144,16 +154,12 @@ async function allInstructorsExist(db: Database, ids: string[]): Promise<boolean
   return rowsByChunk.flat().length === uniqueIds.length;
 }
 
-/** 指定枠が資格要件を持つか、および枠 ID を取得する。 */
-async function findFrameQualificationRequirement(
+/** 部門で利用できるシフト種別の枠 ID を取得する。利用できなければ undefined。 */
+async function findFrameId(
   db: Database,
   departmentCode: string,
   shiftTypeId: string,
-): Promise<{
-  frameId: string;
-  certificationTiers: Array<{ certificationId: string; tierRank: number }>;
-  isRequired: boolean;
-}> {
+): Promise<string | undefined> {
   const [frame] = await db
     .select({ id: departmentShiftTypes.id })
     .from(departmentShiftTypes)
@@ -164,8 +170,22 @@ async function findFrameQualificationRequirement(
       ),
     )
     .limit(1);
+  return frame?.id;
+}
 
-  if (!frame) {
+/** 指定枠が資格要件を持つか、および枠 ID を取得する。 */
+async function findFrameQualificationRequirement(
+  db: Database,
+  departmentCode: string,
+  shiftTypeId: string,
+): Promise<{
+  frameId: string;
+  certificationTiers: Array<{ certificationId: string; tierRank: number }>;
+  isRequired: boolean;
+}> {
+  const frameId = await findFrameId(db, departmentCode, shiftTypeId);
+
+  if (!frameId) {
     throw new HTTPException(400, { message: '部門で利用できないシフト種別が含まれています' });
   }
 
@@ -175,13 +195,13 @@ async function findFrameQualificationRequirement(
       tierRank: certificationRequirements.tierRank,
     })
     .from(certificationRequirements)
-    .where(eq(certificationRequirements.departmentShiftTypeId, frame.id))
+    .where(eq(certificationRequirements.departmentShiftTypeId, frameId))
     .orderBy(
       asc(certificationRequirements.tierRank),
       asc(certificationRequirements.certificationId),
     );
 
-  return { frameId: frame.id, certificationTiers, isRequired: certificationTiers.length > 0 };
+  return { frameId, certificationTiers, isRequired: certificationTiers.length > 0 };
 }
 
 /**
@@ -309,10 +329,15 @@ function sortAssignedInstructors(assigned: RankedAssignedInstructor[]): void {
   );
 }
 
+/** 公開済みの枠だけに限定する条件。 */
+function publishedStatusCondition(): SQL {
+  return eq(shifts.status, 'PUBLISHED');
+}
+
 /** 閲覧系は全ロール共通で公開済みかつ配置のある枠だけに限定する。 */
 function publishedShiftVisibility(db: Database): SQL | undefined {
   return and(
-    eq(shifts.status, 'PUBLISHED'),
+    publishedStatusCondition(),
     exists(
       db
         .select({ id: shiftAssignments.id })
@@ -1151,9 +1176,7 @@ async function loadAssignmentEditor(
     if (workDate.slice(0, 7) === targetMonth) {
       continue;
     }
-    const dates = outsideMonthDatesByInstructor.get(row.instructorId) ?? new Set<string>();
-    dates.add(workDate);
-    outsideMonthDatesByInstructor.set(row.instructorId, dates);
+    addToSetMap(outsideMonthDatesByInstructor, row.instructorId, workDate);
   }
 
   // 候補の最終形と競合一覧を、候補順に一度の走査で組み立てる。
@@ -1555,7 +1578,9 @@ export const shiftsRoute = new Hono<{
         })
         .from(shiftAssignments)
         .innerJoin(shifts, eq(shifts.id, shiftAssignments.shiftId))
-        .where(and(inArray(shiftAssignments.shiftId, chunk), publishedShiftVisibility(db))),
+        // 枠と割当は別クエリで読むため、間に公開取り消しが入っても下書きの割当を返さないよう、
+        // 公開状態だけをここで再評価する。各割当行自体が割当の存在を保証するので EXISTS は不要。
+        .where(and(inArray(shiftAssignments.shiftId, chunk), publishedStatusCondition())),
     );
 
     const assignedByShift = new Map<string, string[]>();
@@ -1632,11 +1657,7 @@ export const shiftsRoute = new Hono<{
     '/publication',
     requireAuth,
     requireRole('MANAGER'),
-    validator('json', (value, c) => {
-      const parsed = publishShiftsSchema.safeParse(value);
-      if (!parsed.success) return c.json({ message: parsed.error.message }, 400);
-      return parsed.data;
-    }),
+    jsonBody(publishShiftsSchema),
     async (c) => {
       const input = c.req.valid('json');
       validateWritableMonth(input.month);
@@ -1651,18 +1672,9 @@ export const shiftsRoute = new Hono<{
         });
       }
       const db = createDb(c.env.DB);
-      const available = await db
-        .select()
-        .from(departmentShiftTypes)
-        .where(
-          and(
-            eq(departmentShiftTypes.departmentCode, input.departmentCode),
-            eq(departmentShiftTypes.shiftTypeId, input.shiftTypeId),
-          ),
-        )
-        .limit(1);
-      if (available.length === 0)
+      if (!(await findFrameId(db, input.departmentCode, input.shiftTypeId))) {
         throw new HTTPException(400, { message: '部門で利用できないシフト種別です' });
+      }
       const savedRows = await db
         .select()
         .from(shifts)
@@ -1716,13 +1728,17 @@ export const shiftsRoute = new Hono<{
       const operations: BatchItem<'sqlite'>[] = [];
       const publishing: PublishingShift[] = [];
       const replacesStatuses = input.dates.some((item) => item.status !== undefined);
+      let changedCount = 0;
       for (const item of input.dates) {
         const saved = savedByDate.get(item.date);
         checkShiftRevision(saved, item.expectedRevision, item.expectedShiftId);
         const status = item.status ?? input.status;
+        // 実際に状態が変わる枠か。未保存の DRAFT は変更なし、未保存の PUBLISHED は変更ありとみなす。
+        const changesStatus = saved ? saved.status !== status : status === 'PUBLISHED';
         // 状態をまとめて揃える操作では変更不要の枠も検証し、途中の競合による範囲のずれを防ぐ。
-        if (!replacesStatuses && (saved?.status === status || (!saved && status === 'DRAFT')))
-          continue;
+        // ただし件数には含めない。
+        if (!replacesStatuses && !changesStatus) continue;
+        if (changesStatus) changedCount++;
         const guard = guardShiftWrite(
           db,
           {
@@ -1761,24 +1777,12 @@ export const shiftsRoute = new Hono<{
       operations.push(
         ...(await buildShiftPublicationNotificationInserts(db, input.departmentCode, publishing)),
       );
-      const [head, ...rest] = operations;
-      if (head) {
-        try {
-          await db.batch([head, ...rest]);
-        } catch (error) {
-          rethrowShiftWriteError(error);
-        }
+      try {
+        await runBatch(db, operations);
+      } catch (error) {
+        rethrowShiftWriteError(error);
       }
-      return c.json({
-        changedCount:
-          operations.length === 0
-            ? 0
-            : input.dates.filter(
-                (item) =>
-                  savedByDate.get(item.date)?.status !== (item.status ?? input.status) &&
-                  (savedByDate.has(item.date) || (item.status ?? input.status) === 'PUBLISHED'),
-              ).length,
-      });
+      return c.json({ changedCount });
     },
   )
   /**
@@ -1789,13 +1793,7 @@ export const shiftsRoute = new Hono<{
     '/assignments',
     requireAuth,
     requireRole('MANAGER'),
-    validator('json', (value, c) => {
-      const parsed = upsertMonthlyAssignmentsSchema.safeParse(value);
-      if (!parsed.success) {
-        return c.json({ message: parsed.error.message }, 400);
-      }
-      return parsed.data;
-    }),
+    jsonBody(upsertMonthlyAssignmentsSchema),
     async (c) => {
       const input = c.req.valid('json');
       validateWritableMonth(input.month);
@@ -1813,6 +1811,20 @@ export const shiftsRoute = new Hono<{
             message: `セルの日付 ${item.date} は対象月 ${input.month} の範囲外です`,
           });
         }
+      }
+
+      // 同じ配列内の重複は DB を読む前に拒否する。別配列の同じ枠は統合して保存する。
+      const cellsByKey = new Map(
+        input.cells.map((cell) => [`${cell.date}:${cell.shiftTypeId}`, cell]),
+      );
+      const requirementsByKey = new Map(
+        input.requirements.map((item) => [`${item.date}:${item.shiftTypeId}`, item]),
+      );
+      if (
+        cellsByKey.size !== input.cells.length ||
+        requirementsByKey.size !== input.requirements.length
+      ) {
+        throw new HTTPException(400, { message: '同じ枠が重複しています' });
       }
 
       if (input.cells.length === 0 && input.requirements.length === 0) {
@@ -1864,44 +1876,37 @@ export const shiftsRoute = new Hono<{
           ),
         );
 
-      const existingByKey = new Map<string, string>();
-      for (const row of existingRows) {
-        existingByKey.set(`${formatDate(row.date)}:${row.shiftTypeId}`, row.id);
-      }
+      const savedByKey = new Map(
+        existingRows.map((row) => [`${formatDate(row.date)}:${row.shiftTypeId}`, row]),
+      );
 
       // 既存ペアとの差分だけを資格要件の対象にする。これにより資格設定より前の
       // 割り当ては再保存・解除できる一方、新規に追加する無資格者だけを拒否できる。
-      const existingAssignmentRows = (
-        await Promise.all(
-          chunkArray(existingRows.map((row) => row.id)).map((chunk) =>
-            db
-              .select({
-                shiftId: shiftAssignments.shiftId,
-                instructorId: shiftAssignments.instructorId,
-              })
-              .from(shiftAssignments)
-              .where(inArray(shiftAssignments.shiftId, chunk)),
-          ),
-        )
-      ).flat();
+      const existingAssignmentRows = await selectInChunks(
+        existingRows.map((row) => row.id),
+        (chunk) =>
+          db
+            .select({
+              shiftId: shiftAssignments.shiftId,
+              instructorId: shiftAssignments.instructorId,
+            })
+            .from(shiftAssignments)
+            .where(inArray(shiftAssignments.shiftId, chunk)),
+      );
       const existingInstructorIdsByShiftId = new Map<string, Set<string>>();
       for (const row of existingAssignmentRows) {
-        const ids = existingInstructorIdsByShiftId.get(row.shiftId) ?? new Set<string>();
-        ids.add(row.instructorId);
-        existingInstructorIdsByShiftId.set(row.shiftId, ids);
+        addToSetMap(existingInstructorIdsByShiftId, row.shiftId, row.instructorId);
       }
 
-      const requiredFrameIds = new Set<string>();
-      for (const row of await db
+      const requiredFrameRows = await db
         .select({ frameId: certificationRequirements.departmentShiftTypeId })
         .from(certificationRequirements)
         .where(
           inArray(certificationRequirements.departmentShiftTypeId, [
             ...new Set(availableRows.map((row) => row.frameId)),
           ]),
-        )) {
-        requiredFrameIds.add(row.frameId);
-      }
+        );
+      const requiredFrameIds = new Set(requiredFrameRows.map((row) => row.frameId));
       const qualifiedInstructorIdsByFrameId = new Map(
         await Promise.all(
           [...requiredFrameIds].map(async (frameId): Promise<[string, Set<string>]> => [
@@ -1918,7 +1923,7 @@ export const shiftsRoute = new Hono<{
         if (!frameId || !requiredFrameIds.has(frameId)) {
           continue;
         }
-        const existingId = existingByKey.get(`${cell.date}:${cell.shiftTypeId}`);
+        const existingId = savedByKey.get(`${cell.date}:${cell.shiftTypeId}`)?.id;
         const existingInstructorIds = existingId
           ? (existingInstructorIdsByShiftId.get(existingId) ?? new Set<string>())
           : new Set<string>();
@@ -1942,21 +1947,6 @@ export const shiftsRoute = new Hono<{
       // D1 の batch API は全ステートメントが単一トランザクションで実行される。
       const batchOps: BatchItem<'sqlite'>[] = [];
 
-      const cellsByKey = new Map(
-        input.cells.map((cell) => [`${cell.date}:${cell.shiftTypeId}`, cell]),
-      );
-      const requirementsByKey = new Map(
-        input.requirements.map((item) => [`${item.date}:${item.shiftTypeId}`, item]),
-      );
-      if (
-        cellsByKey.size !== input.cells.length ||
-        requirementsByKey.size !== input.requirements.length
-      ) {
-        throw new HTTPException(400, { message: '同じ枠が重複しています' });
-      }
-      const savedByKey = new Map(
-        existingRows.map((row) => [`${formatDate(row.date)}:${row.shiftTypeId}`, row]),
-      );
       for (const key of new Set([...cellsByKey.keys(), ...requirementsByKey.keys()])) {
         const cell = cellsByKey.get(key);
         const requirement = requirementsByKey.get(key);
@@ -2006,19 +1996,8 @@ export const shiftsRoute = new Hono<{
         upsertedCount++;
       }
 
-      if (batchOps.length === 0) {
-        return c.json({ upsertedCount, deletedCount });
-      }
-
-      // 空でない配列を要求する db.batch のシグネチャに合わせるための narrowing。
-      // 直前に length > 0 を確認済み。
-      const [head, ...rest] = batchOps;
-      if (!head) {
-        return c.json({ upsertedCount, deletedCount });
-      }
-
       try {
-        await db.batch([head, ...rest]);
+        await runBatch(db, batchOps);
       } catch (err) {
         rethrowShiftWriteError(err);
       }

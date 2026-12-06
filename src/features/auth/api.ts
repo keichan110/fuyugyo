@@ -9,6 +9,7 @@ import {
   authCookieOptions,
   FRIEND_PROMPT_COOKIE,
   friendPromptCookieOptions,
+  isProductionEnv,
   SESSION_COOKIE,
   sessionCookieOptions,
 } from '@/server/auth/cookies';
@@ -37,11 +38,6 @@ import type { Env } from '@/server/types';
  * LINE OAuth による login → callback で JWT を発行し、logout・/me を提供する。
  * 認証系（login/callback）は CF Rate Limit を適用する。
  */
-
-/** 本番環境かどうかを APP_URL から判定する（HTTPS なら本番扱い） */
-function isProduction(env: Env): boolean {
-  return env.APP_URL.startsWith('https://');
-}
 
 /** `c.env` から LINE 設定を組み立てる */
 function lineConfig(env: Env): LineConfig {
@@ -272,7 +268,7 @@ export const authRoute = new Hono<{
       c,
       SESSION_COOKIE,
       JSON.stringify(session),
-      sessionCookieOptions(isProduction(c.env)),
+      sessionCookieOptions(isProductionEnv(c.env)),
     );
 
     const authUrl = buildLineAuthUrl(lineConfig(c.env), state, inviteToken);
@@ -359,12 +355,12 @@ export const authRoute = new Hono<{
       accessToken,
     );
     if (friendPrompt !== 'skip') {
-      setCookie(c, FRIEND_PROMPT_COOKIE, '1', friendPromptCookieOptions(isProduction(c.env)));
+      setCookie(c, FRIEND_PROMPT_COOKIE, '1', friendPromptCookieOptions(isProductionEnv(c.env)));
     }
     // JWT 発行 → Cookie に載せてログインセッションとする
     const token = await signJwt(toJwtPayload(result.user), c.env.JWT_SECRET, c.env.JWT_EXPIRES_IN);
     const maxAge = durationToSeconds(c.env.JWT_EXPIRES_IN);
-    setCookie(c, AUTH_COOKIE, token, authCookieOptions(maxAge, isProduction(c.env)));
+    setCookie(c, AUTH_COOKIE, token, authCookieOptions(maxAge, isProductionEnv(c.env)));
 
     if (friendPrompt === 'prompt') {
       // JWT は発行済みのまま、新しい state で認可をやり直す。再誘導の画面でキャンセルされても
@@ -381,7 +377,7 @@ export const authRoute = new Hono<{
         c,
         SESSION_COOKIE,
         JSON.stringify(nextSession),
-        sessionCookieOptions(isProduction(c.env)),
+        sessionCookieOptions(isProductionEnv(c.env)),
       );
       return c.redirect(
         buildLineAuthUrl(lineConfig(c.env), state, undefined, { forceConsent: true }),

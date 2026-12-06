@@ -1,5 +1,7 @@
 import { errors, jwtVerify, SignJWT } from 'jose';
 
+import { roleSchema, type Role } from '@/features/auth/schema';
+
 /**
  * ステートレス JWT の発行・検証。
  * KV セッションは持たず、JWT そのものがログインセッションとなる。
@@ -13,11 +15,8 @@ const JWT_AUDIENCE = 'fuyugyo-users';
 /** 発行時刻の比較で許容する時計差（秒）。有効期限と絶対期限は延長しない */
 const JWT_CLOCK_TOLERANCE_SECONDS = 5;
 
-/** 有効なユーザーロール（ADMIN > MANAGER > MEMBER の序列を持つ） */
-export const VALID_ROLES = ['ADMIN', 'MANAGER', 'MEMBER'] as const;
-
-/** ユーザーロール型 */
-export type UserRole = (typeof VALID_ROLES)[number];
+/** ユーザーロール型（定義元は auth/schema.ts の `Role`） */
+export type UserRole = Role;
 
 /** JWT ペイロード（ログインセッションの中身） */
 export type JwtPayload = {
@@ -72,22 +71,18 @@ export async function signJwt(
 export type JwtVerifyResult =
   { success: true; payload: JwtSession } | { success: false; error: string };
 
-/** role 値が UserRole か判定する */
-function isUserRole(value: unknown): value is UserRole {
-  return typeof value === 'string' && VALID_ROLES.includes(value as UserRole);
-}
-
 /**
  * jose の検証済みペイロードを型安全に `JwtSession` へ写す。
  * 型アサーションを避け、フィールドごとに型を確認する。
  * 既知のクレームだけを取り出すため、旧形式トークンに残る `lineUserId` などの余分なクレームは無視される。
  */
 function parsePayload(claims: Record<string, unknown>): JwtSession | null {
-  const { userId, displayName, role, isActive, iat, authTime } = claims;
+  const { userId, displayName, isActive, iat, authTime } = claims;
+  const role = roleSchema.safeParse(claims.role);
   if (
     typeof userId !== 'string' ||
     typeof displayName !== 'string' ||
-    !isUserRole(role) ||
+    !role.success ||
     typeof isActive !== 'boolean' ||
     typeof iat !== 'number' ||
     !Number.isSafeInteger(iat) ||
@@ -99,7 +94,7 @@ function parsePayload(claims: Record<string, unknown>): JwtSession | null {
   ) {
     return null;
   }
-  return { userId, displayName, role, isActive, iat, authTime };
+  return { userId, displayName, role: role.data, isActive, iat, authTime };
 }
 
 /**

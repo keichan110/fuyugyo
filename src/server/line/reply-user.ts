@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 
-import { VALID_ROLES } from '@/server/auth/jwt';
+import { roleSchema } from '@/features/auth/schema';
 import type { Database } from '@/server/db/client';
 import { users } from '@/server/db/schema';
 
@@ -35,6 +35,6 @@ export async function findLineReplyUser(
     .where(eq(users.lineUserId, lineUserId))
     .limit(1);
   // 未知のロールは MEMBER に読み替えず、返信しない
-  if (!user?.isActive || !VALID_ROLES.some((role) => role === user.role)) return null;
+  if (!user?.isActive || !roleSchema.safeParse(user.role).success) return null;
   return { userId: user.id, instructorId: user.instructorId };
 }

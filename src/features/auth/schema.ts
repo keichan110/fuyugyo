@@ -12,8 +12,7 @@ export type Role = z.infer<typeof roleSchema>;
 
 /**
  * ロールの序列。ADMIN > MANAGER > MEMBER。
- * クライアント側の表示制御用。サーバー側の判定は `server/auth/roles.ts` の同名ロジックを使う
- * （クライアントは ESLint 境界ルールにより `server/` 配下を import できないため）。
+ * 数値が大きいほど強い権限を表す。サーバー・クライアントの双方がこの定義を共有する。
  */
 const ROLE_HIERARCHY: Record<Role, number> = {
   ADMIN: 3,
@@ -21,7 +20,12 @@ const ROLE_HIERARCHY: Record<Role, number> = {
   MEMBER: 1,
 };
 
-/** `role` が `required` 以上の権限を持つか判定する（クライアント用） */
+/**
+ * `role` が `required` 以上の権限を持つか判定する。サーバーの認可とクライアントの表示制御で共通に使う。
+ *
+ * @param role - 判定対象のロール
+ * @param required - 要求する最低ロール
+ */
 export function hasMinimumRole(role: Role, required: Role): boolean {
   return ROLE_HIERARCHY[role] >= ROLE_HIERARCHY[required];
 }

@@ -1,6 +1,6 @@
-import { createFileRoute, Outlet, redirect } from '@tanstack/react-router';
+import { createFileRoute, Outlet } from '@tanstack/react-router';
 
-import { ensureAuthenticated } from '@/features/auth/auth-guard';
+import { requireAuthenticated } from '@/features/auth/auth-guard';
 
 /**
  * `/shifts` 配下の共通レイアウトルート。
@@ -9,14 +9,8 @@ import { ensureAuthenticated } from '@/features/auth/auth-guard';
  * - UI は `<Outlet />` のみで、ドメイン固有のレイアウトや Container は各子ルート側に持たせる
  */
 export const Route = createFileRoute('/shifts')({
-  beforeLoad: async ({ context, location }) => {
-    const result = await ensureAuthenticated(
-      context.queryClient,
-      location.pathname + location.searchStr,
-    );
-    if (!result.authenticated) {
-      throw redirect({ to: result.loginTo });
-    }
+  beforeLoad: async (args) => {
+    await requireAuthenticated(args);
   },
   component: ShiftsLayout,
 });

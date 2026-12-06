@@ -2,7 +2,7 @@ import { QueryClient } from '@tanstack/react-query';
 import { isRedirect } from '@tanstack/react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ensureAuthenticated, fetchMe, guardLoginPage } from '../src/features/auth/auth-guard';
+import { fetchMe, guardLoginPage, requireAuthenticated } from '../src/features/auth/auth-guard';
 import {
   getLineAutoLoginUrl,
   getLineLoginUrl,
@@ -68,7 +68,7 @@ async function runLoginGuard(userAgent: string, path: string, authenticated = fa
 }
 
 /** ガードが投げた redirect の options を返す。redirect でない例外は再送出し、投げられなければ失敗させる */
-async function catchRedirect(guard: Promise<void>) {
+async function catchRedirect(guard: Promise<unknown>) {
   try {
     await guard;
   } catch (error) {
@@ -78,6 +78,15 @@ async function catchRedirect(guard: Promise<void>) {
   throw new Error('redirect が投げられるはず');
 }
 
+/** redirect options の search から戻り先を取り出す */
+function redirectParam(options: { search?: unknown }): string {
+  const { search } = options;
+  if (typeof search === 'object' && search !== null && 'redirect' in search) {
+    if (typeof search.redirect === 'string') return search.redirect;
+  }
+  throw new Error('search.redirect が必要');
+}
+
 describe('ログインルートの認証ガード', () => {
   it('保護ページから OAuth まで元のパスとクエリを保持する', async () => {
     vi.stubGlobal(
@@ -85,10 +94,15 @@ describe('ログインルートの認証ガード', () => {
       vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 401 })),
     );
     const queryClient = new QueryClient();
-    const auth = await ensureAuthenticated(queryClient, '/shifts?date=2026-01');
-    expect(auth.authenticated).toBe(false);
-    if (auth.authenticated) throw new Error('未認証の遷移先が必要');
-    const options = await catchRedirect(runLoginGuard(lineUserAgent, auth.loginTo));
+    const guard = await catchRedirect(
+      requireAuthenticated({
+        context: { queryClient },
+        location: { pathname: '/shifts', searchStr: '?date=2026-01' },
+      }),
+    );
+    expect(guard.to).toBe('/login');
+    const params = new URLSearchParams({ redirect: redirectParam(guard) });
+    const options = await catchRedirect(runLoginGuard(lineUserAgent, `/login?${params}`));
     expect(options.href).toBe('/api/auth/line/login?redirect=%2Fshifts%3Fdate%3D2026-01');
     queryClient.clear();
   });

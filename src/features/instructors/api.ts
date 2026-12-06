@@ -2,8 +2,8 @@ import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 
+import { hasMinimumRole } from '@/features/auth/schema';
 import { resolveInstructorId } from '@/server/auth/resolve-instructor-id';
-import { hasMinimumRole } from '@/server/auth/roles';
 import { createDb } from '@/server/db/client';
 import { isUniqueViolation } from '@/server/db/errors';
 import { certifications, instructorCertifications, instructors } from '@/server/db/schema';

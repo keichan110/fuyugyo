@@ -6,6 +6,16 @@ import type { CookieOptions } from 'hono/utils/cookie';
  * `line-friend-prompted` が友だち追加の再誘導を行った記録。
  */
 
+/**
+ * 本番環境かどうかを APP_URL から判定する（HTTPS なら本番扱い）。
+ * Cookie の `secure` 属性を決めるため、認証 API と認証ミドルウェアで共有する。
+ *
+ * @param env - `APP_URL` を持つ環境変数
+ */
+export function isProductionEnv(env: { APP_URL: string }): boolean {
+  return env.APP_URL.startsWith('https://');
+}
+
 /** JWT を載せる Cookie 名 */
 export const AUTH_COOKIE = 'auth-token';
 /** OAuth state を一時保管する Cookie 名 */

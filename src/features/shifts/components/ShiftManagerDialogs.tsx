@@ -3,7 +3,7 @@ import { Group, Modal, NumberInput, Stack, Text } from '@mantine/core';
 import { AppButton } from '@/components/AppButton';
 import { MAX_REQUIRED_COUNT } from '@/features/shifts/schema';
 
-import { normalizeRequiredCountInput } from './required-count-input';
+import { createRequiredCountIsAllowed, normalizeRequiredCountInput } from './required-count-input';
 import type { useShiftManagerController } from './useShiftManagerController';
 
 type ShiftManagerDialogsProps = {
@@ -106,6 +106,7 @@ function RequiredCountInputs({
         min={0}
         max={MAX_REQUIRED_COUNT}
         clampBehavior="none"
+        isAllowed={createRequiredCountIsAllowed(onWeekdayChange)}
         value={weekday}
         onChange={(value) => onWeekdayChange(normalizeRequiredCountInput(value) ?? '')}
       />
@@ -116,6 +117,7 @@ function RequiredCountInputs({
         min={0}
         max={MAX_REQUIRED_COUNT}
         clampBehavior="none"
+        isAllowed={createRequiredCountIsAllowed(onWeekendHolidayChange)}
         value={weekendHoliday}
         onChange={(value) => onWeekendHolidayChange(normalizeRequiredCountInput(value) ?? '')}
       />

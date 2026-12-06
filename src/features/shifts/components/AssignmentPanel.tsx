@@ -34,7 +34,7 @@ import { groupAssignmentCandidates, type CandidateSortMode } from '../candidate-
 import { useShiftAssignmentEditor } from '../queries';
 import type { AvailableInstructor } from '../schema';
 import { calculateFairShare } from '../workload';
-import { normalizeRequiredCountInput } from './required-count-input';
+import { createRequiredCountIsAllowed, normalizeRequiredCountInput } from './required-count-input';
 import type { StagedCell } from './shift-manager-types';
 import classes from './ShiftManager.module.css';
 
@@ -205,6 +205,7 @@ export function AssignmentPanel({
         min={0}
         max={MAX_REQUIRED_COUNT}
         clampBehavior="none"
+        isAllowed={createRequiredCountIsAllowed(onRequiredCountChange)}
         disabled={readOnly || !requirementsReady}
         value={requiredCount ?? ''}
         onChange={(value) => onRequiredCountChange(normalizeRequiredCountInput(value))}

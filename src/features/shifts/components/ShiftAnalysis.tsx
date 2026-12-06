@@ -93,13 +93,13 @@ type ShiftAnalysisProps = {
 /** 月全体・選択枠・人ごとの配置を、未保存の編集と同じ現在案で確認する分析領域。 */
 export function ShiftAnalysis(props: ShiftAnalysisProps) {
   const opened = props.opened;
+  const { selectedCell, focusedInstructor } = props;
   const contentId = useId();
   const review = useMemo(
     () =>
       buildAssignmentReview({
         days: props.days,
         departmentCode: props.departmentCode,
-        shiftTypeId: props.activeShiftTypeId,
         assignmentsByDay: props.assignmentsByDay,
         savedAssignments: props.savedAssignments,
         stagedAssignments: props.stagedAssignments,
@@ -111,7 +111,6 @@ export function ShiftAnalysis(props: ShiftAnalysisProps) {
     [
       props.days,
       props.departmentCode,
-      props.activeShiftTypeId,
       props.assignmentsByDay,
       props.savedAssignments,
       props.stagedAssignments,
@@ -176,12 +175,10 @@ export function ShiftAnalysis(props: ShiftAnalysisProps) {
           <Tabs value={props.tab} onChange={props.onTabChange}>
             <Tabs.List>
               <Tabs.Tab value="month">月全体</Tabs.Tab>
-              {props.selectedCell && (
-                <Tabs.Tab value="slot">{shortDateLabel(props.selectedCell.date)}</Tabs.Tab>
+              {selectedCell && (
+                <Tabs.Tab value="slot">{shortDateLabel(selectedCell.date)}</Tabs.Tab>
               )}
-              {props.focusedInstructor && (
-                <Tabs.Tab value="person">{props.focusedInstructor.name}</Tabs.Tab>
-              )}
+              {focusedInstructor && <Tabs.Tab value="person">{focusedInstructor.name}</Tabs.Tab>}
             </Tabs.List>
             <Tabs.Panel value="month" pt="md">
               <Stack gap="md">
@@ -219,15 +216,15 @@ export function ShiftAnalysis(props: ShiftAnalysisProps) {
                 />
               </Stack>
             </Tabs.Panel>
-            {props.selectedCell && (
+            {selectedCell && (
               <Tabs.Panel value="slot" pt="md">
                 <SelectedSlotAnalysis
                   days={props.days}
                   navigationDisabled={props.navigationDisabled}
                   onChangeDate={props.onChangeDate}
                   onClearDate={props.onClearDate}
-                  selectedCell={props.selectedCell}
-                  review={review.find((day) => day.date === props.selectedCell?.date)}
+                  selectedCell={selectedCell}
+                  review={review.find((day) => day.date === selectedCell.date)}
                   assignmentsByDay={props.assignmentsByDay}
                   requiredByDay={props.requiredByDay}
                   compositionByDay={props.compositionByDay}
@@ -235,9 +232,9 @@ export function ShiftAnalysis(props: ShiftAnalysisProps) {
                 />
               </Tabs.Panel>
             )}
-            {props.focusedInstructor && (
+            {focusedInstructor && (
               <Tabs.Panel value="person" pt="md">
-                <InstructorPlacementAnalysis
+                <FocusedInstructorAnalysis
                   context={props.context}
                   onSelectInstructor={props.onSelectInstructor}
                   month={props.month}
@@ -246,7 +243,7 @@ export function ShiftAnalysis(props: ShiftAnalysisProps) {
                   savedAssignments={props.savedAssignments}
                   stagedAssignments={props.stagedAssignments}
                   streakBaseDate={props.streakBaseDate}
-                  focusedInstructor={props.focusedInstructor}
+                  focusedInstructor={focusedInstructor}
                   days={props.days}
                   assignmentsByDay={props.assignmentsByDay}
                   navigationDisabled={props.navigationDisabled}
@@ -264,7 +261,6 @@ export function ShiftAnalysis(props: ShiftAnalysisProps) {
 
 type SelectedSlotAnalysisProps = Pick<
   ShiftAnalysisProps,
-  | 'selectedCell'
   | 'days'
   | 'navigationDisabled'
   | 'onChangeDate'
@@ -273,7 +269,7 @@ type SelectedSlotAnalysisProps = Pick<
   | 'requiredByDay'
   | 'compositionByDay'
   | 'selectedDescription'
-> & { review: AssignmentReviewDay | undefined };
+> & { selectedCell: SelectedCell; review: AssignmentReviewDay | undefined };
 
 /** 選択枠の現在案の充足と要確認事項を示す。 */
 function SelectedSlotAnalysis({
@@ -288,12 +284,6 @@ function SelectedSlotAnalysis({
   selectedDescription,
   review,
 }: SelectedSlotAnalysisProps) {
-  if (!selectedCell)
-    return (
-      <Text size="sm" c="dimmed">
-        カレンダーから日付を選択してください。
-      </Text>
-    );
   const assigned = assignmentsByDay.get(selectedCell.date) ?? [];
   const required = requiredByDay?.get(selectedCell.date) ?? null;
   const composition = compositionByDay?.get(selectedCell.date);
@@ -347,7 +337,7 @@ function CompositionDetail({ composition }: { composition: FrameComposition }) {
   );
 }
 
-type InstructorPlacementAnalysisProps = Pick<
+type FocusedInstructorAnalysisProps = Pick<
   ShiftAnalysisProps,
   | 'month'
   | 'departmentCode'
@@ -355,7 +345,6 @@ type InstructorPlacementAnalysisProps = Pick<
   | 'savedAssignments'
   | 'stagedAssignments'
   | 'streakBaseDate'
-  | 'focusedInstructor'
   | 'days'
   | 'assignmentsByDay'
   | 'navigationDisabled'
@@ -363,23 +352,6 @@ type InstructorPlacementAnalysisProps = Pick<
   | 'onSelectInstructor'
   | 'context'
   | 'onSelectDate'
->;
-
-/** 選んだ人の負荷（勤務日数・連勤・連続勤務週数）と、当月の配置を全部門・全種別で見比べる。 */
-function InstructorPlacementAnalysis(props: InstructorPlacementAnalysisProps) {
-  const { focusedInstructor } = props;
-  if (!focusedInstructor)
-    return (
-      <Text size="sm" c="dimmed">
-        編集フォームの「分析」から人を選択してください。
-      </Text>
-    );
-  return <FocusedInstructorAnalysis {...props} focusedInstructor={focusedInstructor} />;
-}
-
-type FocusedInstructorAnalysisProps = Omit<
-  InstructorPlacementAnalysisProps,
-  'focusedInstructor'
 > & {
   focusedInstructor: { id: string; name: string };
 };
@@ -412,6 +384,7 @@ const TIMELINE_ICON: Record<WorkDayKind, string> = {
   otherDepartment: '◆',
 };
 
+/** 選んだ人の負荷（勤務日数・連勤・連続勤務週数）と、当月の配置を全部門・全種別で見比べる。 */
 function FocusedInstructorAnalysis({
   context,
   assignmentsByDay,

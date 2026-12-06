@@ -22,7 +22,6 @@ const context: AutoAssignContext = {
 const base = {
   days: ['2026-01-01'],
   departmentCode: 'ski',
-  shiftTypeId: 'general',
   assignmentsByDay: new Map([['2026-01-01', [{ id: 'a', name: '青木' }]]]),
   savedAssignments: [
     { date: '2026-01-01', departmentCode: 'ski', shiftTypeId: 'general', instructorIds: ['b'] },
@@ -39,9 +38,8 @@ const base = {
 };
 
 describe('保存前の配置点検', () => {
-  it('保存済みからの置換と、不足・要調整・月をまたぐ同部門の連勤を検出する', () => {
+  it('不足・要調整・月をまたぐ同部門の連勤を検出する', () => {
     const [day] = buildAssignmentReview(base);
-    expect(day).toMatchObject({ addedIds: ['a'], removedIds: ['b'] });
     expect(day?.issues).toEqual([
       { kind: 'shortage', text: '1名不足（配置1 / 必要2名）' },
       { kind: 'availability', text: '青木：要調整（午前は相談）' },
@@ -49,25 +47,14 @@ describe('保存前の配置点検', () => {
     ]);
   });
 
-  it('手動解除で現在案の警告を解消し、保存後は差分がなくなる', () => {
+  it('手動解除で現在案の警告を解消する', () => {
     const edited = {
       ...base,
       assignmentsByDay: new Map(),
       requiredByDay: new Map([['2026-01-01', 0]]),
       stagedAssignments: [{ ...base.stagedAssignments[0]!, instructorIds: [] }],
     };
-    expect(buildAssignmentReview(edited)[0]).toMatchObject({
-      issues: [],
-      addedIds: [],
-      removedIds: ['b'],
-    });
-    expect(
-      buildAssignmentReview({
-        ...edited,
-        savedAssignments: edited.stagedAssignments,
-        stagedAssignments: [],
-      })[0],
-    ).toMatchObject({ addedIds: [], removedIds: [] });
+    expect(buildAssignmentReview(edited)[0]).toMatchObject({ issues: [] });
   });
 
   it('別部門の勤務は連勤に含めず、同じ日に複数枠へ配置されても重複計数しない', () => {
@@ -103,7 +90,6 @@ describe('保存前の配置点検', () => {
       requiredByDay: new Map([['2026-01-01', null]]),
     })[0];
     expect(day?.issues).toEqual([]);
-    expect(day?.addedIds).toEqual(['a']);
   });
 
   it('対象外の月内編集で連勤が切れた場合も現在案に反映する', () => {

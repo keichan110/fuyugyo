@@ -10,14 +10,11 @@ export type ReviewKind = 'shortage' | 'availability' | 'streak' | 'qualification
 export type AssignmentReviewDay = {
   date: string;
   issues: { kind: ReviewKind; text: string }[];
-  addedIds: string[];
-  removedIds: string[];
 };
 
 type AssignmentReviewInput = {
   days: string[];
   departmentCode: string;
-  shiftTypeId: string;
   assignmentsByDay: DayAssignments;
   savedAssignments: CellAssignment[];
   stagedAssignments: CellAssignment[];
@@ -28,14 +25,13 @@ type AssignmentReviewInput = {
 };
 
 /**
- * 表示中の枠の要確認事項と保存済みからの担当者差分を、現在案から導出する。
+ * 表示中の枠の要確認事項を、現在案から導出する。
  * 連勤は自動割当と同じ現部門・全種別で、シーズン内の月外勤務と未保存編集を含める。
  */
 export function buildAssignmentReview(input: AssignmentReviewInput): AssignmentReviewDay[] {
   const {
     days,
     departmentCode,
-    shiftTypeId,
     assignmentsByDay,
     savedAssignments,
     stagedAssignments,
@@ -44,11 +40,6 @@ export function buildAssignmentReview(input: AssignmentReviewInput): AssignmentR
     availabilities,
     context,
   } = input;
-  const savedByDate = new Map(
-    savedAssignments
-      .filter((cell) => cell.departmentCode === departmentCode && cell.shiftTypeId === shiftTypeId)
-      .map((cell) => [cell.date, cell.instructorIds]),
-  );
   const availabilityByPersonDay = new Map(
     (availabilities ?? []).map((item) => [`${item.instructorId}:${item.date}`, item]),
   );
@@ -83,8 +74,6 @@ export function buildAssignmentReview(input: AssignmentReviewInput): AssignmentR
   const season = seasonRangeForDate(firstDay);
   return days.map((date) => {
     const assigned = assignmentsByDay.get(date) ?? [];
-    const savedIds = new Set(savedByDate.get(date) ?? []);
-    const currentIds = new Set(assigned.map((person) => person.id));
     const issues: AssignmentReviewDay['issues'] = [];
     const required = requiredByDay?.get(date);
     if (required != null && assigned.length < required) {
@@ -115,11 +104,6 @@ export function buildAssignmentReview(input: AssignmentReviewInput): AssignmentR
     for (const reason of compositionByDay?.get(date)?.reasons ?? []) {
       issues.push({ kind: 'qualification', text: reason });
     }
-    return {
-      date,
-      issues,
-      addedIds: [...currentIds].filter((id) => !savedIds.has(id)),
-      removedIds: [...savedIds].filter((id) => !currentIds.has(id)),
-    };
+    return { date, issues };
   });
 }

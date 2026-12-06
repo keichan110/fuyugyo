@@ -43,6 +43,11 @@ export function effectiveRequiredCount(
   return stagedValue ? stagedValue.requiredCount : (saved.get(key) ?? null);
 }
 
+/** 取得済みの実効人数（未設定は null）が自動割当の対象になる1名以上か。 */
+function isAutoAssignableCount(required: number | null): required is number {
+  return (required ?? 0) >= 1;
+}
+
 /** 自動割当の対象にできる日か（実効値が1名以上。未設定と0名は対象外）。 */
 export function isAutoAssignSelectable(
   staged: StagedRequirements,
@@ -50,22 +55,7 @@ export function isAutoAssignSelectable(
   date: string,
   shiftTypeId: string,
 ): boolean {
-  return (effectiveRequiredCount(staged, saved, cellKey(date, shiftTypeId)) ?? 0) >= 1;
-}
-
-/** 指定した日のうち、自動割当で選べる日（実効値が1名以上）の数。 */
-export function countAutoAssignSelectableDates({
-  dates,
-  shiftTypeId,
-  staged,
-  saved,
-}: {
-  dates: readonly string[];
-  shiftTypeId: string;
-  staged: StagedRequirements;
-  saved: SavedRequirements;
-}): number {
-  return dates.filter((date) => isAutoAssignSelectable(staged, saved, date, shiftTypeId)).length;
+  return isAutoAssignableCount(effectiveRequiredCount(staged, saved, cellKey(date, shiftTypeId)));
 }
 
 /** 自動割当の対象日と日別の必要人数。実効値が1名以上の日だけを含める。 */
@@ -89,8 +79,8 @@ export function planAutoAssignTargets({
   const targetDates: string[] = [];
   const requiredCountByDate: Record<string, number> = {};
   for (const date of dates) {
-    const required = effectiveRequiredCount(staged, saved, cellKey(date, shiftTypeId)) ?? 0;
-    if (required < 1) continue;
+    const required = effectiveRequiredCount(staged, saved, cellKey(date, shiftTypeId));
+    if (!isAutoAssignableCount(required)) continue;
     targetDates.push(date);
     requiredCountByDate[date] = required;
   }

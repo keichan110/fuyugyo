@@ -44,9 +44,13 @@ function ShiftManagerContent({ controller, myInstructorId }: ShiftManagerContent
   const [analysisOpened, setAnalysisOpened] = useState(true);
   const assignmentHeadingRef = useRef<HTMLHeadingElement>(null);
   const [analysisTab, setAnalysisTab] = useState<string | null>('month');
-  const openAssignmentPanel: typeof controller.openAssignmentPanel = (cell) => {
+  const openAssignmentPanelWithAnalysis: typeof controller.openAssignmentPanel = (cell) => {
     controller.openAssignmentPanel(cell);
     setAnalysisTab((current) => (current === 'person' ? 'person' : 'slot'));
+  };
+  // 枠タブから抜ける。人に注目中は人別タブ、そうでなければ月全体タブへ戻す
+  const leaveSlotTab = () => {
+    setAnalysisTab((current) => (current === 'person' ? 'person' : 'month'));
   };
   const clearInstructor = () => {
     setFocusedInstructor(null);
@@ -59,9 +63,7 @@ function ShiftManagerContent({ controller, myInstructorId }: ShiftManagerContent
     month: controller.month,
     departmentCode: controller.departmentCode,
     shiftTypeId: controller.activeShiftTypeId,
-    shiftTypeName:
-      controller.formData.data?.shiftTypes.find((type) => type.id === controller.activeShiftTypeId)
-        ?.name ?? '',
+    shiftTypeName: controller.activeShiftTypeName ?? '',
     days: controller.days,
     shiftByCell: controller.shiftByCell,
     stagedCells: controller.stagedCells,
@@ -143,10 +145,10 @@ function ShiftManagerContent({ controller, myInstructorId }: ShiftManagerContent
               myInstructorId={myInstructorId}
               focusedInstructor={focusedInstructor}
               onClearInstructor={clearInstructor}
-              onSelectCell={openAssignmentPanel}
+              onSelectCell={openAssignmentPanelWithAnalysis}
               onDeselect={() => {
                 controller.setAssignmentPanelOpened(false);
-                setAnalysisTab((current) => (current === 'person' ? 'person' : 'month'));
+                leaveSlotTab();
               }}
             />
 
@@ -157,7 +159,7 @@ function ShiftManagerContent({ controller, myInstructorId }: ShiftManagerContent
               focusedInstructorId={focusedInstructor?.id ?? null}
               onClose={() => {
                 controller.setAssignmentPanelOpened(false);
-                setAnalysisTab((current) => (current === 'person' ? 'person' : 'month'));
+                leaveSlotTab();
               }}
               onAnalyzeInstructor={(instructor) => {
                 if (focusedInstructor?.id === instructor.id) {
@@ -182,11 +184,7 @@ function ShiftManagerContent({ controller, myInstructorId }: ShiftManagerContent
             onTabChange={setAnalysisTab}
             month={controller.month}
             departmentCode={controller.departmentCode}
-            shiftTypeName={
-              controller.formData.data.shiftTypes.find(
-                (type) => type.id === controller.activeShiftTypeId,
-              )?.name ?? ''
-            }
+            shiftTypeName={controller.activeShiftTypeName ?? ''}
             activeShiftTypeId={controller.activeShiftTypeId}
             context={controller.autoAssignContext.data}
             availabilities={controller.availabilities.data}
@@ -217,7 +215,7 @@ function ShiftManagerContent({ controller, myInstructorId }: ShiftManagerContent
             focusedInstructor={focusedInstructor}
             onClearInstructor={clearInstructor}
             onChangeDate={(date) =>
-              openAssignmentPanel({ date, shiftTypeId: controller.activeShiftTypeId })
+              openAssignmentPanelWithAnalysis({ date, shiftTypeId: controller.activeShiftTypeId })
             }
             onClearDate={() => {
               controller.setAssignmentPanelOpened(false);

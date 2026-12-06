@@ -1,6 +1,7 @@
 import type { ShiftViewItem } from '../schema';
 import type { SavedRequirements, StagedRequirements } from './requirement-stage';
 import type { StagedCell } from './shift-manager-types';
+import { splitCellKey } from './shift-manager-utils';
 
 /** 日付・種別ごとの保存済みから現在案への変更。 */
 export type AssignmentChange = {
@@ -36,7 +37,7 @@ export function buildAssignmentChanges({
   const keys = new Set([...stagedCells.keys(), ...stagedRequirements.keys()]);
   const changes: AssignmentChange[] = [];
   for (const key of keys) {
-    const date = key.slice(0, 10);
+    const [date, shiftTypeId] = splitCellKey(key);
     if (!monthDays.has(date)) continue;
     const saved = shiftByCell.get(key);
     const staged = stagedCells.get(key);
@@ -55,7 +56,7 @@ export function buildAssignmentChanges({
     changes.push({
       key,
       date,
-      shiftTypeId: key.slice(11),
+      shiftTypeId,
       addedIds,
       removedIds,
       currentIds: [...currentIds],

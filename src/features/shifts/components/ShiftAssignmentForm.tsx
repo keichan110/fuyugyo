@@ -3,14 +3,18 @@ import type { ComponentProps, Ref } from 'react';
 import { Box, Card, CloseButton, Group, Stack, Text, Title } from '@mantine/core';
 
 import { AppBadge } from '@/components/AppBadge';
+import type { Availability } from '@/features/availabilities/schema';
 import { DailyWeather, useWeatherByDate } from '@/features/weather';
 
 import { getCalendarDayColor, shortDateLabel } from '../view-utils';
 import { AssignmentPanel } from './AssignmentPanel';
-import { cellKey } from './shift-manager-utils';
+import { cellKey, isPublishedCell } from './shift-manager-utils';
 import classes from './ShiftManager.module.css';
 import { ShiftPublicationControls, type PublicationScopeProps } from './ShiftPublicationControls';
 import type { useShiftManagerController } from './useShiftManagerController';
+
+/** 勤務申告が未取得のときに渡す、参照の安定した空配列。 */
+const NO_AVAILABILITIES: Availability[] = [];
 
 type Props = {
   controller: ReturnType<typeof useShiftManagerController>;
@@ -34,8 +38,7 @@ export function ShiftAssignmentForm({
   const weatherByDate = useWeatherByDate();
   const selectedCellDateColor = selectedCell ? getCalendarDayColor(selectedCell.date) : undefined;
   const selectedPublished = selectedCell
-    ? controller.shiftByCell.get(cellKey(selectedCell.date, selectedCell.shiftTypeId))?.status ===
-      'PUBLISHED'
+    ? isPublishedCell(controller.shiftByCell, cellKey(selectedCell.date, selectedCell.shiftTypeId))
     : false;
   return (
     <Card
@@ -62,11 +65,7 @@ export function ShiftAssignmentForm({
               {selectedCell && <DailyWeather day={weatherByDate.get(selectedCell.date)} />}
             </Group>
             <Text size="xs" c="dimmed">
-              {
-                controller.formData.data?.shiftTypes.find(
-                  (type) => type.id === controller.activeShiftTypeId,
-                )?.name
-              }
+              {controller.activeShiftTypeName}
             </Text>
           </Stack>
           <Group gap="xs" wrap="nowrap">
@@ -122,7 +121,7 @@ export function ShiftAssignmentForm({
               onRegisterInstructorNames={controller.registerInstructorNames}
               conflictLabelById={controller.conflictLabelById}
               currentMonthWorkDays={controller.currentMonthWorkDays}
-              availabilities={controller.availabilities.data ?? []}
+              availabilities={controller.availabilities.data ?? NO_AVAILABILITIES}
               focusedInstructorId={focusedInstructorId}
               onAnalyzeInstructor={onAnalyzeInstructor}
             />

@@ -120,17 +120,19 @@ export function ShiftAnalysis(props: ShiftAnalysisProps) {
       props.context,
     ],
   );
-  const knownIds = new Set(props.context?.instructors.map((person) => person.id));
-  const uncoveredNames = props.context
-    ? [
-        ...new Map(
-          [...props.assignmentsByDay.values()]
-            .flat()
-            .filter((person) => !knownIds.has(person.id))
-            .map((person) => [person.id, person.name]),
-        ).values(),
-      ]
-    : [];
+  // 候補（コンテキストの指導員）に含まれない配置者の名前。コンテキスト未取得なら空
+  const uncoveredNames = useMemo(() => {
+    if (!props.context) return [];
+    const knownIds = new Set(props.context.instructors.map((person) => person.id));
+    return [
+      ...new Map(
+        [...props.assignmentsByDay.values()]
+          .flat()
+          .filter((person) => !knownIds.has(person.id))
+          .map((person) => [person.id, person.name]),
+      ).values(),
+    ];
+  }, [props.context, props.assignmentsByDay]);
 
   return (
     <Card

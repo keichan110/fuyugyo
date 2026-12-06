@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   applyAutoAssignProposals,
   contextWithStagedAssignments,
+  excludePublishedProposals,
 } from '@/features/shifts/components/auto-assign-stage';
 
 import { solveAutoAssignments } from '../src/features/shifts/auto-assign-solver';
@@ -30,6 +31,25 @@ describe('applyAutoAssignProposals', () => {
         ['2026-01-11:lesson', { instructorIds: ['other'], description: '対象外' }],
       ]),
     );
+  });
+});
+
+describe('excludePublishedProposals', () => {
+  it('空枠・下書きの提案は残し、公開済みだけを除いて順序を保つ', () => {
+    const proposal = (date: string) => ({
+      date,
+      shiftTypeId: 'lesson',
+      instructorIds: [],
+      shortage: { count: 0, reasons: [] },
+    });
+    const result = excludePublishedProposals(
+      [proposal('2026-01-12'), proposal('2026-01-11'), proposal('2026-01-10')],
+      new Map([
+        ['2026-01-10:lesson', { status: 'DRAFT' as const }],
+        ['2026-01-11:lesson', { status: 'PUBLISHED' as const }],
+      ]),
+    );
+    expect(result.map((item) => item.date)).toEqual(['2026-01-12', '2026-01-10']);
   });
 });
 

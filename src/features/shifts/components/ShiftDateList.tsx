@@ -8,7 +8,6 @@ import { DailyWeather, useWeatherByDate } from '@/features/weather';
 
 import { getCalendarDayColor, shortDateLabel } from '../view-utils';
 import { AssignedAvailabilityIcon } from './AssignedAvailabilityIcon';
-import { availabilityDisplay } from './availability-display';
 import type { DayAssignments, HeaderEventPayload } from './calendar-events';
 import classes from './ShiftManager.module.css';
 import { staffingBackground, staffingRate } from './staffing-appearance';
@@ -18,6 +17,8 @@ type ShiftDateListProps = {
   assignmentsByDay: DayAssignments;
   availabilityByPersonDay: ReadonlyMap<string, Availability> | undefined;
   availabilityFailed: boolean;
+  /** 日付ボタンの title に使う、担当者ごとの勤務申告の説明文。 */
+  describeDayAvailability: (date: string) => string;
   headersByDay: ReadonlyMap<string, HeaderEventPayload>;
   requirementsReady: boolean;
   requiredByDay: ReadonlyMap<string, number | null> | null;
@@ -44,6 +45,7 @@ export function ShiftDateList({
   assignmentsByDay,
   availabilityByPersonDay,
   availabilityFailed,
+  describeDayAvailability,
   headersByDay,
   requirementsReady,
   requiredByDay,
@@ -74,12 +76,7 @@ export function ShiftDateList({
             key={date}
             className={classes.dateListDay}
             data-shift-list-date={date}
-            title={assigned
-              .map(
-                (person) =>
-                  `${person.name}：${availabilityDisplay(availabilityByPersonDay?.get(`${person.id}:${date}`), availabilityByPersonDay !== undefined, availabilityFailed).label}`,
-              )
-              .join(' / ')}
+            title={describeDayAvailability(date)}
             style={{ backgroundColor: staffingBackground(required, assigned.length) }}
             data-published={header?.status === 'PUBLISHED' || undefined}
             data-selected={selected || undefined}

@@ -1,12 +1,16 @@
-import type { AutoAssignContext, AutoAssignProposal } from '../schema';
+import type { AutoAssignContext, AutoAssignProposal, ShiftViewItem } from '../schema';
+import type { StagedCell } from './shift-manager-types';
+import { cellKey, isPublishedCell, splitCellKey } from './shift-manager-utils';
 
-/** 自動割当案を月次ステージへ一括反映するセル値。 */
-export type AutoAssignStagedCell = {
-  instructorIds: string[];
-  description: string;
-  expectedRevision?: number | null;
-  expectedShiftId?: string | null;
-};
+/** 公開済み枠への提案を除き、残りの提案を元の順序のまま返す。 */
+export function excludePublishedProposals(
+  proposals: readonly AutoAssignProposal[],
+  shiftByCell: ReadonlyMap<string, Pick<ShiftViewItem, 'status'>>,
+): AutoAssignProposal[] {
+  return proposals.filter(
+    (proposal) => !isPublishedCell(shiftByCell, cellKey(proposal.date, proposal.shiftTypeId)),
+  );
+}
 
 /**
  * 自動割当の提案をステージ済みセルへ適用する。
@@ -16,12 +20,12 @@ export function applyAutoAssignProposals({
   stagedCells,
   proposals,
 }: {
-  stagedCells: Map<string, AutoAssignStagedCell>;
+  stagedCells: Map<string, StagedCell>;
   proposals: AutoAssignProposal[];
-}): Map<string, AutoAssignStagedCell> {
+}): Map<string, StagedCell> {
   const next = new Map(stagedCells);
   for (const proposal of proposals) {
-    next.set(`${proposal.date}:${proposal.shiftTypeId}`, {
+    next.set(cellKey(proposal.date, proposal.shiftTypeId), {
       instructorIds: proposal.instructorIds,
       description: (proposal.reviewReasons ?? []).map((reason) => `要確認: ${reason}`).join('\n'),
     });
@@ -32,18 +36,18 @@ export function applyAutoAssignProposals({
 /** 保存済みコンテキストに当該部門の未保存編集を重ね、自動割当の判断へ反映する。 */
 export function contextWithStagedAssignments(
   context: AutoAssignContext,
-  stagedCells: Map<string, AutoAssignStagedCell>,
+  stagedCells: Map<string, StagedCell>,
 ): AutoAssignContext {
   const assignments = context.existingAssignments.filter(
     (assignment) =>
       assignment.departmentCode !== context.departmentCode ||
-      !stagedCells.has(`${assignment.date}:${assignment.shiftTypeId}`),
+      !stagedCells.has(cellKey(assignment.date, assignment.shiftTypeId)),
   );
   for (const [key, cell] of stagedCells) {
-    const separator = key.indexOf(':');
+    const [date, shiftTypeId] = splitCellKey(key);
     assignments.push({
-      date: key.slice(0, separator),
-      shiftTypeId: key.slice(separator + 1),
+      date,
+      shiftTypeId,
       departmentCode: context.departmentCode,
       instructorIds: cell.instructorIds,
     });

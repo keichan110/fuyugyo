@@ -1,5 +1,6 @@
 import { lastDateOfMonth, WEEKDAY_LABELS } from '@/lib/date';
 
+import type { ShiftViewItem } from '../schema';
 import { weekdayIndex } from '../view-utils';
 
 /** 年が4桁（0100〜9999）の正規の YYYY-MM か。0000〜0099 年と範囲外の月は旧来の計算に任せる。 */
@@ -44,4 +45,24 @@ export function splitCellKey(key: string): [string, string] {
 /** YYYY-MM-DD 形式の日付に対応する日本語の曜日一文字を返す。 */
 export function weekdayLabel(date: string): string {
   return WEEKDAY_LABELS[weekdayIndex(date)] ?? '';
+}
+
+/**
+ * セルが公開済みか。当該部門の shiftByCell から引き、枠がない・下書きなら false。
+ * 公開済みの枠は手動割当・必要人数・自動割当のいずれからも編集できない。
+ */
+export function isPublishedCell(
+  shiftByCell: ReadonlyMap<string, Pick<ShiftViewItem, 'status'>>,
+  key: string,
+): boolean {
+  return shiftByCell.get(key)?.status === 'PUBLISHED';
+}
+
+/** 指定種別で公開済みでない（編集できる）日だけを、渡された順序のまま返す。 */
+export function editableDays(
+  days: readonly string[],
+  shiftTypeId: string,
+  shiftByCell: ReadonlyMap<string, Pick<ShiftViewItem, 'status'>>,
+): string[] {
+  return days.filter((date) => !isPublishedCell(shiftByCell, cellKey(date, shiftTypeId)));
 }

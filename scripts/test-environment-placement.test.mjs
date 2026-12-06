@@ -110,6 +110,69 @@ test('動的 import は値 import として扱う', () => {
   }
 });
 
+test('値と型が混在する import は値 import があるため違反になる', () => {
+  const root = createFixture();
+  try {
+    write(root, 'test/mixed.test.ts', "import { type serverLogic, b } from '@/server/logic';\n");
+    assert.equal(findPlacementViolations({ root }).length, 1);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('export * を含む test/ ヘルパー経由でも違反を検出する', () => {
+  const root = createFixture();
+  try {
+    write(root, 'test/helper.ts', "export * from '@/server/logic';\n");
+    write(root, 'test/star.test.ts', "import { serverLogic } from './helper';\n");
+    const violations = findPlacementViolations({ root });
+    assert.deepEqual(
+      violations.map((violation) => [violation.testFile, violation.modules]),
+      [['test/star.test.ts', ['src/server/logic.ts']]],
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('拡張子補完（.tsx・/index.ts）で解決して違反を検出する', () => {
+  const root = createFixture();
+  try {
+    write(root, 'src/server/view.tsx', 'export const view = 1;\n');
+    write(root, 'src/server/pkg/index.ts', 'export const pkg = 1;\n');
+    write(
+      root,
+      'src/index.ts',
+      "import '@/server/logic';\nimport '@/server/view';\nimport '@/server/pkg';\n",
+    );
+    write(root, 'test/tsx.test.ts', "import { view } from '@/server/view';\n");
+    write(root, 'test/index.test.ts', "import { pkg } from '@/server/pkg';\n");
+    const violations = findPlacementViolations({ root });
+    assert.deepEqual(
+      violations.map((violation) => [violation.testFile, violation.modules]),
+      [
+        ['test/index.test.ts', ['src/server/pkg/index.ts']],
+        ['test/tsx.test.ts', ['src/server/view.tsx']],
+      ],
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('.spec.ts も走査対象にする', () => {
+  const root = createFixture();
+  try {
+    write(root, 'test/legacy.spec.ts', "import { serverLogic } from '@/server/logic';\n");
+    assert.deepEqual(
+      findPlacementViolations({ root }).map((violation) => violation.testFile),
+      ['test/legacy.spec.ts'],
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('現行リポジトリで、サーバーで動くコードを読み込むテストが Node 環境に残っていない', () => {
   const root = join(dirname(fileURLToPath(import.meta.url)), '..');
   const violations = findPlacementViolations({ root });
@@ -117,7 +180,7 @@ test('現行リポジトリで、サーバーで動くコードを読み込む�
     .map(
       (violation) =>
         `${violation.testFile} が ${violation.modules.join(', ')} を読み込んでいます。` +
-        '`*.workers.test.ts` にリネームすること',
+        '`*.workers.test.ts` にリネームすること（D1・API を使う統合テストなら `*.integration.test.ts`）',
     )
     .join('\n');
   assert.equal(violations.length, 0, message);

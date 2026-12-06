@@ -167,7 +167,8 @@ function listTestFiles(dir) {
     if (entry.isDirectory()) {
       return listTestFiles(path);
     }
-    return entry.name.endsWith('.test.ts') ? [path] : [];
+    // vitest の node プロジェクトは *.{test,spec}.ts を拾うため、両方を対象にする
+    return /\.(test|spec)\.ts$/.test(entry.name) ? [path] : [];
   });
 }
 
@@ -193,5 +194,6 @@ export function findPlacementViolations({ root }) {
       violations.push({ testFile: testFile.slice(root.length + 1), modules: modules.sort() });
     }
   }
-  return violations;
+  // ディレクトリ走査順に依存しないよう、ファイル名で並べて出力を安定させる
+  return violations.sort((a, b) => a.testFile.localeCompare(b.testFile));
 }

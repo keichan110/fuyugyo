@@ -19,13 +19,13 @@ import {
 import type { ShiftViewItem } from '../schema';
 import { summarizeStaffing } from '../staffing';
 import { toMonth } from '../view-utils';
-import {
-  countCurrentMonthWorkDays,
-  type CellAssignment,
-  type DetailedCellAssignment,
-} from '../workload';
+import { countCurrentMonthWorkDays, type DetailedCellAssignment } from '../workload';
 import { assignmentConflictLabels } from './assignment-conflicts';
-import { applyAutoAssignProposals, contextWithStagedAssignments } from './auto-assign-stage';
+import {
+  applyAutoAssignProposals,
+  contextWithStagedAssignments,
+  excludePublishedProposals,
+} from './auto-assign-stage';
 import { resolveAssignmentsByDay } from './calendar-events';
 import { preserveStagedVersions, stageAssignment } from './edit-version';
 import {
@@ -44,7 +44,14 @@ import type {
   ShortageByCell,
   StagedCell,
 } from './shift-manager-types';
-import { cellKey, monthDays, monthLastDate, splitCellKey } from './shift-manager-utils';
+import {
+  cellKey,
+  editableDays,
+  isPublishedCell,
+  monthDays,
+  monthLastDate,
+  splitCellKey,
+} from './shift-manager-utils';
 
 /**
  * 自動割当の生成器。呼び出し口はポート（{@link AutoAssignSolver}）越しに固定してあるため、
@@ -105,6 +112,10 @@ export function useShiftManagerController(departmentCode: DepartmentCode) {
   });
 
   const activeShiftTypeId = selectedCell?.shiftTypeId ?? formData.data?.shiftTypes[0]?.id ?? '';
+  // 取得前や該当なしは undefined。表示先ごとに既存の代替表示（空文字など）へ置き換える
+  const activeShiftTypeName = formData.data?.shiftTypes.find(
+    (type) => type.id === activeShiftTypeId,
+  )?.name;
   const registerInstructorNames = useCallback((entries: Array<{ id: string; name: string }>) => {
     setNameById((prev) => {
       let changed = false;
@@ -206,7 +217,7 @@ export function useShiftManagerController(departmentCode: DepartmentCode) {
   }, [monthly.data, departmentCode]);
   const stageCell = useCallback(
     (cellKeyValue: string, next: StagedCell) => {
-      if (shiftByCell.get(cellKeyValue)?.status === 'PUBLISHED') return;
+      if (isPublishedCell(shiftByCell, cellKeyValue)) return;
       setStagedCells((prev) => stageAssignment(prev, cellKeyValue, next, shiftByCell));
     },
     [shiftByCell],
@@ -217,7 +228,7 @@ export function useShiftManagerController(departmentCode: DepartmentCode) {
   };
   const stageRequirement = useCallback(
     (date: string, shiftTypeId: string, requiredCount: number | null) => {
-      if (shiftByCell.get(cellKey(date, shiftTypeId))?.status === 'PUBLISHED') return;
+      if (isPublishedCell(shiftByCell, cellKey(date, shiftTypeId))) return;
       setStagedRequirements((prev) => {
         const key = cellKey(date, shiftTypeId);
         const next = applyStagedRequirement(prev, savedRequirements, key, requiredCount);
@@ -245,7 +256,7 @@ export function useShiftManagerController(departmentCode: DepartmentCode) {
   // 自動割当で選べるのは、実効値が1名以上の日だけ（未設定と0名は対象外）
   const isAutoAssignSelectableDate = useCallback(
     (date: string) =>
-      shiftByCell.get(cellKey(date, activeShiftTypeId))?.status !== 'PUBLISHED' &&
+      !isPublishedCell(shiftByCell, cellKey(date, activeShiftTypeId)) &&
       isAutoAssignSelectable(stagedRequirements, savedRequirements, date, activeShiftTypeId),
     [stagedRequirements, savedRequirements, activeShiftTypeId, shiftByCell],
   );
@@ -254,25 +265,26 @@ export function useShiftManagerController(departmentCode: DepartmentCode) {
   const hasNoAutoAssignSelectableDates =
     requirementsReady && !days.some(isAutoAssignSelectableDate);
 
+  // 一括設定の対象にできる（公開済みでない）日。件数表示と適用で共用する
+  const editableDates = useMemo(
+    () => editableDays(days, activeShiftTypeId, shiftByCell),
+    [days, activeShiftTypeId, shiftByCell],
+  );
   const bulkTargetDates = useMemo(
     () =>
       bulkRequirementTargetDates({
-        dates: days.filter(
-          (date) => shiftByCell.get(cellKey(date, activeShiftTypeId))?.status !== 'PUBLISHED',
-        ),
+        dates: editableDates,
         shiftTypeId: activeShiftTypeId,
         staged: stagedRequirements,
         saved: savedRequirements,
       }),
-    [days, activeShiftTypeId, stagedRequirements, savedRequirements, shiftByCell],
+    [editableDates, activeShiftTypeId, stagedRequirements, savedRequirements],
   );
   const applyBulkRequirementCounts = () => {
     if (weekdayRequiredCount === '' || weekendHolidayRequiredCount === '') return;
     setStagedRequirements((prev) => {
       const next = applyBulkRequirements({
-        dates: days.filter(
-          (date) => shiftByCell.get(cellKey(date, activeShiftTypeId))?.status !== 'PUBLISHED',
-        ),
+        dates: editableDates,
         shiftTypeId: activeShiftTypeId,
         staged: prev,
         saved: savedRequirements,
@@ -289,13 +301,8 @@ export function useShiftManagerController(departmentCode: DepartmentCode) {
         days.filter(
           (date) =>
             isAutoAssignSelectableDate(date) &&
-            !monthly.data?.shifts.some(
-              (shift) =>
-                shift.date === date &&
-                shift.department.code === departmentCode &&
-                shift.shiftType.id === activeShiftTypeId &&
-                shift.assignedInstructors.length > 0,
-            ),
+            (shiftByCell.get(cellKey(date, activeShiftTypeId))?.assignedInstructors.length ?? 0) ===
+              0,
         ),
       ),
     );
@@ -308,15 +315,13 @@ export function useShiftManagerController(departmentCode: DepartmentCode) {
         ?.certificationTiers.length ?? 0) === 0
     : false;
 
+  // 自動割当に必要なデータが揃い、開いている種別に必要資格がある
+  const canRunAutoAssign =
+    !!autoAssignContext.data && requirementsReady && !activeShiftTypeMissingCertification;
+
   const runAutoAssign = async () => {
-    if (
-      !autoAssignContext.data ||
-      !activeShiftTypeId ||
-      !requirementsReady ||
-      activeShiftTypeMissingCertification
-    ) {
-      return;
-    }
+    // canRunAutoAssign では型が絞り込めないため、コンテキストと種別 ID を改めて確認する
+    if (!canRunAutoAssign || !autoAssignContext.data || !activeShiftTypeId) return;
     // 選択済みの日のうち、実効値が1名以上の日だけを対象にする
     const targets = planAutoAssignTargets({
       dates: [...autoAssignDates].filter(isAutoAssignSelectableDate),
@@ -336,10 +341,7 @@ export function useShiftManagerController(departmentCode: DepartmentCode) {
         variant,
       });
       setStagedCells((current) => {
-        const safeProposals = proposals.filter(
-          (proposal) =>
-            shiftByCell.get(cellKey(proposal.date, proposal.shiftTypeId))?.status !== 'PUBLISHED',
-        );
+        const safeProposals = excludePublishedProposals(proposals, shiftByCell);
         const next = applyAutoAssignProposals({ stagedCells: current, proposals: safeProposals });
         return preserveStagedVersions(next, current, shiftByCell);
       });
@@ -383,22 +385,6 @@ export function useShiftManagerController(departmentCode: DepartmentCode) {
     });
   }, [selectedCell, departmentCode, formData.data, stagedCells, monthly.data]);
 
-  const currentMonthWorkDays = useMemo(() => {
-    const savedAssignments: CellAssignment[] = (monthly.data?.shifts ?? []).map((shift) => ({
-      date: shift.date,
-      departmentCode: shift.department.code,
-      shiftTypeId: shift.shiftType.id,
-      instructorIds: shift.assignedInstructors.map((instructor) => instructor.id),
-    }));
-    const stagedAssignments: CellAssignment[] = Array.from(stagedCells.entries()).map(
-      ([key, cell]) => {
-        const [date, shiftTypeId] = splitCellKey(key);
-        return { date, departmentCode, shiftTypeId, instructorIds: cell.instructorIds };
-      },
-    );
-    return countCurrentMonthWorkDays(savedAssignments, stagedAssignments);
-  }, [monthly.data, stagedCells, departmentCode]);
-
   /** 人別の負荷表示用に、当月の保存済み（全部門）とステージ済み（現部門）を部門・種別名つきで渡す */
   const detailedAssignments = useMemo(() => {
     const typeNameById = new Map(
@@ -426,6 +412,11 @@ export function useShiftManagerController(departmentCode: DepartmentCode) {
     );
     return { saved, staged };
   }, [monthly.data, stagedCells, departmentCode, formData.data]);
+
+  const currentMonthWorkDays = useMemo(
+    () => countCurrentMonthWorkDays(detailedAssignments.saved, detailedAssignments.staged),
+    [detailedAssignments],
+  );
 
   const saveMonthly = () => {
     if (!isDirty) return;
@@ -516,12 +507,7 @@ export function useShiftManagerController(departmentCode: DepartmentCode) {
     ? stagedCells.get(cellKey(selectedCell.date, selectedCell.shiftTypeId))
     : undefined;
   const selectedServerShift = selectedCell
-    ? monthly.data?.shifts.find(
-        (shift) =>
-          shift.date === selectedCell.date &&
-          shift.department.code === departmentCode &&
-          shift.shiftType.id === selectedCell.shiftTypeId,
-      )
+    ? shiftByCell.get(cellKey(selectedCell.date, selectedCell.shiftTypeId))
     : undefined;
 
   const selectedRequirementKey = selectedCell
@@ -537,7 +523,9 @@ export function useShiftManagerController(departmentCode: DepartmentCode) {
     shiftByCell,
     staffingSummary,
     activeShiftTypeId,
+    activeShiftTypeName,
     activeShiftTypeMissingCertification,
+    canRunAutoAssign,
     isAutoAssignSelectableDate,
     hasNoAutoAssignSelectableDates,
     applyBulkRequirementCounts,

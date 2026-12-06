@@ -22,7 +22,7 @@ import {
 import { CalendarAssignmentEvent } from './CalendarAssignmentEvent';
 import type { StagedRequirements } from './requirement-stage';
 import type { SelectedCell, StagedCell } from './shift-manager-types';
-import { cellKey, weekdayLabel } from './shift-manager-utils';
+import { cellKey, isPublishedCell, weekdayLabel } from './shift-manager-utils';
 import { ShiftCalendarHeader } from './ShiftCalendarHeader';
 import { ShiftDateList } from './ShiftDateList';
 import classes from './ShiftManager.module.css';
@@ -217,11 +217,10 @@ export function ShiftCalendar({
           const selected =
             selectedCell?.date === date && selectedCell.shiftTypeId === activeShiftTypeId;
           const calendarDayColor = getCalendarDayColor(date);
+          const published = isPublishedCell(shiftByCell, cellKey(date, activeShiftTypeId));
           return {
             'data-shift-date': date,
-            'data-published':
-              shiftByCell.get(cellKey(date, activeShiftTypeId))?.status === 'PUBLISHED' ||
-              undefined,
+            'data-published': published || undefined,
             'data-focused-instructor':
               (focusedInstructorId !== null &&
                 assignmentsByDay.get(date)?.some((person) => person.id === focusedInstructorId)) ||
@@ -236,7 +235,7 @@ export function ShiftCalendar({
               undefined,
             'aria-label': outside
               ? '対象月外。日付の選択を解除'
-              : `${rate !== null ? `充足率${Math.round(rate)}%。` : ''}${shiftByCell.get(cellKey(date, activeShiftTypeId))?.status === 'PUBLISHED' ? '公開済み。自動割当の対象外。' : '未公開。'}${Number(date.slice(5, 7))}月${Number(date.slice(8, 10))}日（${weekdayLabel(date)}）の割り当てを編集`,
+              : `${rate !== null ? `充足率${Math.round(rate)}%。` : ''}${published ? '公開済み。自動割当の対象外。' : '未公開。'}${Number(date.slice(5, 7))}月${Number(date.slice(8, 10))}日（${weekdayLabel(date)}）の割り当てを編集`,
             title: outside
               ? '選択を解除'
               : rate !== null
@@ -286,6 +285,7 @@ export function ShiftCalendar({
         assignmentsByDay={assignmentsByDay}
         availabilityByPersonDay={availabilityByPersonDay}
         availabilityFailed={availabilityFailed}
+        describeDayAvailability={describeDayAvailability}
         headersByDay={headersByDay}
         requirementsReady={requiredByDay !== null}
         requiredByDay={requiredByDay}

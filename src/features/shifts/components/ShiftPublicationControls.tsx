@@ -109,9 +109,7 @@ export function MonthlyPublicationControl({
           onClose={close}
           title="シフトの公開範囲"
           centered
-          closeOnClickOutside={!publication.isPending}
-          closeOnEscape={!publication.isPending}
-          withCloseButton={!publication.isPending}
+          {...closeControlProps(publication.isPending)}
         >
           {draft && input && changes && (
             <Stack gap="md">
@@ -235,9 +233,7 @@ function UnpublishAllButton({
         onClose={close}
         title="全て非公開にしますか？"
         centered
-        closeOnClickOutside={!pending}
-        closeOnEscape={!pending}
-        withCloseButton={!pending}
+        {...closeControlProps(pending)}
       >
         <Stack gap="md">
           <Text fw={600}>
@@ -389,9 +385,7 @@ function SinglePublicationControl({
             : '公開を取り消して編集しますか？'
         }
         centered
-        closeOnClickOutside={!publication.isPending}
-        closeOnEscape={!publication.isPending}
-        withCloseButton={!publication.isPending}
+        {...closeControlProps(publication.isPending)}
       >
         {confirmation && changes && (
           <Stack gap="md">
@@ -454,4 +448,13 @@ function PublicationSummary({
       )}
     </Stack>
   );
+}
+
+/** 公開操作の処理中は、外側クリック・Escape・閉じるボタンでモーダルを閉じられないようにする。 */
+function closeControlProps(pending: boolean) {
+  return {
+    closeOnClickOutside: !pending,
+    closeOnEscape: !pending,
+    withCloseButton: !pending,
+  };
 }

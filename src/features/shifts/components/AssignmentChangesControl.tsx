@@ -8,7 +8,6 @@ import { getDepartmentAppearance } from '@/features/departments/appearance';
 import { shortDateLabel } from '../view-utils';
 import { buildAssignmentChanges } from './assignment-changes';
 import { SavedAssignmentChanges } from './SavedAssignmentChanges';
-import { cellKey } from './shift-manager-utils';
 import type { useShiftManagerController } from './useShiftManagerController';
 
 type Props = { controller: ReturnType<typeof useShiftManagerController> };
@@ -16,22 +15,13 @@ type Props = { controller: ReturnType<typeof useShiftManagerController> };
 /** カレンダーから担当部門・当月・表示中の種別の変更をまとめて確認する。 */
 export function AssignmentChangesControl({ controller }: Props) {
   const [opened, setOpened] = useState(false);
-  const savedRequirements = useMemo(
-    () =>
-      new Map(
-        (controller.requirements.data ?? [])
-          .filter((row) => row.departmentCode === controller.departmentCode)
-          .map((row) => [cellKey(row.date, row.shiftTypeId), row.requiredCount]),
-      ),
-    [controller.requirements.data, controller.departmentCode],
-  );
   const changes = useMemo(
     () =>
       buildAssignmentChanges({
         days: controller.days,
         shiftByCell: controller.shiftByCell,
         stagedCells: controller.stagedCells,
-        savedRequirements,
+        savedRequirements: controller.savedRequirements,
         stagedRequirements: controller.stagedRequirements,
       }).filter((change) => change.shiftTypeId === controller.activeShiftTypeId),
     [
@@ -39,7 +29,7 @@ export function AssignmentChangesControl({ controller }: Props) {
       controller.activeShiftTypeId,
       controller.shiftByCell,
       controller.stagedCells,
-      savedRequirements,
+      controller.savedRequirements,
       controller.stagedRequirements,
     ],
   );

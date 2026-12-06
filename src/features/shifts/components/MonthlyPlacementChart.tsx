@@ -8,6 +8,7 @@ import { AppButton } from '@/components/AppButton';
 import type { AutoAssignContext } from '../schema';
 import type { DetailedCellAssignment } from '../workload';
 import type { DayAssignments } from './calendar-events';
+import { candidatePeople } from './candidate-people';
 import { monthlyPlacementData, monthlyPlacementDistribution } from './monthly-placement-data';
 import classes from './ShiftManager.module.css';
 
@@ -27,25 +28,15 @@ export function MonthlyPlacementChart(props: Props) {
   const [selectedDays, setSelectedDays] = useState<number | null>(null);
   const data = useMemo(() => {
     if (!props.context) return [];
-    const eligible = new Set(
-      props.context.frames.find((frame) => frame.shiftTypeId === props.shiftTypeId)
-        ?.eligibleInstructorIds,
-    );
     // 未配置の候補も0日として含め、候補外になった配置者も見落とさないよう補う。
-    const people = new Map(
-      props.context.instructors
-        .filter((person) => eligible.has(person.id))
-        .map((person) => [person.id, { id: person.id, name: person.displayName }]),
-    );
-    for (const assigned of props.assignmentsByDay.values()) {
-      for (const person of assigned)
-        people.set(person.id, {
-          id: person.id,
-          name: props.nameById.get(person.id) ?? person.name,
-        });
-    }
+    const people = candidatePeople({
+      context: props.context,
+      shiftTypeId: props.shiftTypeId,
+      assignmentsByDay: props.assignmentsByDay,
+      nameById: props.nameById,
+    });
     return monthlyPlacementData({
-      people: [...people.values()],
+      people: [...people].map(([id, name]) => ({ id, name })),
       savedAssignments: props.savedAssignments,
       stagedAssignments: props.stagedAssignments,
     });

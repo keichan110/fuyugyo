@@ -260,4 +260,173 @@ describe('GET /api/shifts/auto-assign-context', () => {
       { instructorId: linked!.id, date: '2026-01-12', type: 'AVAILABLE', note: null },
     ]);
   });
+
+  it('申告があっても未連携の候補は NOT_LINKED を優先する', async () => {
+    const db = createDb(env.DB);
+    const [certification] = await db
+      .insert(certifications)
+      .values({ departmentCode: 'ski', name: '指導員', shortName: '指導員', organization: '連盟' })
+      .returning();
+    const [unlinked] = await db
+      .insert(instructors)
+      .values({ lastName: '未連携', firstName: '太郎', status: 'ACTIVE' })
+      .returning();
+    await db
+      .insert(instructorCertifications)
+      .values({ instructorId: unlinked!.id, certificationId: certification!.id });
+    await db.insert(instructorAvailabilities).values({
+      instructorId: unlinked!.id,
+      date: date('2026-01-12'),
+      type: 'AVAILABLE',
+      note: null,
+    });
+
+    const token = await seedToken('MANAGER');
+    const res = await app.request(
+      '/api/shifts/auto-assign-context?departmentCode=ski&from=2026-01-01&to=2026-01-31',
+      authHeader(token),
+      envWith({}),
+    );
+
+    const context = autoAssignContextSchema.parse(await res.json());
+    expect(context.instructors.map((instructor) => instructor.availabilityStatus)).toEqual([
+      'NOT_LINKED',
+    ]);
+  });
+
+  it('候補がゼロでも期間内の他部門の公開枠を返し、下書きと範囲外は除く', async () => {
+    const db = createDb(env.DB);
+    const [shiftType] = await db.insert(shiftTypes).values({ name: '午前' }).returning();
+    await db.insert(shifts).values([
+      {
+        date: date('2026-01-10'),
+        departmentCode: 'snowboard',
+        shiftTypeId: shiftType!.id,
+        status: 'PUBLISHED',
+      },
+      {
+        date: date('2026-01-11'),
+        departmentCode: 'snowboard',
+        shiftTypeId: shiftType!.id,
+        status: 'DRAFT',
+      },
+      {
+        date: date('2026-02-01'),
+        departmentCode: 'snowboard',
+        shiftTypeId: shiftType!.id,
+        status: 'PUBLISHED',
+      },
+    ]);
+
+    const token = await seedToken('MANAGER');
+    const res = await app.request(
+      '/api/shifts/auto-assign-context?departmentCode=ski&from=2026-01-01&to=2026-01-31',
+      authHeader(token),
+      envWith({}),
+    );
+
+    expect(res.status).toBe(200);
+    const context = autoAssignContextSchema.parse(await res.json());
+    expect(context.instructors).toEqual([]);
+    expect(context.existingAssignments).toEqual([]);
+    expect(context.publishedSlots).toEqual([
+      { date: '2026-01-10', departmentCode: 'snowboard', shiftTypeId: shiftType!.id },
+    ]);
+  });
+
+  it('90 件を跨ぐ候補でも申告と既存割当を入力チャンク分すべて取得する', async () => {
+    const db = createDb(env.DB);
+    const [shiftType] = await db.insert(shiftTypes).values({ name: '午前' }).returning();
+    const [certification] = await db
+      .insert(certifications)
+      .values({ departmentCode: 'ski', name: '指導員', shortName: '指導員', organization: '連盟' })
+      .returning();
+    const [shift] = await db
+      .insert(shifts)
+      .values({ date: date('2026-01-12'), departmentCode: 'ski', shiftTypeId: shiftType!.id })
+      .returning();
+    // D1 は 1 回の INSERT のバインド上限（100 個）があるため、小さく分割して投入する
+    const created: Array<{ id: string }> = [];
+    for (let offset = 0; offset < 95; offset += 15) {
+      const instructorChunk = await db
+        .insert(instructors)
+        .values(
+          Array.from({ length: Math.min(15, 95 - offset) }, (_, index) => ({
+            lastName: `候補${String(offset + index).padStart(3, '0')}`,
+            firstName: '太郎',
+            status: 'ACTIVE' as const,
+          })),
+        )
+        .returning({ id: instructors.id });
+      created.push(...instructorChunk);
+      await db.insert(instructorCertifications).values(
+        instructorChunk.map((instructor) => ({
+          instructorId: instructor.id,
+          certificationId: certification!.id,
+        })),
+      );
+      await db.insert(instructorAvailabilities).values(
+        instructorChunk.map((instructor) => ({
+          instructorId: instructor.id,
+          date: date('2026-01-12'),
+          type: 'AVAILABLE' as const,
+          note: null,
+        })),
+      );
+      await db.insert(shiftAssignments).values(
+        instructorChunk.map((instructor) => ({
+          shiftId: shift!.id,
+          instructorId: instructor.id,
+        })),
+      );
+    }
+
+    const token = await seedToken('MANAGER');
+    const res = await app.request(
+      '/api/shifts/auto-assign-context?departmentCode=ski&from=2026-01-01&to=2026-01-31',
+      authHeader(token),
+      envWith({}),
+    );
+
+    expect(res.status).toBe(200);
+    const context = autoAssignContextSchema.parse(await res.json());
+    expect(context.instructors).toHaveLength(95);
+    expect(context.availabilities).toHaveLength(95);
+    expect(context.existingAssignments).toHaveLength(1);
+    expect(new Set(context.existingAssignments[0]?.instructorIds)).toEqual(
+      new Set(created.map((instructor) => instructor.id)),
+    );
+  });
+
+  it('部門の欠落・空文字・期間不正は従来の文言で、期間が有効で部門だけ不正なら共通文言で 400 を返す', async () => {
+    const token = await seedToken('MANAGER');
+    const legacyMessage = 'departmentCode, from, to を正しい期間で指定してください';
+    const commonMessage = 'Invalid department code';
+    const request = async (query: string) => {
+      const res = await app.request(
+        `/api/shifts/auto-assign-context?${query}`,
+        authHeader(token),
+        envWith({}),
+      );
+      return { status: res.status, body: await res.json() };
+    };
+
+    for (const query of [
+      'from=2026-01-01&to=2026-01-31',
+      'departmentCode=&from=2026-01-01&to=2026-01-31',
+      'departmentCode=invalid&from=2026-13-01&to=2026-01-31',
+      'departmentCode=invalid&from=2026-01-01&to=2026-01-01x',
+      'departmentCode=invalid&from=2026-02-01&to=2026-01-31',
+      'departmentCode=ski&from=2026-02-30&to=2026-03-01',
+    ]) {
+      expect(await request(query), query).toEqual({
+        status: 400,
+        body: { message: legacyMessage },
+      });
+    }
+    expect(await request('departmentCode=invalid&from=2026-01-01&to=2026-01-31')).toEqual({
+      status: 400,
+      body: { message: commonMessage },
+    });
+  });
 });

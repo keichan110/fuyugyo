@@ -503,16 +503,11 @@ export function useShiftManagerController(departmentCode: DepartmentCode) {
     );
   }, [autoAssignContext.data, activeShiftTypeId, days, assignmentsByDay]);
 
-  const selectedStagedCell = selectedCell
-    ? stagedCells.get(cellKey(selectedCell.date, selectedCell.shiftTypeId))
-    : undefined;
-  const selectedServerShift = selectedCell
-    ? shiftByCell.get(cellKey(selectedCell.date, selectedCell.shiftTypeId))
-    : undefined;
-
   const selectedRequirementKey = selectedCell
     ? cellKey(selectedCell.date, selectedCell.shiftTypeId)
-    : undefined;
+    : '';
+  const selectedStagedCell = stagedCells.get(selectedRequirementKey);
+  const selectedServerShift = shiftByCell.get(selectedRequirementKey);
   const selectedRequiredCount = selectedRequirementKey
     ? effectiveRequiredCount(stagedRequirements, savedRequirements, selectedRequirementKey)
     : null;

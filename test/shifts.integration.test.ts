@@ -895,6 +895,19 @@ describe('GET /api/shifts/creation-context', () => {
     expect(body.stats.totalShiftTypes).toBe(2);
   });
 
+  it('部門が未指定・空文字・不正なら共通の部門文言で 400 を返す', async () => {
+    const token = await seedToken({ role: 'MANAGER' });
+    for (const query of ['', '?departmentCode=', '?departmentCode=invalid']) {
+      const res = await app.request(
+        `/api/shifts/creation-context${query}`,
+        authHeader(token, { json: true }),
+        envWith({}),
+      );
+      expect(res.status, query).toBe(400);
+      expect(await res.json()).toEqual({ message: 'Invalid department code' });
+    }
+  });
+
   it('未認証は 401 を返す', async () => {
     const res = await app.request(
       '/api/shifts/creation-context?departmentCode=ski',
@@ -1098,6 +1111,111 @@ describe('GET /api/shifts/assignment-editor', () => {
     const body = shiftEditDataSchema.parse(await res.json());
 
     expect(body.availableInstructors[0]?.seasonWorkDaysOutsideMonth).toBe(1);
+  });
+
+  it('資格要件の有無で非 ACTIVE の既割当者の候補への包含が異なる', async () => {
+    const departmentCode = await seedDepartment();
+    const shiftTypeId = await seedShiftType();
+    const certificationId = await seedCertification(departmentCode);
+    const inactiveId = await seedInstructor('休止', '次郎', 'INACTIVE');
+    await linkCertification(inactiveId, certificationId);
+    const token = await seedToken({ role: 'MANAGER' });
+    await upsertShift(token, '2026-01-15', departmentCode, shiftTypeId, [inactiveId]);
+    const url = `/api/shifts/assignment-editor?date=2026-01-15&departmentCode=${departmentCode}&shiftTypeId=${shiftTypeId}`;
+
+    // 資格要件がない枠は ACTIVE だけが候補になり、非 ACTIVE の既割当者は含まれない
+    const withoutRequirement = shiftEditDataSchema.parse(
+      await (await app.request(url, authHeader(token, { json: true }), envWith({}))).json(),
+    );
+    expect(withoutRequirement.availableInstructors).toEqual([]);
+    expect(withoutRequirement.shift?.assignedInstructorIds).toEqual([inactiveId]);
+
+    // 資格要件がある枠は既割当者を候補外でも残す
+    await requireFrameCertification(departmentCode, shiftTypeId, certificationId);
+    const withRequirement = shiftEditDataSchema.parse(
+      await (await app.request(url, authHeader(token, { json: true }), envWith({}))).json(),
+    );
+    expect(withRequirement.availableInstructors).toHaveLength(1);
+    expect(withRequirement.availableInstructors[0]).toMatchObject({
+      id: inactiveId,
+      status: 'INACTIVE',
+      isAssigned: true,
+      hasQualificationWarning: true,
+    });
+  });
+
+  it('月外の同日に複数枠の割当があっても勤務日数は1日と数える', async () => {
+    const deptId = await seedDepartment();
+    const stMorning = await seedShiftType('午前');
+    const stAfternoon = await seedShiftType('午後');
+    const certId = await seedCertification(deptId);
+    const inst = await seedInstructor('山田', '太郎');
+    await linkCertification(inst, certId);
+    const token = await seedToken({ role: 'MANAGER' });
+    await upsertShift(token, '2025-12-20', deptId, stMorning, [inst]);
+    await upsertShift(token, '2025-12-20', deptId, stAfternoon, [inst]);
+    await upsertShift(token, '2025-12-21', deptId, stMorning, [inst]);
+
+    const res = await app.request(
+      `/api/shifts/assignment-editor?date=2026-01-15&departmentCode=${deptId}&shiftTypeId=${stMorning}`,
+      authHeader(token, { json: true }),
+      envWith({}),
+    );
+    const body = shiftEditDataSchema.parse(await res.json());
+
+    expect(body.availableInstructors[0]?.seasonWorkDaysOutsideMonth).toBe(2);
+  });
+
+  it('同日に複数の競合先があっても1人につき1件だけ競合を返す', async () => {
+    const deptId = await seedDepartment();
+    const stTarget = await seedShiftType('対象');
+    const stFirst = await seedShiftType('午前');
+    const stSecond = await seedShiftType('午後');
+    const certId = await seedCertification(deptId);
+    const inst = await seedInstructor('山田', '太郎');
+    await linkCertification(inst, certId);
+    const token = await seedToken({ role: 'MANAGER' });
+    await upsertShift(token, '2026-01-15', deptId, stFirst, [inst]);
+    await upsertShift(token, '2026-01-15', deptId, stSecond, [inst]);
+
+    const res = await app.request(
+      `/api/shifts/assignment-editor?date=2026-01-15&departmentCode=${deptId}&shiftTypeId=${stTarget}`,
+      authHeader(token, { json: true }),
+      envWith({}),
+    );
+    const body = shiftEditDataSchema.parse(await res.json());
+
+    expect(body.availableInstructors[0]?.hasConflict).toBe(true);
+    expect(body.conflicts).toHaveLength(1);
+    expect(body.conflicts[0]?.instructorId).toBe(inst);
+    // 競合先の選択は DB の取得順に依存するため、どちらかであることだけを確認する
+    expect(['午前', '午後']).toContain(body.conflicts[0]?.conflictingShift.shiftTypeName);
+  });
+
+  it('部門が未指定なら必須項目の文言、不正なら共通の部門文言で 400 を返す', async () => {
+    const stId = await seedShiftType();
+    const token = await seedToken({ role: 'MANAGER' });
+    const request = async (query: string) => {
+      const res = await app.request(
+        `/api/shifts/assignment-editor?${query}`,
+        authHeader(token, { json: true }),
+        envWith({}),
+      );
+      return { status: res.status, body: await res.json() };
+    };
+
+    expect(await request(`date=2026-01-15&departmentCode=&shiftTypeId=${stId}`)).toEqual({
+      status: 400,
+      body: { message: 'date, departmentCode, shiftTypeId は必須です' },
+    });
+    expect(await request(`date=2026-01-15&departmentCode=invalid&shiftTypeId=${stId}`)).toEqual({
+      status: 400,
+      body: { message: 'Invalid department code' },
+    });
+    expect(await request(`date=2026/01/15&departmentCode=ski&shiftTypeId=${stId}`)).toEqual({
+      status: 400,
+      body: { message: '日付は YYYY-MM-DD 形式で指定してください' },
+    });
   });
 
   it('パラメータ不足は 400 を返す', async () => {

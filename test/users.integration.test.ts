@@ -183,6 +183,7 @@ describe('GET /api/users/:id', () => {
       envWith({}),
     );
     expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ message: 'User not found' });
   });
 
   it('MANAGER もユーザーを取得できる', async () => {
@@ -269,6 +270,7 @@ describe('POST /api/users/:id/change-role', () => {
       envWith({}),
     );
     expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ message: 'User not found' });
   });
 
   it('自分自身のロール変更は 400 で弾かれる', async () => {

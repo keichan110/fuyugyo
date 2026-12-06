@@ -2,13 +2,13 @@ import { and, count, desc, eq, isNull, lt, or, sql } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
-import { validator } from 'hono/validator';
 import { z } from 'zod';
 
 import { createDb, type Database } from '@/server/db/client';
 import { notifications } from '@/server/db/schema';
 import { requireAuth, type AuthVariables } from '@/server/middleware/auth';
 import type { Env } from '@/server/types';
+import { queryParams } from '@/server/validate';
 
 import {
   DEFAULT_NOTIFICATION_LIMIT,
@@ -165,34 +165,21 @@ function decodeCursor(cursor: string): NotificationPosition {
  */
 export const notificationsRoute = new Hono<{ Bindings: Env; Variables: AuthVariables }>()
   /** 本人の通知を新しい順に1ページ分と、未読の総数を返す。 */
-  .get(
-    '/me',
-    requireAuth,
-    validator('query', (value, c) => {
-      const parsed = notificationListQuerySchema.safeParse(value);
-      if (!parsed.success) return c.json({ message: parsed.error.message }, 400);
-      return parsed.data;
-    }),
-    async (c) => {
-      const {
-        limit = DEFAULT_NOTIFICATION_LIMIT,
-        cursor,
-        unreadOnly = false,
-      } = c.req.valid('query');
-      const { items, hasNext, unreadCount } = await listNotifications(
-        createDb(c.env.DB),
-        c.get('user').userId,
-        { limit, unreadOnly, after: cursor === undefined ? undefined : decodeCursor(cursor) },
-      );
+  .get('/me', requireAuth, queryParams(notificationListQuerySchema), async (c) => {
+    const { limit = DEFAULT_NOTIFICATION_LIMIT, cursor, unreadOnly = false } = c.req.valid('query');
+    const { items, hasNext, unreadCount } = await listNotifications(
+      createDb(c.env.DB),
+      c.get('user').userId,
+      { limit, unreadOnly, after: cursor === undefined ? undefined : decodeCursor(cursor) },
+    );
 
-      const last = items.at(-1);
-      return c.json({
-        items,
-        nextCursor: hasNext && last ? encodeCursor(last) : null,
-        unreadCount,
-      });
-    },
-  )
+    const last = items.at(-1);
+    return c.json({
+      items,
+      nextCursor: hasNext && last ? encodeCursor(last) : null,
+      unreadCount,
+    });
+  })
   /** 本人の通知を既読にする。既読済みでも成功し、初めて既読にした日時を保つ。 */
   .put('/:id/read', requireAuth, async (c) => {
     const db = createDb(c.env.DB);

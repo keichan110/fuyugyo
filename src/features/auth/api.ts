@@ -1,6 +1,7 @@
 import { and, eq, gt, isNull, or, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
+import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
 
 import {
@@ -409,7 +410,7 @@ export const authRoute = new Hono<{
     const [user] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
 
     if (!user) {
-      return c.json({ message: 'User not found' }, 404);
+      throw new HTTPException(404, { message: 'User not found' });
     }
 
     return c.json(toMeResponse(user));

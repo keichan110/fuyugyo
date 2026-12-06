@@ -1,13 +1,12 @@
 import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
-import { validator } from 'hono/validator';
 
-import { departmentCodeSchema } from '@/features/departments/schema';
 import { createDb } from '@/server/db/client';
 import { certifications } from '@/server/db/schema';
 import { requireAuth, requireRole, type AuthVariables } from '@/server/middleware/auth';
 import type { Env } from '@/server/types';
+import { jsonBody, parseDepartmentCode } from '@/server/validate';
 
 import { createCertificationSchema, updateCertificationSchema } from './schema';
 
@@ -25,11 +24,10 @@ export const certificationsRoute = new Hono<{
   .get('/', requireAuth, async (c) => {
     const db = createDb(c.env.DB);
     const activeOnly = c.req.query('active') !== 'false';
-    const departmentCode = c.req.query('departmentCode');
-
-    if (departmentCode && !departmentCodeSchema.safeParse(departmentCode).success) {
-      throw new HTTPException(400, { message: 'departmentCode が不正です' });
-    }
+    const departmentCodeParam = c.req.query('departmentCode');
+    const departmentCode = departmentCodeParam
+      ? parseDepartmentCode(departmentCodeParam)
+      : undefined;
 
     const conditions = [];
     if (activeOnly) {
@@ -68,13 +66,7 @@ export const certificationsRoute = new Hono<{
     '/',
     requireAuth,
     requireRole('MANAGER'),
-    validator('json', (value, c) => {
-      const parsed = createCertificationSchema.safeParse(value);
-      if (!parsed.success) {
-        return c.json({ message: parsed.error.message }, 400);
-      }
-      return parsed.data;
-    }),
+    jsonBody(createCertificationSchema),
     async (c) => {
       const input = c.req.valid('json');
       const db = createDb(c.env.DB);
@@ -101,26 +93,10 @@ export const certificationsRoute = new Hono<{
     '/:id',
     requireAuth,
     requireRole('MANAGER'),
-    validator('json', (value, c) => {
-      const parsed = updateCertificationSchema.safeParse(value);
-      if (!parsed.success) {
-        return c.json({ message: parsed.error.message }, 400);
-      }
-      return parsed.data;
-    }),
+    jsonBody(updateCertificationSchema),
     async (c) => {
       const input = c.req.valid('json');
       const db = createDb(c.env.DB);
-
-      const [existing] = await db
-        .select()
-        .from(certifications)
-        .where(eq(certifications.id, c.req.param('id')))
-        .limit(1);
-
-      if (!existing) {
-        throw new HTTPException(404, { message: 'Certification not found' });
-      }
 
       const [updated] = await db
         .update(certifications)
@@ -134,7 +110,7 @@ export const certificationsRoute = new Hono<{
         .returning();
 
       if (!updated) {
-        throw new HTTPException(500, { message: 'Failed to update certification' });
+        throw new HTTPException(404, { message: 'Certification not found' });
       }
       return c.json(updated);
     },
@@ -146,16 +122,6 @@ export const certificationsRoute = new Hono<{
   .post('/:id/deactivate', requireAuth, requireRole('MANAGER'), async (c) => {
     const db = createDb(c.env.DB);
 
-    const [existing] = await db
-      .select()
-      .from(certifications)
-      .where(eq(certifications.id, c.req.param('id')))
-      .limit(1);
-
-    if (!existing) {
-      throw new HTTPException(404, { message: 'Certification not found' });
-    }
-
     const [updated] = await db
       .update(certifications)
       .set({ isActive: false })
@@ -163,7 +129,7 @@ export const certificationsRoute = new Hono<{
       .returning();
 
     if (!updated) {
-      throw new HTTPException(500, { message: 'Failed to deactivate certification' });
+      throw new HTTPException(404, { message: 'Certification not found' });
     }
     return c.json(updated);
   });

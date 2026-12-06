@@ -6,7 +6,10 @@ import {
   buildReminderInserts,
   runAvailabilityReminders,
 } from '../src/features/availability-requests/reminders/api';
-import { availabilityRequestResponseSchema } from '../src/features/availability-requests/schema';
+import {
+  availabilityRequestResponseSchema,
+  saveAvailabilityRequestSchema,
+} from '../src/features/availability-requests/schema';
 import type { DepartmentCode } from '../src/features/departments/schema';
 import app from '../src/index';
 import { createDb } from '../src/server/db/client';
@@ -151,6 +154,18 @@ describe('/api/availability-requests', () => {
     const token = await seedToken('MANAGER');
     expect((await put(token, 'ski', period)).status).toBe(400);
     expect(await db.select().from(availabilityRequests)).toHaveLength(0);
+  });
+
+  it('PUT のバリデーション失敗は先頭 issue のメッセージを返す', async () => {
+    const token = await seedToken('MANAGER');
+    const invalidInput = {};
+    const expected = saveAvailabilityRequestSchema.safeParse(invalidInput);
+    if (expected.success) throw new Error('不正な回答依頼が通過しました');
+
+    const response = await call(token, 'PUT', '/api/availability-requests', invalidInput);
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ message: expected.error.issues[0]?.message });
   });
 
   it('62日を超える長期間の依頼も受け付ける', async () => {

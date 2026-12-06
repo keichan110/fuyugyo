@@ -6,6 +6,7 @@ import { z } from 'zod';
 
 import { buildNotificationInserts } from '../src/features/notifications/api';
 import {
+  notificationListQuerySchema,
   notificationListResponseSchema,
   notificationReadResponseSchema,
   type NotificationInput,
@@ -537,6 +538,16 @@ describe('GET /api/notifications/me', () => {
 
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({ message: expect.any(String) });
+  });
+
+  it('クエリ検証エラーの本文はスキーマのメッセージと一致する', async () => {
+    const userId = await seedUser();
+    const response = await requestAs(userId, '/api/notifications/me?limit=abc');
+    const expected = notificationListQuerySchema.safeParse({ limit: 'abc' });
+    if (expected.success) throw new Error('不正な通知クエリが通過しました');
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ message: expected.error.message });
   });
 });
 

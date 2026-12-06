@@ -92,6 +92,18 @@ describe('GET /api/certification-requirements/:departmentCode/:shiftTypeId', () 
 
     expect(res.status).toBe(403);
   });
+
+  it('不正な部門コードを共通の 400 で拒否する', async () => {
+    const token = await seedToken({ role: 'ADMIN' });
+    const res = await app.request(
+      '/api/certification-requirements/invalid/unknown',
+      authRequest(token),
+      envWith({}),
+    );
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ message: 'Invalid department code' });
+  });
 });
 
 describe('PUT /api/certification-requirements/:departmentCode/:shiftTypeId', () => {

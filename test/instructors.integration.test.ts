@@ -259,6 +259,7 @@ describe('GET /api/instructors/:id', () => {
       envWith({}),
     );
     expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ message: 'Instructor not found' });
   });
 
   it('MEMBER が他人のインストラクターを取得すると 403 を返す', async () => {
@@ -427,6 +428,7 @@ describe('PATCH /api/instructors/:id', () => {
       envWith({}),
     );
     expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ message: 'Instructor not found' });
   });
 
   it('更新フィールドが1つもない空ボディは 400 を返す', async () => {
@@ -505,6 +507,7 @@ describe('POST /api/instructors/:id/change-status', () => {
       envWith({}),
     );
     expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ message: 'Instructor not found' });
   });
 });
 

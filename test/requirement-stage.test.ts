@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import {
   applyBulkRequirements,
   bulkRequirementTargetDates,
-  countAutoAssignSelectableDates,
   effectiveRequiredCount,
   isAutoAssignSelectable,
   planAutoAssignTargets,
@@ -62,14 +61,22 @@ describe('自動割当の対象', () => {
     expect(isAutoAssignSelectable(none, saved, '2027-01-13', TYPE)).toBe(false);
   });
 
-  it('選べる日の数を数え、未設定と0名だけなら0日になる', () => {
+  it('未設定と0名だけなら対象日は空になり、設定済みの日だけが順序どおり残る', () => {
     const dates = [SAT, TUE];
     const base = { dates, shiftTypeId: TYPE, staged: none };
-    expect(countAutoAssignSelectableDates({ ...base, saved: new Map() })).toBe(0);
-    expect(countAutoAssignSelectableDates({ ...base, saved: new Map([[key(SAT), 0]]) })).toBe(0);
-    expect(countAutoAssignSelectableDates({ ...base, saved: new Map([[key(SAT), 2]]) })).toBe(1);
+    expect(planAutoAssignTargets({ ...base, saved: new Map() }).targetDates).toEqual([]);
+    expect(planAutoAssignTargets({ ...base, saved: new Map([[key(SAT), 0]]) }).targetDates).toEqual(
+      [],
+    );
+    expect(planAutoAssignTargets({ ...base, saved: new Map([[key(SAT), 2]]) })).toEqual({
+      targetDates: [SAT],
+      requiredCountByDate: { [SAT]: 2 },
+    });
     const staged = stageRequirement(none, new Map(), key(TUE), 1);
-    expect(countAutoAssignSelectableDates({ ...base, staged, saved: new Map() })).toBe(1);
+    expect(planAutoAssignTargets({ ...base, staged, saved: new Map() })).toEqual({
+      targetDates: [TUE],
+      requiredCountByDate: { [TUE]: 1 },
+    });
   });
 
   it('未保存の必要人数が対象判定と人数に反映される', () => {

@@ -29,11 +29,7 @@ export function ShiftManagerCalendar({
   return (
     <ShiftCalendar
       workflowStatus={
-        <ShiftWorkflowStatus
-          key={`${controller.month}:${controller.departmentCode}:${controller.activeShiftTypeId}`}
-          controller={controller}
-          publicationProps={publicationProps}
-        />
+        <ShiftWorkflowStatus controller={controller} publicationProps={publicationProps} />
       }
       month={controller.month}
       onMonthChange={(nextMonth) =>

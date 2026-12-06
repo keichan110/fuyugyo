@@ -229,11 +229,6 @@ export function useShiftCreationContext(departmentCode: string) {
 }
 
 /**
- * 自動割当の候補・可用性・既存割当を対象月単位で取得する。
- * @param departmentCode - 対象部門
- * @param month - 対象月（YYYY-MM）
- */
-/**
  * 月内の必要人数を全部門分取得する（MANAGER 以上）。行がない枠は未設定。
  * @param month - 対象月（YYYY-MM）
  */
@@ -269,6 +264,11 @@ export function useInstructorWorkload(instructorId: string | null, month: string
   });
 }
 
+/**
+ * 自動割当の候補・可用性・既存割当を対象月単位で取得する。
+ * @param departmentCode - 対象部門
+ * @param month - 対象月（YYYY-MM）
+ */
 export function useAutoAssignContext(departmentCode: string, month: string) {
   const from = `${month}-01`;
   const end = lastDateOfMonth(month);

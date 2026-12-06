@@ -56,8 +56,6 @@ export function ShiftManagerDialogs({ controller }: ShiftManagerDialogsProps) {
             weekendHoliday={controller.weekendHolidayRequiredCount}
             onWeekdayChange={controller.setWeekdayRequiredCount}
             onWeekendHolidayChange={controller.setWeekendHolidayRequiredCount}
-            weekdayLabel="平日の人数"
-            weekendHolidayLabel="土日祝の人数"
           />
           <Text size="sm" fw={600}>
             適用対象: {controller.bulkTargetDates.length}日
@@ -84,8 +82,6 @@ type RequiredCountInputsProps = {
   weekendHoliday: number | '';
   onWeekdayChange: (value: number | '') => void;
   onWeekendHolidayChange: (value: number | '') => void;
-  weekdayLabel: string;
-  weekendHolidayLabel: string;
 };
 
 /** 平日／土日祝の人数入力。空欄は 0 にせず '' のまま保持し、実行側で無効化する。 */
@@ -94,13 +90,11 @@ function RequiredCountInputs({
   weekendHoliday,
   onWeekdayChange,
   onWeekendHolidayChange,
-  weekdayLabel,
-  weekendHolidayLabel,
 }: RequiredCountInputsProps) {
   return (
     <Group grow align="flex-start">
       <NumberInput
-        label={weekdayLabel}
+        label="平日の人数"
         allowDecimal={false}
         allowNegative={false}
         min={0}
@@ -111,7 +105,7 @@ function RequiredCountInputs({
         onChange={(value) => onWeekdayChange(normalizeRequiredCountInput(value) ?? '')}
       />
       <NumberInput
-        label={weekendHolidayLabel}
+        label="土日祝の人数"
         allowDecimal={false}
         allowNegative={false}
         min={0}

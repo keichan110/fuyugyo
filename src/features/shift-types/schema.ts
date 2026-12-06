@@ -37,8 +37,6 @@ export const createShiftTypeSchema = z.object({
   name: nameField,
 });
 
-export type CreateShiftTypeInput = z.infer<typeof createShiftTypeSchema>;
-
 /** ShiftType 更新リクエスト */
 export const updateShiftTypeSchema = z
   .object({

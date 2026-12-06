@@ -68,23 +68,6 @@ export const instructorWithCertificationsSchema = instructorSchema.extend({
 
 export type InstructorWithCertifications = z.infer<typeof instructorWithCertificationsSchema>;
 
-/** 部門別アクティブ Instructor の Certification 情報（最低限） */
-const deptCertSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  shortName: z.string(),
-});
-
-/** 部門別アクティブ Instructor（その部門の Certification 付き） */
-export const activeInstructorInDepartmentSchema = instructorSchema.extend({
-  certifications: z.array(deptCertSchema),
-});
-
-export type ActiveInstructorInDepartment = z.infer<typeof activeInstructorInDepartmentSchema>;
-
-/** 部門別アクティブ Instructor 一覧レスポンス */
-export const activeInstructorInDepartmentListSchema = z.array(activeInstructorInDepartmentSchema);
-
 /** Instructor 作成リクエスト */
 export const createInstructorSchema = z.object({
   /** 姓 */

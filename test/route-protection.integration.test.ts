@@ -90,17 +90,6 @@ const PROTECTED_ROUTES: readonly RouteSpec[] = [
     body: { name: '新しい種別' },
   },
   {
-    method: 'POST',
-    path: '/api/department-shift-types/:departmentCode/assignments',
-    minRole: 'ADMIN',
-    body: { shiftTypeId: 'x' },
-  },
-  {
-    method: 'DELETE',
-    path: '/api/department-shift-types/:departmentCode/assignments/:shiftTypeId',
-    minRole: 'ADMIN',
-  },
-  {
     method: 'PUT',
     path: '/api/department-shift-types/:departmentCode',
     minRole: 'ADMIN',
@@ -109,14 +98,8 @@ const PROTECTED_ROUTES: readonly RouteSpec[] = [
 
   { method: 'GET', path: '/api/shift-types', minRole: 'MEMBER' },
   { method: 'GET', path: '/api/shift-types/:id', minRole: 'MEMBER' },
-  { method: 'POST', path: '/api/shift-types', minRole: 'ADMIN', body: { name: '新種別' } },
   { method: 'PATCH', path: '/api/shift-types/:id', minRole: 'ADMIN', body: { name: '改名' } },
 
-  {
-    method: 'GET',
-    path: '/api/instructors/by-department/:departmentCode/active',
-    minRole: 'MEMBER',
-  },
   { method: 'GET', path: '/api/instructors', minRole: 'MEMBER' },
   { method: 'GET', path: '/api/instructors/:id', minRole: 'MEMBER' },
   {

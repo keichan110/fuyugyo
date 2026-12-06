@@ -450,35 +450,6 @@ paths:
         '500':
           $ref: '#/components/responses/ServerError'
 
-  /api/usecases/instructors/active-by-department/{departmentId}:
-    parameters:
-      - $ref: '#/components/parameters/DepartmentId'
-    get:
-      summary: 部門別アクティブインストラクター取得
-      description: 指定部門に紐づくアクティブインストラクター一覧とメタデータを返します。
-      tags:
-        - インストラクター管理
-      security:
-        - bearerAuth: []
-        - sessionCookie: []
-      responses:
-        '200':
-          description: アクティブインストラクター一覧
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ActiveInstructorsByDepartmentResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/ServerError'
-
   /api/auth/me:
     get:
       summary: ログインユーザー情報取得
@@ -886,14 +857,6 @@ components:
       in: path
       required: true
       description: 数値 ID
-      schema:
-        type: integer
-        minimum: 1
-    DepartmentId:
-      name: departmentId
-      in: path
-      required: true
-      description: 部門 ID
       schema:
         type: integer
         minimum: 1
@@ -1803,74 +1766,6 @@ components:
           enum: [true]
         data:
           $ref: '#/components/schemas/ShiftEditData'
-        message:
-          type: string
-          nullable: true
-        error:
-          type: string
-          nullable: true
-
-    ActiveInstructorSummary:
-      type: object
-      required:
-        - id
-        - displayName
-        - displayNameKana
-        - status
-        - certificationSummary
-      properties:
-        id:
-          type: integer
-        displayName:
-          type: string
-        displayNameKana:
-          type: string
-        status:
-          type: string
-        certificationSummary:
-          type: string
-
-    ActiveInstructorMetadata:
-      type: object
-      required:
-        - departmentId
-        - departmentName
-        - totalCount
-        - activeCount
-      properties:
-        departmentId:
-          type: integer
-        departmentName:
-          type: string
-        totalCount:
-          type: integer
-        activeCount:
-          type: integer
-
-    ActiveInstructorsByDepartmentPayload:
-      type: object
-      required:
-        - instructors
-        - metadata
-      properties:
-        instructors:
-          type: array
-          items:
-            $ref: '#/components/schemas/ActiveInstructorSummary'
-        metadata:
-          $ref: '#/components/schemas/ActiveInstructorMetadata'
-
-    ActiveInstructorsByDepartmentResponse:
-      type: object
-      required:
-        - success
-        - data
-      properties:
-        success:
-          type: boolean
-          enum: [true]
-        data:
-          $ref: '#/components/schemas/ActiveInstructorsByDepartmentPayload'
         message:
           type: string
           nullable: true

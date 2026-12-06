@@ -8,13 +8,14 @@ import { departmentShiftTypes, shiftTypes } from '@/server/db/schema';
 import { requireAuth, requireRole, type AuthVariables } from '@/server/middleware/auth';
 import type { Env } from '@/server/types';
 
-import { createShiftTypeSchema, updateShiftTypeSchema } from './schema';
+import { updateShiftTypeSchema } from './schema';
 
 /**
  * ShiftType CRUD の Hono ルート。
  * レスポンスは生データ + HTTP ステータス（`c.json(data, status)`）。
  * エラーは HTTPException で投げ、中央 `onError` が整形する。
- * 書き込み系（POST/PATCH）は ADMIN を要求する。
+ * 書き込み系（PATCH）は ADMIN を要求する。
+ * シフト種別の新規作成は `POST /api/department-shift-types/:departmentCode` が担う。
  */
 export const shiftTypesRoute = new Hono<{
   Bindings: Env;
@@ -63,30 +64,6 @@ export const shiftTypesRoute = new Hono<{
     }
     return c.json(row);
   })
-  /** シフト種別を作成する（ADMIN） */
-  .post(
-    '/',
-    requireAuth,
-    requireRole('ADMIN'),
-    validator('json', (value, c) => {
-      const parsed = createShiftTypeSchema.safeParse(value);
-      if (!parsed.success) {
-        return c.json({ message: parsed.error.message }, 400);
-      }
-      return parsed.data;
-    }),
-    async (c) => {
-      const input = c.req.valid('json');
-      const db = createDb(c.env.DB);
-
-      const [created] = await db.insert(shiftTypes).values({ name: input.name }).returning();
-
-      if (!created) {
-        throw new HTTPException(500, { message: 'Failed to create shift type' });
-      }
-      return c.json(created, 201);
-    },
-  )
   /** シフト種別名または有効状態を更新する（ADMIN） */
   .patch(
     '/:id',

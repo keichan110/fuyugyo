@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState } from 'react';
 
 import { Group, Paper, Stack, Table, Text } from '@mantine/core';
 import { IconClock, IconPlus } from '@tabler/icons-react';
@@ -17,28 +17,20 @@ import { TableRowsSkeleton } from '@/components/TableRowsSkeleton';
 
 import { useShiftTypes } from '../queries';
 import type { ShiftTypeListItem } from '../schema';
-import { ShiftTypeDrawer, type ShiftTypeDrawerState } from './ShiftTypeDrawer';
 
-/**
- * テーブルの各行に表示する任意の操作。
- */
+/** シフト種別フォームが開く対象（新規作成 or 特定シフト種別の編集）。 */
+export type ShiftTypeFormState = { mode: 'create' } | { mode: 'edit'; shiftTypeId: string };
+
+/** {@link ShiftTypeList} の props。 */
 type ShiftTypeListProps = {
-  renderRowAction?: (shiftType: ShiftTypeListItem) => ReactNode;
-  /** 任意の行操作列の見出し。 */
-  rowActionHeader?: ReactNode;
-  /** Drawerを親で管理する場合のフォーム開始処理。 */
-  onOpenForm?: (state: ShiftTypeDrawerState) => void;
+  /** 作成・編集フォームの開始処理。フォームの表示は親が管理する。 */
+  onOpenForm: (state: ShiftTypeFormState) => void;
 };
 
 /** シフト種別マスタの検索・絞り込みと新規登録・編集を提供する一覧。 */
-export function ShiftTypeList({
-  renderRowAction,
-  rowActionHeader,
-  onOpenForm,
-}: ShiftTypeListProps) {
+export function ShiftTypeList({ onOpenForm }: ShiftTypeListProps) {
   const [search, setSearch] = useState('');
   const [showInactive, setShowInactive] = useState(false);
-  const [drawerState, setDrawerState] = useState<ShiftTypeDrawerState | null>(null);
 
   // 管理画面では無効種別も表示するため全件取得する
   const { data, isLoading, isError } = useShiftTypes(false);
@@ -65,9 +57,7 @@ export function ShiftTypeList({
             intent="secondary"
             size="sm"
             leftSection={<IconPlus size={16} />}
-            onClick={() =>
-              onOpenForm ? onOpenForm({ mode: 'create' }) : setDrawerState({ mode: 'create' })
-            }
+            onClick={() => onOpenForm({ mode: 'create' })}
           >
             登録
           </AppButton>
@@ -96,9 +86,7 @@ export function ShiftTypeList({
             <AppButton
               intent="primary"
               leftSection={<IconPlus size={16} />}
-              onClick={() =>
-                onOpenForm ? onOpenForm({ mode: 'create' }) : setDrawerState({ mode: 'create' })
-              }
+              onClick={() => onOpenForm({ mode: 'create' })}
             >
               シフト種別を新規登録
             </AppButton>
@@ -117,7 +105,6 @@ export function ShiftTypeList({
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th>種別名</Table.Th>
-                  {renderRowAction && <Table.Th w={48}>{rowActionHeader}</Table.Th>}
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
@@ -125,12 +112,7 @@ export function ShiftTypeList({
                   <ShiftTypeRow
                     key={shiftType.id}
                     shiftType={shiftType}
-                    rowAction={renderRowAction?.(shiftType)}
-                    onEdit={() =>
-                      onOpenForm
-                        ? onOpenForm({ mode: 'edit', shiftTypeId: shiftType.id })
-                        : setDrawerState({ mode: 'edit', shiftTypeId: shiftType.id })
-                    }
+                    onEdit={() => onOpenForm({ mode: 'edit', shiftTypeId: shiftType.id })}
                   />
                 ))}
               </Table.Tbody>
@@ -142,26 +124,19 @@ export function ShiftTypeList({
                 <ShiftTypeMobileRow
                   key={shiftType.id}
                   shiftType={shiftType}
-                  rowAction={renderRowAction?.(shiftType)}
-                  onEdit={() =>
-                    onOpenForm
-                      ? onOpenForm({ mode: 'edit', shiftTypeId: shiftType.id })
-                      : setDrawerState({ mode: 'edit', shiftTypeId: shiftType.id })
-                  }
+                  onEdit={() => onOpenForm({ mode: 'edit', shiftTypeId: shiftType.id })}
                 />
               ))}
             </Stack>
           </Paper>
         </>
       )}
-
-      {!onOpenForm && <ShiftTypeDrawer state={drawerState} onClose={() => setDrawerState(null)} />}
     </Stack>
   );
 }
 
 /** モバイル幅でシフト種別を名簿形式に表示する行。 */
-function ShiftTypeMobileRow({ shiftType, rowAction, onEdit }: ShiftTypeRowProps) {
+function ShiftTypeMobileRow({ shiftType, onEdit }: ShiftTypeRowProps) {
   return (
     <div
       className={`${mobileClasses.row}${!shiftType.isActive ? ` ${mobileClasses.inactive}` : ''}`}
@@ -171,7 +146,6 @@ function ShiftTypeMobileRow({ shiftType, rowAction, onEdit }: ShiftTypeRowProps)
           {shiftType.name}
         </Text>
         <Group gap="xs" wrap="nowrap">
-          {rowAction}
           <AppButton intent="tertiary" size="xs" onClick={onEdit}>
             編集
           </AppButton>
@@ -183,12 +157,11 @@ function ShiftTypeMobileRow({ shiftType, rowAction, onEdit }: ShiftTypeRowProps)
 
 type ShiftTypeRowProps = {
   shiftType: ShiftTypeListItem;
-  rowAction?: ReactNode;
   onEdit: () => void;
 };
 
-/** シフト種別一覧の1行。クリックで編集 Drawer を開く。 */
-function ShiftTypeRow({ shiftType, rowAction, onEdit }: ShiftTypeRowProps) {
+/** シフト種別一覧の1行。クリックで編集フォームを開く。 */
+function ShiftTypeRow({ shiftType, onEdit }: ShiftTypeRowProps) {
   return (
     <ClickableTr inactive={!shiftType.isActive} onClick={onEdit}>
       <Table.Td>
@@ -196,7 +169,6 @@ function ShiftTypeRow({ shiftType, rowAction, onEdit }: ShiftTypeRowProps) {
           {shiftType.name}
         </Text>
       </Table.Td>
-      {rowAction && <Table.Td onClick={(event) => event.stopPropagation()}>{rowAction}</Table.Td>}
     </ClickableTr>
   );
 }

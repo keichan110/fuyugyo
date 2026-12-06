@@ -1,93 +1,15 @@
 import { useState } from 'react';
 
-import { Divider, Drawer, Group, Skeleton, Stack, Switch, Text } from '@mantine/core';
+import { Divider, Group, Skeleton, Stack, Switch, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 
 import { ErrorAlert } from '@/components/AppAlert';
 import { FormFooterButtons } from '@/components/FormFooterButtons';
 
-import { useCreateShiftType, useShiftType, useShiftTypes, useUpdateShiftType } from '../queries';
+import { useShiftType, useShiftTypes, useUpdateShiftType } from '../queries';
 import type { ShiftType } from '../schema';
 import { ShiftTypeFormFields } from './ShiftTypeForm';
 import { useShiftTypeForm, type ShiftTypeFormValues } from './useShiftTypeForm';
-
-/** Drawer が表示するモード（作成 or 特定シフト種別の編集） */
-export type ShiftTypeDrawerState = { mode: 'create' } | { mode: 'edit'; shiftTypeId: string };
-
-type Props = {
-  state: ShiftTypeDrawerState | null;
-  onClose: () => void;
-};
-
-/**
- * シフト種別の作成・編集・有効状態の変更を1つの右 Drawer にまとめたパネル。
- * 基本情報・ステータスを1フォームとして扱い、保存で一括反映・キャンセルで破棄する。
- */
-export function ShiftTypeDrawer({ state, onClose }: Props) {
-  // 閉じるアニメーション中に表示内容が消えないよう、直近の非 null な state を保持する
-  const [lastState, setLastState] = useState<ShiftTypeDrawerState | null>(state);
-
-  if (state !== null && state !== lastState) setLastState(state);
-
-  const effectiveState = state ?? lastState;
-  const isEdit = effectiveState?.mode === 'edit';
-
-  return (
-    <Drawer
-      opened={state !== null}
-      onClose={onClose}
-      title={isEdit ? 'シフト種別を編集' : 'シフト種別を新規登録'}
-    >
-      {effectiveState?.mode === 'edit' ? (
-        <ShiftTypeEditForm
-          key={effectiveState.shiftTypeId}
-          shiftTypeId={effectiveState.shiftTypeId}
-          onClose={onClose}
-        />
-      ) : (
-        <CreatePanel onClose={onClose} />
-      )}
-    </Drawer>
-  );
-}
-
-/**
- * 作成モードのパネル。種別名を入力し、保存でシフト種別を作成する。
- */
-function CreatePanel({ onClose }: { onClose: () => void }) {
-  const form = useShiftTypeForm();
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const create = useCreateShiftType();
-
-  const handleSave = async (values: ShiftTypeFormValues) => {
-    setSaving(true);
-    setError(null);
-    try {
-      const created = await create.mutateAsync({ name: values.name });
-      notifications.show({
-        color: 'green',
-        message: `${created.name}をマスタに登録しました`,
-      });
-      onClose();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'シフト種別の作成に失敗しました');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <form onSubmit={form.onSubmit(handleSave)}>
-      <Stack gap="lg">
-        <ShiftTypeFormFields form={form} />
-        {error && <ErrorAlert>{error}</ErrorAlert>}
-        <FormFooterButtons saving={saving} onCancel={onClose} />
-      </Stack>
-    </form>
-  );
-}
 
 /** 編集対象の詳細を読み込み、揃うまで Skeleton を表示するローダー */
 export function ShiftTypeEditForm({

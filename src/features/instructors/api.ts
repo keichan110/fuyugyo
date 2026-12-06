@@ -154,7 +154,7 @@ export const instructorsRoute = new Hono<{
       return c.json({ ...instructor, certifications: certs });
     }
 
-    // 許可リスト方式: 将来カラムが増えても MANAGER 未満へ自動で漏れないようにする
+    // 許可リスト方式: 将来カラムが増えても MANAGER 未満へ自動で漏れないようにする（資格の中間レコードも同様）
     return c.json({
       id: instructor.id,
       lastName: instructor.lastName,
@@ -164,7 +164,13 @@ export const instructorsRoute = new Hono<{
       status: instructor.status,
       createdAt: instructor.createdAt,
       updatedAt: instructor.updatedAt,
-      certifications: certs,
+      certifications: certs.map((cert) => ({
+        id: cert.id,
+        instructorId: cert.instructorId,
+        certificationId: cert.certificationId,
+        createdAt: cert.createdAt,
+        updatedAt: cert.updatedAt,
+      })),
     });
   })
   /** インストラクターを作成する（MANAGER 以上） */

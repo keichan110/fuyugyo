@@ -76,6 +76,9 @@ async function seedInstructor(
   return inst.id;
 }
 
+/** 備考（notes）を読めるロール。it.each でロールごとに同じ検証を回すために使う */
+const NOTES_READER_ROLES: readonly ('MANAGER' | 'ADMIN')[] = ['MANAGER', 'ADMIN'];
+
 beforeEach(async () => {
   const db = createDb(env.DB);
   // 外部キー依存順に削除する
@@ -211,7 +214,7 @@ describe('GET /api/instructors', () => {
     expect(res.status).toBe(403);
   });
 
-  it.each(['MANAGER', 'ADMIN'] as const)('%s は一覧で notes の値を取得できる', async (role) => {
+  it.each(NOTES_READER_ROLES)('%s は一覧で notes の値を取得できる', async (role) => {
     await seedInstructor('山田', '太郎', 'ACTIVE', '内部メモ');
     const token = await seedToken({ role });
     const res = await app.request('/api/instructors', authHeader(token), envWith({}));
@@ -313,7 +316,7 @@ describe('GET /api/instructors/:id', () => {
     expect(typeof json === 'object' && json !== null && 'notes' in json).toBe(false);
   });
 
-  it.each(['MANAGER', 'ADMIN'] as const)(
+  it.each(NOTES_READER_ROLES)(
     '%s は他人のインストラクターを notes 付きで取得できる',
     async (role) => {
       const instructorId = await seedInstructor('山田', '太郎', 'ACTIVE', '内部メモ');

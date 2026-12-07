@@ -5,6 +5,7 @@ import { HTTPException } from 'hono/http-exception';
 
 import type { DepartmentCode } from '@/features/departments/schema';
 import { createDb } from '@/server/db/client';
+import { runBatch } from '@/server/db/run-batch';
 import { departmentShiftTypes, shiftTypes } from '@/server/db/schema';
 import { requireAuth, requireRole, type AuthVariables } from '@/server/middleware/auth';
 import type { Env } from '@/server/types';
@@ -142,10 +143,7 @@ export const departmentShiftTypesRoute = new Hono<{
             .where(eq(departmentShiftTypes.id, current.id)),
         );
       }
-      const [firstChange, ...remainingChanges] = assignmentChanges;
-      if (firstChange) {
-        await db.batch([firstChange, ...remainingChanges]);
-      }
+      await runBatch(db, assignmentChanges);
 
       const rows = await selectDepartmentShiftTypes(db, departmentCode);
 

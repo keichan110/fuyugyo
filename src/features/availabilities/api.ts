@@ -9,6 +9,7 @@ import { formatDate, isValidCalendarDate, parseDate } from '@/lib/date';
 import { scheduleMaximumDate, scheduleToday } from '@/lib/schedule-date-range';
 import { resolveInstructorId } from '@/server/auth/resolve-instructor-id';
 import { createDb } from '@/server/db/client';
+import { runBatch } from '@/server/db/run-batch';
 import { instructorAvailabilities, shiftAssignments, shifts } from '@/server/db/schema';
 import { rethrowShiftWriteError } from '@/server/db/shift-writes';
 import { requireAuth, requireRole, type AuthVariables } from '@/server/middleware/auth';
@@ -144,13 +145,10 @@ export const availabilitiesRoute = new Hono<{ Bindings: Env; Variables: AuthVari
         });
     });
 
-    const [first, ...rest] = operations;
-    if (first) {
-      try {
-        await db.batch([first, ...rest]);
-      } catch (error) {
-        rethrowShiftWriteError(error);
-      }
+    try {
+      await runBatch(db, operations);
+    } catch (error) {
+      rethrowShiftWriteError(error);
     }
     return c.json({ updatedCount: input.changes.length });
   })

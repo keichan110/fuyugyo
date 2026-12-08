@@ -2,6 +2,16 @@ allowBuilds:
   esbuild: true
   sharp: true
   workerd: true
-auditConfig: {}
+auditConfig:
+  ignoreGhsas:
+    # drizzle-kit 経由の @esbuild-kit/core-utils（開発終了）が esbuild ~0.18.20 に固定している。
+    # この脆弱性は esbuild の開発サーバー（serve）に限られ、core-utils は transform しか使わないため影響しない。
+    - GHSA-67mh-4wv8-2f99
 minimumReleaseAge: 10080
+overrides:
+  # GHSA-37g9-w4hg-h9qr（pong 応答によるメモリ枯渇）の修正版に上げる。
+  # miniflare は最新版でも ws 8.21.0、@cloudflare/vite-plugin は 1.72.0 まで 8.22.0 に固定している。
+  # 各パッケージが ws 8.23.0 以上に追従したら削除する。
+  '@cloudflare/vite-plugin>ws': 8.23.1
+  'miniflare>ws': 8.23.1
 trustPolicy: no-downgrade

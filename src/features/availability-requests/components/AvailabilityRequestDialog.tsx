@@ -1,7 +1,8 @@
 import { useState } from 'react';
 
 import { Group, Modal, Stack, Text } from '@mantine/core';
-import { DateInput } from '@mantine/dates';
+import { DatePickerInput } from '@mantine/dates';
+import dayjs from 'dayjs';
 
 import { ErrorAlert } from '@/components/AppAlert';
 import { AppButton } from '@/components/AppButton';
@@ -17,6 +18,20 @@ type Props = {
   request: AvailabilityRequest | null;
   onClose: () => void;
 };
+
+/** 3つの日付欄で共通のカレンダー表示設定。ボタンと日付のアクセシブル名を日本語にそろえる。 */
+const DATE_FIELD_PROPS = {
+  valueFormat: 'YYYY/MM/DD',
+  locale: 'ja',
+  firstDayOfWeek: 1,
+  monthLabelFormat: 'YYYY年M月',
+  previousLabel: '前の月',
+  nextLabel: '次の月',
+  getDayAriaLabel: (date: string) => dayjs(date).format('YYYY年M月D日'),
+  clearable: true,
+  // 選択後にカレンダーが閉じても、キー操作を元の日付欄から続けられるようにする
+  popoverProps: { returnFocus: true },
+} as const;
 
 /**
  * 回答依頼の対象開始日・対象終了日・締切日を編集するダイアログ。
@@ -71,36 +86,27 @@ function AvailabilityRequestForm({ departmentCode, request, onClose }: Omit<Prop
       <Text size="sm" fw={600}>
         {DEPARTMENT_LABELS[departmentCode]}
       </Text>
-      <DateInput
+      <DatePickerInput
         label="対象開始日"
         value={startDate}
         onChange={setStartDate}
-        valueFormat="YYYY/MM/DD"
-        locale="ja"
-        firstDayOfWeek={1}
         disabled={pending}
-        clearable
+        {...DATE_FIELD_PROPS}
       />
-      <DateInput
+      <DatePickerInput
         label="対象終了日"
         value={endDate}
         onChange={setEndDate}
-        valueFormat="YYYY/MM/DD"
-        locale="ja"
-        firstDayOfWeek={1}
         disabled={pending}
-        clearable
+        {...DATE_FIELD_PROPS}
       />
-      <DateInput
+      <DatePickerInput
         label="締切日"
         description="対象開始日より前の日付を指定します"
         value={deadlineDate}
         onChange={setDeadlineDate}
-        valueFormat="YYYY/MM/DD"
-        locale="ja"
-        firstDayOfWeek={1}
         disabled={pending}
-        clearable
+        {...DATE_FIELD_PROPS}
       />
       {validationError && <ErrorAlert>{validationError}</ErrorAlert>}
       {save.isError && <ErrorAlert>{save.error.message}</ErrorAlert>}

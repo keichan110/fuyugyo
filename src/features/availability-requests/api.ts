@@ -1,12 +1,19 @@
-import { eq } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { validator } from 'hono/validator';
 
+import { activeDepartmentMember } from '@/features/availabilities/answer-status/api';
 import { departmentCodeSchema } from '@/features/departments/schema';
 import { formatDate, parseDate } from '@/lib/date';
 import { createDb } from '@/server/db/client';
-import { availabilityRequests } from '@/server/db/schema';
+import {
+  availabilityRequests,
+  certifications,
+  instructorCertifications,
+  instructors,
+  users,
+} from '@/server/db/schema';
 import { requireAuth, requireRole, type AuthVariables } from '@/server/middleware/auth';
 import type { Env } from '@/server/types';
 
@@ -28,10 +35,53 @@ function toResponse(row: typeof availabilityRequests.$inferSelect): Availability
 }
 
 /**
- * 部門別のシフト希望の回答依頼を管理する Hono ルート（MANAGER 以上）。
+ * 部門別のシフト希望の回答依頼を扱う Hono ルート。管理系は MANAGER 以上、本人向けの `/me` はロール不問。
  * 部門ごとに最大1件で、設定は上書きのたびに新しい ID を採番する。
  */
 export const availabilityRequestsRoute = new Hono<{ Bindings: Env; Variables: AuthVariables }>()
+  /**
+   * 本人が対象の部門の回答依頼を部門コード順に返す（ロール不問）。
+   * 認証済み userId から、有効なユーザー・連携中の ACTIVE インストラクター・部門資格をたどる。
+   * 未連携・対象外なら空配列。対象を指定するクエリは解釈しない。
+   */
+  .get('/me', requireAuth, async (c) => {
+    const db = createDb(c.env.DB);
+    // 複数資格で同じ部門が重複しないよう distinct で1部門1件にまとめる
+    const rows = await db
+      .selectDistinct({
+        departmentCode: availabilityRequests.departmentCode,
+        startDate: availabilityRequests.startDate,
+        endDate: availabilityRequests.endDate,
+        deadlineDate: availabilityRequests.deadlineDate,
+      })
+      .from(users)
+      .innerJoin(instructors, eq(instructors.id, users.instructorId))
+      .innerJoin(
+        instructorCertifications,
+        eq(instructorCertifications.instructorId, instructors.id),
+      )
+      .innerJoin(certifications, eq(certifications.id, instructorCertifications.certificationId))
+      .innerJoin(
+        availabilityRequests,
+        eq(availabilityRequests.departmentCode, certifications.departmentCode),
+      )
+      .where(
+        and(
+          eq(users.id, c.get('user').userId),
+          eq(users.isActive, true),
+          activeDepartmentMember(availabilityRequests.departmentCode),
+        ),
+      )
+      .orderBy(asc(availabilityRequests.departmentCode));
+    return c.json(
+      rows.map((row) => ({
+        departmentCode: departmentCodeSchema.parse(row.departmentCode),
+        startDate: formatDate(row.startDate),
+        endDate: formatDate(row.endDate),
+        deadlineDate: formatDate(row.deadlineDate),
+      })),
+    );
+  })
   /** 部門の回答依頼を返す。未設定なら null。 */
   .get('/', requireAuth, requireRole('MANAGER'), async (c) => {
     const query = availabilityRequestQuerySchema.safeParse({

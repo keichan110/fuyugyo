@@ -1,4 +1,4 @@
-import { and, eq, gte, lte } from 'drizzle-orm';
+import { and, eq, gte, lte, type SQLWrapper } from 'drizzle-orm';
 
 import type { DepartmentCode } from '@/features/departments/schema';
 import { addDays, formatDate, parseDate } from '@/lib/date';
@@ -31,6 +31,16 @@ function listDates(from: string, to: string): string[] {
 }
 
 /**
+ * ACTIVE 在籍で、指定部門の資格を持つ条件。
+ * 回答状況・催促・本人向けの回答依頼で共有する。`instructors` と `certifications` を結合して使う。
+ * 資格マスタの有効フラグは条件に含めない。
+ * @param department - 部門コード、または部門コードの列
+ */
+export function activeDepartmentMember(department: string | SQLWrapper) {
+  return and(eq(instructors.status, 'ACTIVE'), eq(certifications.departmentCode, department));
+}
+
+/**
  * 指定部門の資格を持つ ACTIVE のインストラクターと、期間内に未入力へ数えない日を読む。
  * 本人が申告した日と、公開済みシフト（全部門）に配置された日の和集合を除外日とする。
  * 未入力の定義はここに集約し、管理画面の回答状況と回答依頼の催促で共有する。
@@ -60,9 +70,7 @@ async function loadMembersWithExcludedDays(
       )
       .innerJoin(certifications, eq(certifications.id, instructorCertifications.certificationId))
       .leftJoin(users, and(eq(users.instructorId, instructors.id), eq(users.isActive, true)))
-      .where(
-        and(eq(instructors.status, 'ACTIVE'), eq(certifications.departmentCode, departmentCode)),
-      ),
+      .where(activeDepartmentMember(departmentCode)),
     db
       .select({
         instructorId: instructorAvailabilities.instructorId,

@@ -8,6 +8,7 @@ import {
 } from '../src/features/availability-requests/reminders/api';
 import {
   availabilityRequestResponseSchema,
+  myAvailabilityRequestsResponseSchema,
   saveAvailabilityRequestSchema,
 } from '../src/features/availability-requests/schema';
 import type { DepartmentCode } from '../src/features/departments/schema';
@@ -26,7 +27,7 @@ import {
   users,
 } from '../src/server/db/schema';
 import type { Env } from '../src/server/types';
-import { authHeader, seedToken as seedUserJwt } from './fixtures/auth';
+import { authHeader, seedToken as seedUserJwt, seedUserToken } from './fixtures/auth';
 
 const db = createDb(env.DB);
 
@@ -501,5 +502,164 @@ describe('runAvailabilityReminders', () => {
     // UTC 2027-01-01 16:00 = JST 2027-01-02 01:00（0時台のジョブ）
     const results = await runAvailabilityReminders(db, new Date('2027-01-01T16:00:00Z'));
     expect(results.map((result) => result.stage)).toEqual(['d3']);
+  });
+});
+
+describe('GET /api/availability-requests/me', () => {
+  const SKI = { ...PERIOD };
+  const SNOWBOARD = { startDate: '2027-02-01', endDate: '2027-02-03', deadlineDate: '2027-01-30' };
+
+  /** 部門の資格（有効フラグ指定可）を作り、ID を返す。 */
+  async function seedCertification(department: DepartmentCode, isActive = true, name = '資格') {
+    const [certification] = await db
+      .insert(certifications)
+      .values({
+        departmentCode: department,
+        name: `${name}-${crypto.randomUUID()}`,
+        shortName: department,
+        organization: 'TEST',
+        isActive,
+      })
+      .returning();
+    if (!certification) throw new Error('資格作成失敗');
+    return certification.id;
+  }
+
+  /** 指定資格を持つインストラクターと、その連携ユーザー（JWT 付き）を作る。 */
+  async function seedInstructorUser(options: {
+    certificationIds: string[];
+    status?: string;
+    role?: 'MEMBER' | 'MANAGER';
+    isActive?: boolean;
+  }) {
+    const [instructor] = await db
+      .insert(instructors)
+      .values({
+        lastName: '山田',
+        firstName: crypto.randomUUID(),
+        status: options.status ?? 'ACTIVE',
+      })
+      .returning();
+    if (!instructor) throw new Error('インストラクター作成失敗');
+    for (const certificationId of options.certificationIds) {
+      await db
+        .insert(instructorCertifications)
+        .values({ instructorId: instructor.id, certificationId });
+    }
+    return seedUserToken({
+      role: options.role ?? 'MEMBER',
+      instructorId: instructor.id,
+      isActive: options.isActive ?? true,
+    });
+  }
+
+  async function getMine(token: string, query = '') {
+    const response = await call(token, 'GET', `/api/availability-requests/me${query}`);
+    expect(response.status).toBe(200);
+    return myAvailabilityRequestsResponseSchema.parse(await response.json());
+  }
+
+  async function seedRequests() {
+    const manager = await seedToken('MANAGER');
+    await put(manager, 'snowboard', SNOWBOARD);
+    await put(manager, 'ski', SKI);
+    return manager;
+  }
+
+  it('未認証は401', async () => {
+    expect((await call(null, 'GET', '/api/availability-requests/me')).status).toBe(401);
+  });
+
+  it('未連携のユーザーには空配列を返す', async () => {
+    await seedRequests();
+    const { token } = await seedUserToken({ role: 'MEMBER' });
+    expect(await getMine(token)).toEqual([]);
+  });
+
+  it('ACTIVE でないインストラクターには返さない', async () => {
+    await seedRequests();
+    const ski = await seedCertification('ski');
+    const { token } = await seedInstructorUser({ certificationIds: [ski], status: 'INACTIVE' });
+    expect(await getMine(token)).toEqual([]);
+  });
+
+  it('認証後に無効化されたユーザーには返さない', async () => {
+    await seedRequests();
+    const ski = await seedCertification('ski');
+    const { token, userId } = await seedInstructorUser({ certificationIds: [ski] });
+    expect(await getMine(token)).toHaveLength(1);
+    await db.update(users).set({ isActive: false }).where(eq(users.id, userId));
+    expect(await getMine(token)).toEqual([]);
+  });
+
+  it('認証後に連携解除されたユーザーには返さない', async () => {
+    await seedRequests();
+    const ski = await seedCertification('ski');
+    const { token, userId } = await seedInstructorUser({ certificationIds: [ski] });
+    await db.update(users).set({ instructorId: null }).where(eq(users.id, userId));
+    expect(await getMine(token)).toEqual([]);
+  });
+
+  it('資格のある部門の依頼だけを返し、id は含めない', async () => {
+    await seedRequests();
+    const ski = await seedCertification('ski');
+    const { token } = await seedInstructorUser({ certificationIds: [ski] });
+    expect(await getMine(token)).toEqual([{ departmentCode: 'ski', ...SKI }]);
+  });
+
+  it('両部門の資格があれば部門コード順で返す', async () => {
+    await seedRequests();
+    const ski = await seedCertification('ski');
+    const snowboard = await seedCertification('snowboard');
+    const { token } = await seedInstructorUser({ certificationIds: [snowboard, ski] });
+    expect(await getMine(token)).toEqual([
+      { departmentCode: 'ski', ...SKI },
+      { departmentCode: 'snowboard', ...SNOWBOARD },
+    ]);
+  });
+
+  it('同一部門の資格を複数持っても1件にまとめる', async () => {
+    await seedRequests();
+    const first = await seedCertification('ski');
+    const second = await seedCertification('ski');
+    const { token } = await seedInstructorUser({ certificationIds: [first, second] });
+    expect(await getMine(token)).toEqual([{ departmentCode: 'ski', ...SKI }]);
+  });
+
+  it('資格マスタが無効でも返す（現行の催促と同じ条件）', async () => {
+    await seedRequests();
+    const ski = await seedCertification('ski', false);
+    const { token } = await seedInstructorUser({ certificationIds: [ski] });
+    expect(await getMine(token)).toEqual([{ departmentCode: 'ski', ...SKI }]);
+  });
+
+  it('連携済みの MANAGER も自分の部門の依頼を受け取る', async () => {
+    await seedRequests();
+    const snowboard = await seedCertification('snowboard');
+    const { token } = await seedInstructorUser({ certificationIds: [snowboard], role: 'MANAGER' });
+    expect(await getMine(token)).toEqual([{ departmentCode: 'snowboard', ...SNOWBOARD }]);
+  });
+
+  it('対象外部門をクエリに付けても解釈せず、自分の対象だけを返す', async () => {
+    await seedRequests();
+    const ski = await seedCertification('ski');
+    const { token } = await seedInstructorUser({ certificationIds: [ski] });
+    expect(await getMine(token, '?departmentCode=snowboard')).toEqual([
+      { departmentCode: 'ski', ...SKI },
+    ]);
+  });
+
+  it('依頼の更新・取り下げが反映される', async () => {
+    const manager = await seedRequests();
+    const ski = await seedCertification('ski');
+    const { token } = await seedInstructorUser({ certificationIds: [ski] });
+
+    await put(manager, 'ski', { ...SKI, endDate: '2027-01-20' });
+    expect(await getMine(token)).toEqual([
+      { departmentCode: 'ski', ...SKI, endDate: '2027-01-20' },
+    ]);
+
+    await remove(manager, 'ski');
+    expect(await getMine(token)).toEqual([]);
   });
 });

@@ -16,6 +16,8 @@ import 'dayjs/locale/ja';
 import { ErrorAlert, WarningAlert } from '@/components/AppAlert';
 import { AppButton } from '@/components/AppButton';
 import { UnsavedChangesBar } from '@/components/UnsavedChangesBar';
+import { MyAvailabilityRequests } from '@/features/availability-requests/components/MyAvailabilityRequests';
+import { useMyAvailabilityRequests } from '@/features/availability-requests/queries';
 import { addDays, addMonths, getCalendarDayColor, toMonth } from '@/features/shifts/view-utils';
 import { clampScheduleMonth, scheduleMaximumDate, scheduleToday } from '@/lib/schedule-date-range';
 
@@ -28,6 +30,7 @@ import {
   type StagedAvailability,
 } from '../editor';
 import { useMyAvailabilities, useUpdateMyAvailabilities } from '../queries';
+import { buildDayAriaLabel, getRequestedJoins, listRequestedDates } from '../request-period';
 import type { Availability } from '../schema';
 import { AvailabilityBulkModal } from './AvailabilityBulkModal';
 import classes from './AvailabilityCalendar.module.css';
@@ -39,6 +42,7 @@ export function AvailabilityCalendar({ initialMonth }: { initialMonth?: string }
     clampScheduleMonth(initialMonth ?? scheduleToday().slice(0, 7), scheduleToday()),
   );
   const availabilityQuery = useMyAvailabilities(month);
+  const requestsQuery = useMyAvailabilityRequests();
   const updateMutation = useUpdateMyAvailabilities();
   const [staged, setStaged] = useState<Map<string, StagedAvailability>>(new Map());
   const [editingDate, setEditingDate] = useState<string | null>(null);
@@ -58,6 +62,11 @@ export function AvailabilityCalendar({ initialMonth }: { initialMonth?: string }
   const lockedDates = useMemo(
     () => new Set(availabilityQuery.data?.lockedDates ?? []),
     [availabilityQuery.data],
+  );
+  const requests = requestsQuery.isError ? undefined : requestsQuery.data;
+  const requestedDates = useMemo(
+    () => listRequestedDates(requests ?? [], month),
+    [requests, month],
   );
   const changes = useMemo(() => buildAvailabilityChanges(saved, staged), [saved, staged]);
   const changedDates = useMemo(() => new Set(changes.map((change) => change.date)), [changes]);
@@ -116,6 +125,16 @@ export function AvailabilityCalendar({ initialMonth }: { initialMonth?: string }
           </Text>
         </Stack>
         {availabilityQuery.isError && <ErrorAlert>{availabilityQuery.error.message}</ErrorAlert>}
+        {requestsQuery.isError && <ErrorAlert>回答依頼の取得に失敗しました</ErrorAlert>}
+        {requests && requests.length > 0 && (
+          <Stack gap="xs">
+            <MyAvailabilityRequests requests={requests} today={scheduleToday()} />
+            <Group gap={6} wrap="nowrap">
+              <span className={classes.legendSwatch} aria-hidden />
+              <Text size="sm">回答依頼の対象日</Text>
+            </Group>
+          </Stack>
+        )}
         {updateMutation.isError && <ErrorAlert>{updateMutation.error.message}</ErrorAlert>}
         {availabilityQuery.isLoading ? (
           <Text c="dimmed">読み込み中...</Text>
@@ -126,6 +145,7 @@ export function AvailabilityCalendar({ initialMonth }: { initialMonth?: string }
             getValue={getValue}
             changedDates={changedDates}
             lockedDates={lockedDates}
+            requestedDates={requestedDates}
             onMonthChange={(nextMonth) => requestMonthChange(toMonth(nextMonth))}
             onEditDate={setEditingDate}
             onOpenBulk={() => setBulkOpened(true)}
@@ -279,6 +299,7 @@ function AvailabilityMonthView({
   getValue,
   changedDates,
   lockedDates,
+  requestedDates,
   onMonthChange,
   onEditDate,
   onOpenBulk,
@@ -288,6 +309,7 @@ function AvailabilityMonthView({
   getValue: (date: string) => StagedAvailability | undefined;
   changedDates: ReadonlySet<string>;
   lockedDates: ReadonlySet<string>;
+  requestedDates: ReadonlySet<string>;
   onMonthChange: (month: string) => void;
   onEditDate: (date: string) => void;
   onOpenBulk: () => void;
@@ -402,18 +424,25 @@ function AvailabilityMonthView({
                 : editability === 'past'
                   ? '過去日は編集できません'
                   : undefined;
+          const requested = requestedDates.has(date);
+          const joins = requested ? getRequestedJoins(date, requestedDates) : undefined;
           return {
+            'data-requested': requested || undefined,
+            'data-join-left': joins?.left || undefined,
+            'data-join-right': joins?.right || undefined,
             'data-availability': getValue(date)?.type,
             'data-disabled': disabled || undefined,
             'data-locked': editability === 'locked' || undefined,
             'data-staged': changedDates.has(date) || undefined,
-            'aria-label': `${formatDateLabel(date)}${
+            'aria-label': buildDayAriaLabel(
+              formatDateLabel(date),
               editability === 'locked'
                 ? '（公開済みシフトのため編集不可）'
                 : disabled
                   ? '（編集不可）'
-                  : ''
-            }`,
+                  : '',
+              requested,
+            ),
             title: disabledReason,
             disabled,
             style: {

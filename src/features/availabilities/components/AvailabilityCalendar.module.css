@@ -93,3 +93,41 @@
   flex-shrink: 0;
   white-space: nowrap;
 }
+
+/*
+ * 回答依頼の対象日は、セルの内側に細い破線の枠を引く。
+ * グリッドの実線（セル境界）と区別でき、既存の ::after（未保存の点）や背景イベントとは別の ::before を使う。
+ * 同じ週で隣り合う対象日は、間の辺と角丸を消して一続きの枠にする。
+ */
+.calendarDay[data-requested]::before {
+  position: absolute;
+  inset: 2px;
+  border: 1px dashed var(--mantine-primary-color-filled);
+  border-radius: 3px;
+  content: '';
+  pointer-events: none;
+}
+
+.calendarDay[data-join-left]::before {
+  left: -1px;
+  border-left: 0;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.calendarDay[data-join-right]::before {
+  right: -1px;
+  border-right: 0;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+/* 凡例の見本。セル内の破線と同じ色・線種にする。 */
+.legendSwatch {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 17px;
+  height: 12px;
+  border: 1px dashed var(--mantine-primary-color-filled);
+  border-radius: 3px;
+}

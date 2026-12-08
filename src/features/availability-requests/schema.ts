@@ -67,3 +67,11 @@ export const availabilityRequestResponseSchema = z.object({
 
 /** 回答依頼の取り下げレスポンス。 */
 export const deleteAvailabilityRequestResponseSchema = z.object({ deleted: z.boolean() });
+
+/** 本人向けの回答依頼。管理用の id は含めない。 */
+export const myAvailabilityRequestSchema = availabilityRequestSchema.omit({ id: true });
+
+export type MyAvailabilityRequest = z.infer<typeof myAvailabilityRequestSchema>;
+
+/** 本人向けの回答依頼の取得レスポンス。部門コード順。対象がなければ空配列。 */
+export const myAvailabilityRequestsResponseSchema = z.array(myAvailabilityRequestSchema);

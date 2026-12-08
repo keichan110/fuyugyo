@@ -40,6 +40,7 @@ const PROTECTED_ROUTES: readonly RouteSpec[] = [
   { method: 'GET', path: '/api/availabilities', minRole: 'MANAGER' },
   { method: 'GET', path: '/api/availabilities/status', minRole: 'MANAGER' },
 
+  { method: 'GET', path: '/api/availability-requests/me', minRole: 'MEMBER' },
   { method: 'GET', path: '/api/availability-requests', minRole: 'MANAGER' },
   {
     method: 'PUT',

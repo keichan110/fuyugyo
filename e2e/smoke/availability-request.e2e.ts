@@ -13,13 +13,29 @@ import { expect, test } from '../fixtures/test.ts';
 const display = (date: string) => date.replaceAll('-', '/');
 
 /**
- * DateInput に日付を入力し、フォーカスを外してカレンダーを閉じる。
- * モバイル幅ではカレンダーが下の「保存」ボタンを覆い、クリックが届かなくなるため。
- * Escape はモーダルごと閉じてしまうので使わない。
+ * 日付ボタンからカレンダーを開き、月移動ボタンで表示月をそろえて日付を選ぶ。
+ * 選択するとカレンダーだけが閉じ、モーダルは開いたままになる。
  */
-const fillDate = async (input: Locator, date: string) => {
-  await input.fill(display(date));
-  await input.blur();
+const pickDate = async (dialog: Locator, label: string, date: string) => {
+  const field = dialog.getByRole('button', { name: new RegExp(`^${label}`) });
+  await field.click();
+  // カレンダーは親モーダルの外に描画されるため、日付ボタンの aria-controls から特定する
+  const calendar = dialog.page().locator(`[id="${await field.getAttribute('aria-controls')}"]`);
+  const year = Number(date.slice(0, 4));
+  const month = Number(date.slice(5, 7));
+  const heading = calendar.getByRole('button', { name: /^\d{4}年\d{1,2}月$/ });
+  for (let i = 0; i < 24; i += 1) {
+    const shown = /(\d{4})年(\d{1,2})月/.exec(await heading.innerText());
+    const diff = (year - Number(shown?.[1])) * 12 + (month - Number(shown?.[2]));
+    if (diff === 0) break;
+    await calendar.getByRole('button', { name: diff > 0 ? '次の月' : '前の月' }).click();
+  }
+  // 前後の月の日付が同じ名前で並ぶため、表示月の日付に絞る
+  await calendar
+    .locator(
+      `button[aria-label="${year}年${month}月${Number(date.slice(8))}日"]:not([data-outside])`,
+    )
+    .click();
 };
 
 /** 状況エリアに表示される M/D。 */
@@ -45,14 +61,14 @@ test.describe('シフト希望の回答依頼', () => {
 
     await summary.getByRole('button', { name: '募集を作成' }).click();
     const dialog = page.getByRole('dialog', { name: 'シフト希望の回答依頼を作成' });
-    await fillDate(dialog.getByRole('textbox', { name: '対象開始日' }), startDate);
-    await fillDate(dialog.getByRole('textbox', { name: '対象終了日' }), endDate);
+    await pickDate(dialog, '対象開始日', startDate);
+    await pickDate(dialog, '対象終了日', endDate);
     // 締切日を開始日以降にすると、保存前に弾かれる
-    await fillDate(dialog.getByRole('textbox', { name: '締切日' }), startDate);
+    await pickDate(dialog, '締切日', startDate);
     await dialog.getByRole('button', { name: '保存' }).click();
     await expect(dialog.getByRole('alert')).toContainText('締切日は対象開始日より前');
 
-    await fillDate(dialog.getByRole('textbox', { name: '締切日' }), deadlineDate);
+    await pickDate(dialog, '締切日', deadlineDate);
     await dialog.getByRole('button', { name: '保存' }).click();
     await expect(dialog).toBeHidden();
     await expect(summary).toContainText(
@@ -62,10 +78,10 @@ test.describe('シフト希望の回答依頼', () => {
     // 設定済みでは編集の入口になり、現在の値が入っている
     await summary.getByRole('button', { name: '募集を編集' }).click();
     const editDialog = page.getByRole('dialog', { name: 'シフト希望の回答依頼を編集' });
-    await expect(editDialog.getByRole('textbox', { name: '締切日' })).toHaveValue(
+    await expect(editDialog.getByRole('button', { name: /^締切日/ })).toContainText(
       display(deadlineDate),
     );
-    await fillDate(editDialog.getByRole('textbox', { name: '対象終了日' }), businessDateOffset(5));
+    await pickDate(editDialog, '対象終了日', businessDateOffset(5));
     await editDialog.getByRole('button', { name: '保存' }).click();
     await expect(summary).toContainText(`〜${monthDay(businessDateOffset(5))}`);
 

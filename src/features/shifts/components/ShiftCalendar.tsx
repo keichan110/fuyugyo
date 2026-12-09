@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 
 import { Card, Group, Text } from '@mantine/core';
 import { MonthView, type ScheduleEventData } from '@mantine/schedule';
+import { IconSparkles } from '@tabler/icons-react';
 
 import 'dayjs/locale/ja';
 
@@ -49,14 +50,9 @@ type ShiftCalendarProps = {
   onDeselect: () => void;
   autoAssignMode: boolean;
   autoAssignDates: Set<string>;
+  autoAssignReplacedDateCount: number;
   onCancelAutoAssign: () => void;
   onToggleAutoAssignDate: (date: string) => void;
-  /** 期間選択で見つかった必要人数未設定の日数。期間を適用していないときは null */
-  autoAssignUnsetCount: number | null;
-  /** 選択中の日のうち、割当案で既存の配置・備考が置き換わる日数 */
-  autoAssignReplacedDateCount: number;
-  onSelectAutoAssignRange: (start: string, end: string) => void;
-  onClearAutoAssignDates: () => void;
   onRunAutoAssign: () => void;
   isAutoAssigning: boolean;
   /** 自動割当に必要なデータが揃い、開いている種別に必要資格がある */
@@ -91,12 +87,9 @@ export function ShiftCalendar({
   onDeselect,
   autoAssignMode,
   autoAssignDates,
+  autoAssignReplacedDateCount,
   onCancelAutoAssign,
   onToggleAutoAssignDate,
-  autoAssignUnsetCount,
-  autoAssignReplacedDateCount,
-  onSelectAutoAssignRange,
-  onClearAutoAssignDates,
   onRunAutoAssign,
   isAutoAssigning,
   canRunAutoAssign,
@@ -170,24 +163,18 @@ export function ShiftCalendar({
     Math.max(2, ...Array.from(assignmentsByDay.values(), (assigned) => assigned.length)),
   );
 
+  const proposalDates = new Set<string>();
+  let shortageDays = 0;
+  for (const date of days) {
+    const key = cellKey(date, activeShiftTypeId);
+    const shortage = shortageByCell.get(key);
+    if (!shortage || !stagedCells.has(key)) continue;
+    proposalDates.add(date);
+    if (shortage.count > 0) shortageDays++;
+  }
+
   return (
     <Card padding="sm" withBorder className={classes.calendarPanel}>
-      <AutoAssignToolbar
-        autoAssignMode={autoAssignMode}
-        days={days}
-        selectedDateCount={autoAssignDates.size}
-        unsetCount={autoAssignUnsetCount}
-        replacedDateCount={autoAssignReplacedDateCount}
-        onSelectRange={onSelectAutoAssignRange}
-        onClearSelection={onClearAutoAssignDates}
-        canRunAutoAssign={canRunAutoAssign}
-        missingCertification={missingCertification}
-        isAutoAssigning={isAutoAssigning}
-        hasPreviousProposal={shortageByCell.size > 0}
-        onCancelAutoAssign={onCancelAutoAssign}
-        onRunAutoAssign={onRunAutoAssign}
-      />
-
       {focusedInstructor && (
         <Group gap="xs" mb="xs" wrap="wrap">
           <Text size="xs" c="brand">
@@ -200,6 +187,26 @@ export function ShiftCalendar({
       )}
       <ShiftCalendarHeader month={month} disabled={isAutoAssigning} onMonthChange={onMonthChange} />
       {workflowStatus}
+      <AutoAssignToolbar
+        autoAssignMode={autoAssignMode}
+        selectedDateCount={autoAssignDates.size}
+        replacedDateCount={autoAssignReplacedDateCount}
+        canRunAutoAssign={canRunAutoAssign}
+        missingCertification={missingCertification}
+        isAutoAssigning={isAutoAssigning}
+        hasPreviousProposal={proposalDates.size > 0}
+        onCancelAutoAssign={onCancelAutoAssign}
+        onRunAutoAssign={onRunAutoAssign}
+      />
+      {!autoAssignMode && proposalDates.size > 0 && (
+        <Group gap="xs" mb="sm" className={classes.autoAssignBar} role="status">
+          <IconSparkles size={20} className={classes.autoAssignResultIcon} aria-hidden />
+          <Text size="sm">
+            {proposalDates.size}日分の配置案を作成しました
+            {shortageDays > 0 && ` · 人数不足 ${shortageDays}日`}
+          </Text>
+        </Group>
+      )}
       <MonthView
         withHeader={false}
         className={classes.monthView}
@@ -231,6 +238,7 @@ export function ShiftCalendar({
           const rate = staffingRate(required, assigned);
           const selected =
             selectedCell?.date === date && selectedCell.shiftTypeId === activeShiftTypeId;
+          const autoAssignSelected = autoAssignMode && autoAssignDates.has(date);
           const calendarDayColor = getCalendarDayColor(date);
           const published = isPublishedCell(shiftByCell, cellKey(date, activeShiftTypeId));
           return {
@@ -243,14 +251,18 @@ export function ShiftCalendar({
             // 自動割当モードでは、対象にできない日（未設定・0名）をクリック・キー操作から外す
             disabled:
               (outside ? autoAssignMode || isAutoAssigning : isDateDisabled(date)) || undefined,
-            'data-selected': selected || undefined,
+            'data-selected': (!autoAssignMode && selected) || undefined,
+            'data-auto-assign': autoAssignMode || undefined,
+            'data-auto-assign-result': (!autoAssignMode && proposalDates.has(date)) || undefined,
+            'data-auto-assign-selected': autoAssignSelected || undefined,
+            'aria-pressed': autoAssignMode && !outside ? autoAssignSelected : undefined,
             'data-staged':
               stagedCells.has(cellKey(date, activeShiftTypeId)) ||
               stagedRequirements.has(cellKey(date, activeShiftTypeId)) ||
               undefined,
             'aria-label': outside
               ? '対象月外。日付の選択を解除'
-              : `${rate !== null ? `充足率${Math.round(rate)}%。` : ''}${published ? '公開済み。自動割当の対象外。' : '未公開。'}${Number(date.slice(5, 7))}月${Number(date.slice(8, 10))}日（${weekdayLabel(date)}）の割り当てを編集`,
+              : `${rate !== null ? `充足率${Math.round(rate)}%。` : ''}${published ? '公開済み。自動割当の対象外。' : '未公開。'}${Number(date.slice(5, 7))}月${Number(date.slice(8, 10))}日（${weekdayLabel(date)}）${autoAssignMode ? 'の自動割当対象を切り替え' : 'の割り当てを編集'}`,
             title: outside
               ? '選択を解除'
               : rate !== null
@@ -262,17 +274,11 @@ export function ShiftCalendar({
                 : calendarDayColor
                   ? `var(--mantine-color-${calendarDayColor}-7)`
                   : undefined,
-              backgroundColor:
-                autoAssignMode && autoAssignDates.has(date)
-                  ? 'var(--mantine-color-brand-1)'
-                  : outside
-                    ? 'light-dark(var(--mantine-color-gray-1), var(--mantine-color-dark-6))'
-                    : staffingBackground(required, assigned),
-              // outline はキーボードのフォーカスリングに空けておき、選択の枠は内側に描く
-              boxShadow:
-                autoAssignMode && autoAssignDates.has(date)
-                  ? 'inset 0 0 0 2px var(--mantine-color-brand-6)'
-                  : undefined,
+              backgroundColor: outside
+                ? 'light-dark(var(--mantine-color-gray-1), var(--mantine-color-dark-6))'
+                : autoAssignMode
+                  ? undefined
+                  : staffingBackground(required, assigned),
             },
           };
         }}
@@ -309,6 +315,7 @@ export function ShiftCalendar({
         myInstructorId={myInstructorId}
         autoAssignMode={autoAssignMode}
         autoAssignDates={autoAssignDates}
+        autoAssignResultDates={autoAssignMode ? undefined : proposalDates}
         isDateDisabled={isDateDisabled}
         onSelectDate={handleDateClick}
       />

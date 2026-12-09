@@ -21,7 +21,6 @@ import { summarizeStaffing } from '../staffing';
 import { toMonth } from '../view-utils';
 import { countCurrentMonthWorkDays, type DetailedCellAssignment } from '../workload';
 import { assignmentConflictLabels } from './assignment-conflicts';
-import { cellHasPlacementOrNote, planAutoAssignRange } from './auto-assign-range';
 import {
   applyAutoAssignProposals,
   contextWithStagedAssignments,
@@ -69,8 +68,6 @@ export function useShiftManagerController(departmentCode: DepartmentCode) {
   const [pendingNav, setPendingNav] = useState<PendingNavigation | null>(null);
   const [autoAssignMode, setAutoAssignMode] = useState(false);
   const [autoAssignDates, setAutoAssignDates] = useState<Set<string>>(new Set());
-  // 期間選択で見つかった必要人数未設定の日数。期間を適用していないときは null。
-  const [autoAssignUnsetCount, setAutoAssignUnsetCount] = useState<number | null>(null);
   // 一括設定の平日／土日祝の人数。空欄は 0 に丸めず '' で保持する。
   const [weekdayRequiredCount, setWeekdayRequiredCount] = useState<number | ''>(2);
   const [weekendHolidayRequiredCount, setWeekendHolidayRequiredCount] = useState<number | ''>(3);
@@ -298,60 +295,18 @@ export function useShiftManagerController(departmentCode: DepartmentCode) {
     setBulkModalOpened(false);
   };
 
-  // 未保存の編集を含めた画面上の配置・備考があるか。期間選択の除外と置換の案内で共用する
-  const hasPlacementOrNote = useCallback(
-    (date: string) => {
-      const key = cellKey(date, activeShiftTypeId);
-      return cellHasPlacementOrNote(stagedCells.get(key), shiftByCell.get(key));
-    },
-    [stagedCells, shiftByCell, activeShiftTypeId],
-  );
-
-  // 選択中の日のうち、割当案で既存の配置・備考が置き換わる日数
-  const autoAssignReplacedDateCount = useMemo(
-    () => [...autoAssignDates].filter(hasPlacementOrNote).length,
-    [autoAssignDates, hasPlacementOrNote],
-  );
-
-  /** 開始日・終了日（両端を含む）の対象日で現在の選択を置き換える。適用できない入力なら何もしない。 */
-  const selectAutoAssignRange = (start: string, end: string) => {
-    const plan = planAutoAssignRange({
-      start,
-      end,
-      days,
-      isSelectable: isAutoAssignSelectableDate,
-      isUnset: (date) =>
-        !isPublishedCell(shiftByCell, cellKey(date, activeShiftTypeId)) &&
-        effectiveRequiredCount(
-          stagedRequirements,
-          savedRequirements,
-          cellKey(date, activeShiftTypeId),
-        ) === null,
-      hasContent: hasPlacementOrNote,
-    });
-    if (plan.problem) return;
-    setAutoAssignDates(new Set(plan.dates));
-    setAutoAssignUnsetCount(plan.unsetCount);
-  };
-
-  /** 自動割当の対象日の選択をすべて解除する。 */
-  const clearAutoAssignDates = () => {
-    setAutoAssignDates(new Set());
-    setAutoAssignUnsetCount(null);
-  };
+  // 選択中の日に配置・備考がある場合は、割当案が置き換えることを実行前に案内する。
+  const autoAssignReplacedDateCount = [...autoAssignDates].filter((date) => {
+    const key = cellKey(date, activeShiftTypeId);
+    const staged = stagedCells.get(key);
+    const saved = shiftByCell.get(key);
+    const assignmentCount = staged?.instructorIds.length ?? saved?.assignedInstructors.length ?? 0;
+    const description = staged ? staged.description : saved?.description;
+    return assignmentCount > 0 || !!description?.trim();
+  }).length;
 
   const startAutoAssign = () => {
-    setAutoAssignUnsetCount(null);
-    setAutoAssignDates(
-      new Set(
-        days.filter(
-          (date) =>
-            isAutoAssignSelectableDate(date) &&
-            (shiftByCell.get(cellKey(date, activeShiftTypeId))?.assignedInstructors.length ?? 0) ===
-              0,
-        ),
-      ),
-    );
+    setAutoAssignDates(new Set(days.filter(isAutoAssignSelectableDate)));
     setAutoAssignMode(true);
   };
 
@@ -386,14 +341,14 @@ export function useShiftManagerController(departmentCode: DepartmentCode) {
         params: { shiftTypeId: activeShiftTypeId, ...targets },
         variant,
       });
+      const safeProposals = excludePublishedProposals(proposals, shiftByCell);
       setStagedCells((current) => {
-        const safeProposals = excludePublishedProposals(proposals, shiftByCell);
         const next = applyAutoAssignProposals({ stagedCells: current, proposals: safeProposals });
         return preserveStagedVersions(next, current, shiftByCell);
       });
       setShortageByCell(
         new Map(
-          proposals.map((proposal) => [
+          safeProposals.map((proposal) => [
             cellKey(proposal.date, proposal.shiftTypeId),
             proposal.shortage,
           ]),
@@ -587,9 +542,6 @@ export function useShiftManagerController(departmentCode: DepartmentCode) {
     autoAssignContext,
     autoAssignDates,
     autoAssignReplacedDateCount,
-    autoAssignUnsetCount,
-    clearAutoAssignDates,
-    selectAutoAssignRange,
     autoAssignMode,
     availabilities,
     blocker,

@@ -62,6 +62,10 @@ export function ShiftManagerCalendar({
           return next;
         })
       }
+      autoAssignUnsetCount={controller.autoAssignUnsetCount}
+      autoAssignReplacedDateCount={controller.autoAssignReplacedDateCount}
+      onSelectAutoAssignRange={controller.selectAutoAssignRange}
+      onClearAutoAssignDates={controller.clearAutoAssignDates}
       onRunAutoAssign={controller.runAutoAssign}
       isAutoAssigning={controller.isAutoAssigning}
       canRunAutoAssign={controller.canRunAutoAssign}

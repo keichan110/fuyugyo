@@ -51,6 +51,12 @@ type ShiftCalendarProps = {
   autoAssignDates: Set<string>;
   onCancelAutoAssign: () => void;
   onToggleAutoAssignDate: (date: string) => void;
+  /** 期間選択で見つかった必要人数未設定の日数。期間を適用していないときは null */
+  autoAssignUnsetCount: number | null;
+  /** 選択中の日のうち、割当案で既存の配置・備考が置き換わる日数 */
+  autoAssignReplacedDateCount: number;
+  onSelectAutoAssignRange: (start: string, end: string) => void;
+  onClearAutoAssignDates: () => void;
   onRunAutoAssign: () => void;
   isAutoAssigning: boolean;
   /** 自動割当に必要なデータが揃い、開いている種別に必要資格がある */
@@ -87,6 +93,10 @@ export function ShiftCalendar({
   autoAssignDates,
   onCancelAutoAssign,
   onToggleAutoAssignDate,
+  autoAssignUnsetCount,
+  autoAssignReplacedDateCount,
+  onSelectAutoAssignRange,
+  onClearAutoAssignDates,
   onRunAutoAssign,
   isAutoAssigning,
   canRunAutoAssign,
@@ -164,7 +174,12 @@ export function ShiftCalendar({
     <Card padding="sm" withBorder className={classes.calendarPanel}>
       <AutoAssignToolbar
         autoAssignMode={autoAssignMode}
+        days={days}
         selectedDateCount={autoAssignDates.size}
+        unsetCount={autoAssignUnsetCount}
+        replacedDateCount={autoAssignReplacedDateCount}
+        onSelectRange={onSelectAutoAssignRange}
+        onClearSelection={onClearAutoAssignDates}
         canRunAutoAssign={canRunAutoAssign}
         missingCertification={missingCertification}
         isAutoAssigning={isAutoAssigning}

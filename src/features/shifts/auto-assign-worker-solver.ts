@@ -18,7 +18,7 @@ export function createWorkerSolver(): AutoAssignSolver {
       });
       worker.addEventListener('error', (event) => {
         reject(
-          event.error instanceof Error ? event.error : new Error('自動割当の計算に失敗しました'),
+          event.error instanceof Error ? event.error : new Error('自動配置の計算に失敗しました'),
         );
         worker.terminate();
       });

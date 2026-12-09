@@ -262,7 +262,7 @@ export function ShiftCalendar({
               undefined,
             'aria-label': outside
               ? '対象月外。日付の選択を解除'
-              : `${rate !== null ? `充足率${Math.round(rate)}%。` : ''}${published ? '公開済み。自動割当の対象外。' : '未公開。'}${Number(date.slice(5, 7))}月${Number(date.slice(8, 10))}日（${weekdayLabel(date)}）${autoAssignMode ? 'の自動割当対象を切り替え' : 'の割り当てを編集'}`,
+              : `${rate !== null ? `充足率${Math.round(rate)}%。` : ''}${published ? '公開済み。自動配置の対象外。' : '未公開。'}${Number(date.slice(5, 7))}月${Number(date.slice(8, 10))}日（${weekdayLabel(date)}）${autoAssignMode ? 'を自動配置の対象として切り替え' : 'の割り当てを編集'}`,
             title: outside
               ? '選択を解除'
               : rate !== null

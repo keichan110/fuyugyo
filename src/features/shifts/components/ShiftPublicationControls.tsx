@@ -242,7 +242,7 @@ function UnpublishAllButton({
           </Text>
           <Text size="sm">公開済みの{unpublishCount}枠を全て非公開にします。</Text>
           <Text size="sm">
-            メンバーから見えなくなり、編集・自動割当が可能になります。配置と必要人数は保持します。
+            メンバーから見えなくなり、編集・自動配置が可能になります。配置と必要人数は保持します。
           </Text>
           {error && <ErrorAlert>{error}</ErrorAlert>}
           <Group justify="flex-end">
@@ -433,12 +433,12 @@ function PublicationSummary({
       </Text>
       {publishCount > 0 && (
         <Text size="sm">
-          公開した枠はメンバーに表示し、配置・必要人数・備考を確定します。配置0名の枠も自動割当から保護します。
+          公開した枠はメンバーに表示し、配置・必要人数・備考を確定します。配置0名の枠も自動配置から保護します。
         </Text>
       )}
       {unpublishCount > 0 && (
         <Text size="sm" c="yellow.8">
-          公開を取り消す枠はメンバーから見えなくなり、編集・自動割当が可能になります。配置と必要人数は保持します。
+          公開を取り消す枠はメンバーから見えなくなり、編集・自動配置が可能になります。配置と必要人数は保持します。
         </Text>
       )}
       {shortCount > 0 && (

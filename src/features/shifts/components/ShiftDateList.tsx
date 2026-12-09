@@ -91,7 +91,7 @@ export function ShiftDateList({
             data-auto-assign-selected={(autoAssignMode && selected) || undefined}
             data-focused-instructor={focused || undefined}
             disabled={isDateDisabled(date)}
-            aria-label={`${shortDateLabel(date)}${autoAssignMode ? 'を自動割当の対象として切り替え' : 'の割り当てを編集'}`}
+            aria-label={`${shortDateLabel(date)}${autoAssignMode ? 'を自動配置の対象として切り替え' : 'の割り当てを編集'}`}
             aria-describedby={`${descriptionId}-${date}`}
             aria-pressed={selected}
             onClick={() => onSelectDate(date)}

@@ -199,7 +199,7 @@ export function AssignmentPanel({
     <Stack gap="md">
       <NumberInput
         label="必要人数"
-        description="空欄は未設定です。0名は開講予定なしで、自動割当の対象外です（手動の割り当ては可能です）"
+        description="空欄は未設定です。0名は開講予定なしで、自動配置の対象外です（手動の割り当ては可能です）"
         allowDecimal={false}
         allowNegative={false}
         min={0}

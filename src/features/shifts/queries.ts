@@ -279,7 +279,7 @@ export function useAutoAssignContext(departmentCode: string, month: string) {
       const res = await client.api.shifts['auto-assign-context'].$get({
         query: { departmentCode, from, to: end },
       });
-      if (!res.ok) await throwApiError(res, '自動割当データの取得に失敗しました');
+      if (!res.ok) await throwApiError(res, '自動配置データの取得に失敗しました');
       return autoAssignContextSchema.parse(await res.json());
     },
     enabled: !!departmentCode && !!month,

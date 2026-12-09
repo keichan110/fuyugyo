@@ -34,7 +34,7 @@ test.describe('シフト管理の状況エリア', () => {
   test.use({ storageState: authStatePath('admin') });
 
   test(
-    '閉じた状態で始まり、開くと配置・公開・自動割当の操作へ進める',
+    '閉じた状態で始まり、開くと配置・公開・自動配置の操作へ進める',
     { tag: '@smoke' },
     async ({ page }) => {
       await resetAvailabilityRequests();
@@ -66,13 +66,14 @@ test.describe('シフト管理の状況エリア', () => {
       await publication.getByRole('button', { name: 'キャンセル' }).click();
       await expect(publication).toBeHidden();
 
-      // 自動割当に入ると状況エリアは閉じて操作できなくなり、キャンセルで戻る
-      await assign.getByRole('button', { name: '自動割当' }).click();
-      await expect(page.getByText(/自動割当する日を選択/)).toBeVisible();
+      // 自動配置に入ると状況エリアは閉じて操作できなくなり、キャンセルで開き直す
+      await assign.getByRole('button', { name: '自動配置' }).click();
+      await expect(page.getByText(/配置案の対象/)).toBeVisible();
       await expect(trigger).toBeDisabled();
       await expect(trigger).toHaveAttribute('aria-expanded', 'false');
       await page.getByRole('button', { name: 'キャンセル' }).click();
       await expect(trigger).toBeEnabled();
+      await expect(trigger).toHaveAttribute('aria-expanded', 'true');
     },
   );
 

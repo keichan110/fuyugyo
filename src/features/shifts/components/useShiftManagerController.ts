@@ -173,6 +173,7 @@ export function useShiftManagerController(departmentCode: DepartmentCode) {
       }
       setStagedCells(new Map());
       setStagedRequirements(new Map());
+      setShortageByCell(new Map());
       setAssignmentPanelOpened(false);
       // 日付選択は表示中の部門・種別・月が前提なので、切り替えたら終了する
       setAutoAssignMode(false);
@@ -215,27 +216,39 @@ export function useShiftManagerController(departmentCode: DepartmentCode) {
     }
     return map;
   }, [monthly.data, departmentCode]);
+  // 手動編集で内容が変わった枠には、以前の提案結果を表示しない。
+  const clearCellProposal = useCallback((key: string) => {
+    setShortageByCell((current) => {
+      if (!current.has(key)) return current;
+      const next = new Map(current);
+      next.delete(key);
+      return next;
+    });
+  }, []);
   const stageCell = useCallback(
     (cellKeyValue: string, next: StagedCell) => {
       if (isPublishedCell(shiftByCell, cellKeyValue)) return;
       setStagedCells((prev) => stageAssignment(prev, cellKeyValue, next, shiftByCell));
+      clearCellProposal(cellKeyValue);
     },
-    [shiftByCell],
+    [clearCellProposal, shiftByCell],
   );
   const resetStage = () => {
     setStagedCells(new Map());
     setStagedRequirements(new Map());
+    setShortageByCell(new Map());
   };
   const stageRequirement = useCallback(
     (date: string, shiftTypeId: string, requiredCount: number | null) => {
-      if (isPublishedCell(shiftByCell, cellKey(date, shiftTypeId))) return;
+      const key = cellKey(date, shiftTypeId);
+      if (isPublishedCell(shiftByCell, key)) return;
+      clearCellProposal(key);
       setStagedRequirements((prev) => {
-        const key = cellKey(date, shiftTypeId);
         const next = applyStagedRequirement(prev, savedRequirements, key, requiredCount);
         return preserveStagedVersions(next, prev, shiftByCell);
       });
     },
-    [savedRequirements, shiftByCell],
+    [clearCellProposal, savedRequirements, shiftByCell],
   );
 
   // 表示中のシフト種別について、日ごとの表示用の必要人数（取得前は null 自体を返さない）
@@ -448,6 +461,7 @@ export function useShiftManagerController(departmentCode: DepartmentCode) {
         onSuccess: () => {
           setStagedCells(new Map());
           setStagedRequirements(new Map());
+          setShortageByCell(new Map());
         },
       },
     );

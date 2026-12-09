@@ -319,7 +319,14 @@ export function useShiftManagerController(departmentCode: DepartmentCode) {
   }).length;
 
   const startAutoAssign = () => {
-    setAutoAssignDates(new Set(days.filter(isAutoAssignSelectableDate)));
+    // 手動の配置を残し、未保存の編集を含めて担当者がいない日だけを初期選択する。
+    setAutoAssignDates(
+      new Set(
+        days.filter(
+          (date) => isAutoAssignSelectableDate(date) && !assignmentsByDay.get(date)?.length,
+        ),
+      ),
+    );
     setAutoAssignMode(true);
   };
 

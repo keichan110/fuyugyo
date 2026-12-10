@@ -2,16 +2,17 @@ import { useMemo } from 'react';
 
 import { Card, Group, Text } from '@mantine/core';
 import { MonthView, type ScheduleEventData } from '@mantine/schedule';
-import { IconSparkles } from '@tabler/icons-react';
 
 import 'dayjs/locale/ja';
 
 import { AppButton } from '@/components/AppButton';
 import type { Availability } from '@/features/availabilities/schema';
 
+import type { AutoAssignMetrics } from '../auto-assign/criteria';
 import type { FrameComposition } from '../qualification-composition';
 import type { AutoAssignProposal, ShiftViewItem } from '../schema';
 import { getCalendarDayColor } from '../view-utils';
+import { AutoAssignResult } from './AutoAssignResult';
 import { AutoAssignToolbar } from './AutoAssignToolbar';
 import {
   buildCalendarEvents,
@@ -58,6 +59,7 @@ type ShiftCalendarProps = {
   /** 自動割当に必要なデータが揃い、開いている種別に必要資格がある */
   canRunAutoAssign: boolean;
   missingCertification: boolean;
+  autoAssignMetrics: AutoAssignMetrics | null;
   shortageByCell: Map<string, AutoAssignProposal['shortage']>;
   /** 日 → 資格構成の評価。自動割当コンテキストの取得前は null。 */
   compositionByDay: ReadonlyMap<string, FrameComposition> | null;
@@ -94,6 +96,7 @@ export function ShiftCalendar({
   isAutoAssigning,
   canRunAutoAssign,
   missingCertification,
+  autoAssignMetrics,
   shortageByCell,
   compositionByDay,
   stagedRequirements,
@@ -199,13 +202,11 @@ export function ShiftCalendar({
         onRunAutoAssign={onRunAutoAssign}
       />
       {!autoAssignMode && proposalDates.size > 0 && (
-        <Group gap="xs" mb="sm" className={classes.autoAssignBar} role="status">
-          <IconSparkles size={20} className={classes.autoAssignResultIcon} aria-hidden />
-          <Text size="sm">
-            {proposalDates.size}日分の配置案を作成しました
-            {shortageDays > 0 && ` · 人数不足 ${shortageDays}日`}
-          </Text>
-        </Group>
+        <AutoAssignResult
+          proposalDayCount={proposalDates.size}
+          shortageDays={shortageDays}
+          metrics={autoAssignMetrics}
+        />
       )}
       <MonthView
         withHeader={false}

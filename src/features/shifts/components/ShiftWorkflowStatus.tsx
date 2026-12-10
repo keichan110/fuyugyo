@@ -57,13 +57,12 @@ function toPercent(count: number, total: number): number {
 
 /**
  * 部門選択後のシフト管理で、希望・配置・公開の状況を1行にまとめ、開くと各ステップの説明と操作を並べる。
- * 初期は閉じる。自動割当中は操作を無効にして一時的に閉じ、終了時に元の開閉状態に戻す。
+ * 初期は閉じる。自動配置中は一時的に閉じ、キャンセル時は元の開閉状態に戻す。
  *
  * 希望は部門の回答依頼（月に依存しない）、配置は表示中の状態（未保存を含む）、
  * 公開は保存済みの状態で集計する。
  */
 export function ShiftWorkflowStatus({ controller, publicationProps }: Props) {
-  const [expanded, setExpanded] = useState(false);
   const locked = controller.autoAssignMode || controller.isAutoAssigning;
 
   const { request, requestData, expired, answerFailed, unansweredCount, collect } =
@@ -76,8 +75,8 @@ export function ShiftWorkflowStatus({ controller, publicationProps }: Props) {
       {request.isError && <ErrorAlert mb="xs">{request.error.message}</ErrorAlert>}
       <Accordion
         chevronPosition="right"
-        value={expanded && !locked ? ITEM_VALUE : null}
-        onChange={(value) => setExpanded(value === ITEM_VALUE)}
+        value={controller.workflowExpanded && !locked ? ITEM_VALUE : null}
+        onChange={(value) => controller.setWorkflowExpanded(value === ITEM_VALUE)}
         classNames={{
           root: classes.root,
           item: classes.item,

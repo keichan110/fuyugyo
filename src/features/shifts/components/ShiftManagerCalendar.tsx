@@ -67,6 +67,7 @@ export function ShiftManagerCalendar({
       isAutoAssigning={controller.isAutoAssigning}
       canRunAutoAssign={controller.canRunAutoAssign}
       missingCertification={controller.activeShiftTypeMissingCertification}
+      autoAssignMetrics={controller.autoAssignMetrics}
       shortageByCell={controller.shortageByCell}
       compositionByDay={controller.compositionByDay}
       stagedRequirements={controller.stagedRequirements}

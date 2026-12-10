@@ -587,6 +587,67 @@
   color: light-dark(var(--mantine-color-brand-8), var(--mantine-color-accent-2));
 }
 
+.autoAssignBar.autoAssignResult {
+  padding: var(--mantine-spacing-sm);
+  border-color: transparent;
+  background:
+    radial-gradient(
+        ellipse at 41% 110%,
+        light-dark(var(--mantine-color-accent-2), var(--mantine-color-accent-9)),
+        transparent 82%
+      )
+      padding-box,
+    linear-gradient(
+        132deg,
+        light-dark(var(--mantine-color-brand-0), var(--mantine-color-brand-8)),
+        var(--mantine-color-body)
+      )
+      padding-box,
+    linear-gradient(
+        135deg,
+        var(--mantine-color-brand-5),
+        var(--mantine-color-blue-6),
+        var(--mantine-color-cyan-5),
+        var(--mantine-color-accent-4)
+      )
+      border-box;
+  box-shadow: 0 3px 13px color-mix(in srgb, var(--mantine-color-accent-6) 23%, transparent);
+}
+
+.autoAssignMetrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  margin: 0;
+}
+
+.autoAssignMetrics > div {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 6px 3px;
+  border: 1px solid light-dark(var(--mantine-color-accent-2), var(--mantine-color-accent-8));
+  border-radius: var(--mantine-radius-sm);
+  background: color-mix(in srgb, var(--mantine-color-body) 82%, transparent);
+  text-align: center;
+}
+
+.autoAssignMetrics dt {
+  font-size: var(--mantine-font-size-xs);
+}
+
+.autoAssignMetrics dd {
+  margin: 0;
+  font-size: var(--mantine-font-size-lg);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.autoAssignMetrics dd span {
+  margin-inline-start: 2px;
+  font-size: var(--mantine-font-size-xs);
+}
+
 .autoAssignBar[data-processing] {
   border-color: var(--mantine-color-accent-7);
 }
@@ -598,9 +659,26 @@
 }
 
 .autoAssignResultIcon {
+  display: grid;
   flex-shrink: 0;
-  color: light-dark(var(--mantine-color-accent-7), var(--mantine-color-accent-3));
-  filter: drop-shadow(0 0 5px var(--mantine-color-accent-4));
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--mantine-radius-sm);
+  background: radial-gradient(
+    ellipse at 50% 110%,
+    var(--mantine-color-accent-7),
+    var(--mantine-color-cyan-8) 46%,
+    var(--mantine-color-brand-6) 96%
+  );
+  box-shadow: 0 0 12px color-mix(in srgb, var(--mantine-color-accent-6) 44%, transparent);
+  color: var(--mantine-color-white);
+}
+
+@media (forced-colors: active) {
+  .autoAssignBar.autoAssignResult {
+    border-color: CanvasText;
+  }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -618,6 +696,10 @@
     animation: autoAssignProcessing 1s ease-in-out infinite alternate;
   }
 
+  .autoAssignBar.autoAssignResult {
+    animation: autoAssignResultReveal 1s ease-out;
+  }
+
   .calendarDay[data-auto-assign-result],
   .dateListDay[data-auto-assign-result] {
     animation: autoAssignResult 1150ms ease-out;
@@ -627,6 +709,12 @@
 @keyframes autoAssignProcessing {
   to {
     box-shadow: 0 0 14px color-mix(in srgb, var(--mantine-color-accent-7) 45%, transparent);
+  }
+}
+
+@keyframes autoAssignResultReveal {
+  from {
+    box-shadow: 0 0 20px 2px color-mix(in srgb, var(--mantine-color-cyan-5) 54%, transparent);
   }
 }
 

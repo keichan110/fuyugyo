@@ -18,7 +18,7 @@ pnpm exec tsx scripts/manual/capture.ts manager/shift-management
 | `member/notifications` | 本人宛ての未読のお知らせがあるMEMBER | ホームの未読、履歴の既読 |
 | `manager/users` | 未紐付けのMEMBERがいるMANAGER | ユーザー編集 |
 | `manager/roster` | MANAGER | 資格とインストラクターの登録画面 |
-| `manager/shift-management` | スキー部門に下書きがあるMANAGER | 枠の編集、公開確認、回答依頼の作成、希望・配置・公開の状況、回答状況 |
+| `manager/shift-management` | スキー部門に下書きがあるMANAGER | 枠の編集、公開確認、回答依頼の作成、希望・配置・公開の状況、回答状況、自動配置の対象日選択と結果 |
 | `manager/season-analysis` | 公開済みの配置があるMANAGER | シーズン分析 |
 
 章ID `ロール/章名` の本文は `docs/manual/<ロール>/<章名>.md` にあります。全画像の撮影に成功すると、コマンドは一致する `images/<章名>/` にPNGを書き出します。画面や操作が変わったら撮影処理と本文を見直し、画像と本文の差分を確認してください。
@@ -52,7 +52,7 @@ pnpm exec tsx scripts/manual/capture.ts manager/shift-management
 | MEMBER | シフト表を見る・印刷する | 日付・表示の切り替え、公開シフトの詳細、印刷範囲の選択 |
 | MEMBER | シフト希望を出す・変更する | 日別入力、一括設定、メモ、反映と保存 |
 | MEMBER | お知らせを確認する | ホームと履歴からの確認、既読操作、LINEでの確認 |
-| MANAGER | シフトを作成・公開する | 勤務希望の確認、必要人数と備考、手動割り当てと自動割当、下書きの保存、公開と非公開 |
+| MANAGER | シフトを作成・公開する | 勤務希望の確認、必要人数と備考、手動割り当てと自動配置、下書きの保存、公開と非公開 |
 | MANAGER | シーズン分析を見る | 分析の表示条件と結果の確認 |
 | MANAGER | 資格・インストラクターを管理する | 資格マスタとインストラクター情報の登録・更新 |
 | MANAGER | ユーザーを管理する | インストラクターとの紐付け・解除、MEMBERアカウントの有効化・無効化 |

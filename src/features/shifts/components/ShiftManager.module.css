@@ -407,3 +407,327 @@
   outline: 2px solid var(--mantine-primary-color-filled);
   outline-offset: 2px;
 }
+
+.calendarDay[data-auto-assign],
+.dateListDay[data-auto-assign] {
+  position: relative;
+  background-color: var(--mantine-color-body);
+  box-shadow: none;
+}
+
+.calendarDay[data-auto-assign]:disabled,
+.dateListDay[data-auto-assign]:disabled {
+  background-color: var(--mantine-color-default-hover);
+}
+
+.calendarDay[data-auto-assign-selected],
+.dateListDay[data-auto-assign-selected] {
+  --auto-assign-selection-gradient: linear-gradient(
+    140deg,
+    var(--mantine-color-brand-5),
+    var(--mantine-color-blue-6) 32%,
+    var(--mantine-color-cyan-6) 63%,
+    var(--mantine-color-accent-5)
+  );
+  background: linear-gradient(
+    145deg,
+    light-dark(var(--mantine-color-brand-0), var(--mantine-color-brand-9)),
+    light-dark(var(--mantine-color-accent-0), var(--mantine-color-accent-9))
+  );
+}
+
+.calendarDay[data-auto-assign-selected]::before,
+.dateListDay[data-auto-assign-selected]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  padding: 2px;
+  background: var(--auto-assign-selection-gradient);
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+.calendarDay[data-auto-assign-selected]::after,
+.dateListDay[data-auto-assign-selected]::after {
+  content: '✓' / '';
+  position: absolute;
+  inset-inline-end: 6px;
+  inset-block-end: 6px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: linear-gradient(
+    140deg,
+    var(--mantine-color-brand-6),
+    var(--mantine-color-cyan-8) 52%,
+    var(--mantine-color-accent-7)
+  );
+  box-shadow: 0 1px 5px color-mix(in srgb, var(--mantine-color-cyan-6) 38%, transparent);
+  color: var(--mantine-color-white);
+  font-size: 14px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+@media (forced-colors: active) {
+  .calendarDay[data-auto-assign-selected],
+  .dateListDay[data-auto-assign-selected] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
+.autoAssignEntry:not(:disabled) {
+  --auto-assign-entry-surface: var(--mantine-color-body);
+  border: 2px solid transparent;
+  box-shadow:
+    -2px 2px 8px color-mix(in srgb, var(--mantine-color-blue-5) 28%, transparent),
+    2px 2px 9px color-mix(in srgb, var(--mantine-color-accent-4) 43%, transparent);
+  background:
+    linear-gradient(var(--auto-assign-entry-surface), var(--auto-assign-entry-surface)) padding-box,
+    linear-gradient(
+        140deg,
+        light-dark(var(--mantine-color-brand-6), var(--mantine-color-brand-4)),
+        var(--mantine-color-accent-4)
+      )
+      border-box;
+  font-weight: 700;
+}
+
+.autoAssignEntry:not(:disabled):hover {
+  --auto-assign-entry-surface: light-dark(
+    var(--mantine-color-accent-0),
+    var(--mantine-color-dark-6)
+  );
+  box-shadow:
+    -2px 2px 11px color-mix(in srgb, var(--mantine-color-blue-5) 39%, transparent),
+    2px 2px 13px color-mix(in srgb, var(--mantine-color-accent-4) 57%, transparent);
+}
+
+.autoAssignEntry:not(:disabled) .autoAssignEntryText,
+.autoAssignEntry:not(:disabled) .autoAssignEntrySparkle {
+  background: linear-gradient(
+    140deg,
+    light-dark(var(--mantine-color-brand-6), var(--mantine-color-brand-2)),
+    light-dark(var(--mantine-color-blue-8), var(--mantine-color-blue-3)) 35%,
+    light-dark(var(--mantine-color-cyan-8), var(--mantine-color-cyan-3)) 66%,
+    light-dark(var(--mantine-color-accent-7), var(--mantine-color-accent-4))
+  );
+  background-clip: text;
+  color: transparent;
+}
+
+.autoAssignEntrySparkle {
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.autoAssignAction:not(:disabled) {
+  border-color: color-mix(in srgb, var(--mantine-color-accent-5) 55%, transparent);
+  background: radial-gradient(
+    ellipse at 50% 110%,
+    var(--mantine-color-accent-7) 4%,
+    color-mix(in srgb, var(--mantine-color-accent-8) 40%, var(--mantine-color-cyan-8)) 38%,
+    color-mix(in srgb, var(--mantine-color-brand-6) 65%, var(--mantine-color-blue-8)) 72%,
+    var(--mantine-color-brand-6) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--mantine-color-accent-3) 42%, transparent),
+    0 3px 11px color-mix(in srgb, var(--mantine-color-cyan-6) 44%, transparent);
+  color: var(--mantine-color-white);
+  font-weight: 700;
+}
+
+.autoAssignAction:not(:disabled):hover {
+  filter: brightness(1.07);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--mantine-color-accent-3) 60%, transparent),
+    0 4px 16px color-mix(in srgb, var(--mantine-color-cyan-6) 60%, transparent);
+}
+
+@media (forced-colors: active) {
+  .autoAssignEntry:not(:disabled) {
+    border-color: ButtonText;
+  }
+
+  .autoAssignEntry:not(:disabled) .autoAssignEntryText,
+  .autoAssignEntry:not(:disabled) .autoAssignEntrySparkle {
+    color: ButtonText;
+  }
+}
+
+.autoAssignBar {
+  padding: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
+  border: 1px solid light-dark(var(--mantine-color-accent-3), var(--mantine-color-brand-7));
+  border-radius: var(--mantine-radius-md);
+  background:
+    radial-gradient(
+      ellipse at right top,
+      light-dark(
+        var(--mantine-color-accent-1),
+        color-mix(in srgb, var(--mantine-color-accent-4) 22%, transparent)
+      ),
+      transparent 68%
+    ),
+    linear-gradient(
+      110deg,
+      light-dark(
+        var(--mantine-color-brand-0),
+        color-mix(in srgb, var(--mantine-color-brand-4) 16%, transparent)
+      ),
+      var(--mantine-color-body)
+    );
+  color: light-dark(var(--mantine-color-brand-8), var(--mantine-color-accent-2));
+}
+
+.autoAssignBar.autoAssignResult {
+  padding: var(--mantine-spacing-sm);
+  border-color: transparent;
+  background:
+    radial-gradient(
+        ellipse at 41% 110%,
+        light-dark(var(--mantine-color-accent-2), var(--mantine-color-accent-9)),
+        transparent 82%
+      )
+      padding-box,
+    linear-gradient(
+        132deg,
+        light-dark(var(--mantine-color-brand-0), var(--mantine-color-brand-8)),
+        var(--mantine-color-body)
+      )
+      padding-box,
+    linear-gradient(
+        135deg,
+        var(--mantine-color-brand-5),
+        var(--mantine-color-blue-6),
+        var(--mantine-color-cyan-5),
+        var(--mantine-color-accent-4)
+      )
+      border-box;
+  box-shadow: 0 3px 13px color-mix(in srgb, var(--mantine-color-accent-6) 23%, transparent);
+}
+
+.autoAssignMetrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  margin: 0;
+}
+
+.autoAssignMetrics > div {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 6px 3px;
+  border: 1px solid light-dark(var(--mantine-color-accent-2), var(--mantine-color-accent-8));
+  border-radius: var(--mantine-radius-sm);
+  background: color-mix(in srgb, var(--mantine-color-body) 82%, transparent);
+  text-align: center;
+}
+
+.autoAssignMetrics dt {
+  font-size: var(--mantine-font-size-xs);
+}
+
+.autoAssignMetrics dd {
+  margin: 0;
+  font-size: var(--mantine-font-size-lg);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.autoAssignMetrics dd span {
+  margin-inline-start: 2px;
+  font-size: var(--mantine-font-size-xs);
+}
+
+.autoAssignBar[data-processing] {
+  border-color: var(--mantine-color-accent-7);
+}
+
+.autoAssignNoteIcon {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: light-dark(var(--mantine-color-accent-8), var(--mantine-color-accent-3));
+}
+
+.autoAssignResultIcon {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--mantine-radius-sm);
+  background: radial-gradient(
+    ellipse at 50% 110%,
+    var(--mantine-color-accent-7),
+    var(--mantine-color-cyan-8) 46%,
+    var(--mantine-color-brand-6) 96%
+  );
+  box-shadow: 0 0 12px color-mix(in srgb, var(--mantine-color-accent-6) 44%, transparent);
+  color: var(--mantine-color-white);
+}
+
+@media (forced-colors: active) {
+  .autoAssignBar.autoAssignResult {
+    border-color: CanvasText;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .autoAssignEntry:not(:disabled) {
+    transition: box-shadow 200ms ease;
+  }
+
+  .autoAssignAction:not(:disabled) {
+    transition:
+      filter 200ms ease,
+      box-shadow 200ms ease;
+  }
+
+  .autoAssignBar[data-processing] {
+    animation: autoAssignProcessing 1s ease-in-out infinite alternate;
+  }
+
+  .autoAssignBar.autoAssignResult {
+    animation: autoAssignResultReveal 1s ease-out;
+  }
+
+  .calendarDay[data-auto-assign-result],
+  .dateListDay[data-auto-assign-result] {
+    animation: autoAssignResult 1150ms ease-out;
+  }
+}
+
+@keyframes autoAssignProcessing {
+  to {
+    box-shadow: 0 0 14px color-mix(in srgb, var(--mantine-color-accent-7) 45%, transparent);
+  }
+}
+
+@keyframes autoAssignResultReveal {
+  from {
+    box-shadow: 0 0 20px 2px color-mix(in srgb, var(--mantine-color-cyan-5) 54%, transparent);
+  }
+}
+
+@keyframes autoAssignResult {
+  0% {
+    box-shadow:
+      inset 0 0 0 2px var(--mantine-color-accent-7),
+      inset 0 0 2rem color-mix(in srgb, var(--mantine-color-accent-4) 60%, transparent);
+  }
+
+  35% {
+    box-shadow:
+      inset 0 0 0 1px var(--mantine-color-brand-4),
+      inset 0 0 1rem color-mix(in srgb, var(--mantine-color-brand-4) 30%, transparent);
+  }
+}

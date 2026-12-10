@@ -1,11 +1,19 @@
-import { scorePlan, summarizePlan } from './auto-assign/criteria';
+import {
+  scorePlan,
+  summarizePlan,
+  summarizePlanMetrics,
+  type AutoAssignMetrics,
+} from './auto-assign/criteria';
 import { buildAssignmentProblem, dateInstructorKey } from './auto-assign/problem';
 import { searchAssignments } from './auto-assign/search';
 import { lowestRankOnlyReason } from './qualification-composition';
 import type { AutoAssignContext, AutoAssignExecutionParams, AutoAssignProposal } from './schema';
 
-/** 自動割当の実行結果。対象枠の提案、不足人数、要確認の理由を含む。 */
-export type AutoAssignSolveResult = { proposals: AutoAssignProposal[] };
+/** 自動割当の実行結果。対象枠の提案と、採用案の表示用集計を含む。 */
+export type AutoAssignSolveResult = {
+  proposals: AutoAssignProposal[];
+  metrics: AutoAssignMetrics | null;
+};
 
 /**
  * 勤務可能、4連勤回避、部門内シーズン勤務日数、資格構成の順で割当案を生成する。
@@ -21,7 +29,7 @@ export function solveAutoAssignments(
   seed: number,
 ): AutoAssignSolveResult {
   const problem = buildAssignmentProblem(context, params);
-  if (!problem) return { proposals: [] };
+  if (!problem) return { proposals: [], metrics: null };
   const { basis, qualifiedIds, unavailable, occupied, certificationTiers } = problem;
   const best = searchAssignments(
     problem.frames,
@@ -32,6 +40,7 @@ export function solveAutoAssignments(
     context.instructors.map((instructor) => [instructor.id, instructor.displayName]),
   );
   return {
+    metrics: best.length > 0 ? summarizePlanMetrics(summarizePlan(best, basis)) : null,
     proposals: best.map((frame) => {
       const reasons: string[] = [];
       const unavailableCount = qualifiedIds.filter((id) =>

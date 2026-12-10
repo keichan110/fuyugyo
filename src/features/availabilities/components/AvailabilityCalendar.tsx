@@ -156,7 +156,7 @@ export function AvailabilityCalendar({ initialMonth }: { initialMonth?: string }
             <Stack gap="xs" align="flex-start">
               <Text size="sm">
                 入力できる日のうち {unfilledDates.length}
-                日が未入力です。未入力の日も自動割当の対象になります。
+                日が未入力です。未入力の日も自動配置の対象になります。
               </Text>
               <Text size="sm">予定が決まっていない日は要調整にしてください。</Text>
               <AppButton

@@ -6,6 +6,7 @@ import {
   PRIORITY,
   scorePlan,
   summarizePlan,
+  summarizePlanMetrics,
   type Criterion,
   type PlanSummary,
   type PriorityTier,
@@ -218,5 +219,40 @@ describe('scorePlan / compareCost', () => {
       scorePlan(pickAvailable, priority),
     );
     expect(difference < 0 ? '要調整の人' : '勤務可能な人').toBe(expected);
+  });
+});
+
+describe('summarizePlanMetrics', () => {
+  it('既存の連勤と案でつながる連勤を人数で数え、勤務0日の候補者も日数差に含める', () => {
+    const result = summarizePlan(
+      [frame(4, ['b']), frame(5, ['b']), frame(10, ['a'])],
+      basis({
+        worked: { a: [1, 2, 3, 4, 5], b: [1, 2, 3], c: [] },
+        avoid: ['2027-01-04:b', '2027-01-05:b'],
+      }),
+    );
+
+    expect(summarizePlanMetrics(result)).toEqual({
+      avoidAssignments: 2,
+      instructorsWithLongStreak: 2,
+      workDaySpread: 6,
+    });
+  });
+
+  it.each([{ instructors: [] }, { instructors: [load('a', 3)] }])(
+    '比較できる候補者が2人未満なら日数差を返さない: %j',
+    ({ instructors }) => {
+      expect(summarizePlanMetrics(summary({ instructors }))).toEqual({
+        avoidAssignments: 0,
+        instructorsWithLongStreak: 0,
+        workDaySpread: null,
+      });
+    },
+  );
+
+  it('候補者の勤務日数が等しい場合は差を0日と数える', () => {
+    expect(
+      summarizePlanMetrics(summary({ instructors: [load('a', 0), load('b', 0)] })).workDaySpread,
+    ).toBe(0);
   });
 });

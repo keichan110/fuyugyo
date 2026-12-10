@@ -8,6 +8,7 @@ import { clampScheduleMonth, scheduleToday } from '@/lib/schedule-date-range';
 
 import type { AutoAssignSolver } from '../auto-assign-solver-port';
 import { createWorkerSolver } from '../auto-assign-worker-solver';
+import type { AutoAssignMetrics } from '../auto-assign/criteria';
 import { evaluateFrameComposition } from '../qualification-composition';
 import {
   useAutoAssignContext,
@@ -66,6 +67,8 @@ export function useShiftManagerController(departmentCode: DepartmentCode) {
   const [assignmentPanelOpened, setAssignmentPanelOpened] = useState(false);
   const [stagedCells, setStagedCells] = useState<Map<string, StagedCell>>(new Map());
   const [pendingNav, setPendingNav] = useState<PendingNavigation | null>(null);
+  const [workflowExpanded, setWorkflowExpanded] = useState(false);
+  const [autoAssignMetrics, setAutoAssignMetrics] = useState<AutoAssignMetrics | null>(null);
   const [autoAssignMode, setAutoAssignMode] = useState(false);
   const [autoAssignDates, setAutoAssignDates] = useState<Set<string>>(new Set());
   // 一括設定の平日／土日祝の人数。空欄は 0 に丸めず '' で保持する。
@@ -173,6 +176,8 @@ export function useShiftManagerController(departmentCode: DepartmentCode) {
       }
       setStagedCells(new Map());
       setStagedRequirements(new Map());
+      setShortageByCell(new Map());
+      setAutoAssignMetrics(null);
       setAssignmentPanelOpened(false);
       // 日付選択は表示中の部門・種別・月が前提なので、切り替えたら終了する
       setAutoAssignMode(false);
@@ -215,27 +220,42 @@ export function useShiftManagerController(departmentCode: DepartmentCode) {
     }
     return map;
   }, [monthly.data, departmentCode]);
+  // 手動編集で内容が変わった枠には、以前の提案結果を表示しない。
+  const clearCellProposal = useCallback((key: string) => {
+    // 案の集計は全勤務が前提なので、対象外の日を編集した場合も表示を取り下げる。
+    setAutoAssignMetrics(null);
+    setShortageByCell((current) => {
+      if (!current.has(key)) return current;
+      const next = new Map(current);
+      next.delete(key);
+      return next;
+    });
+  }, []);
   const stageCell = useCallback(
     (cellKeyValue: string, next: StagedCell) => {
       if (isPublishedCell(shiftByCell, cellKeyValue)) return;
       setStagedCells((prev) => stageAssignment(prev, cellKeyValue, next, shiftByCell));
+      clearCellProposal(cellKeyValue);
     },
-    [shiftByCell],
+    [clearCellProposal, shiftByCell],
   );
   const resetStage = () => {
     setStagedCells(new Map());
     setStagedRequirements(new Map());
+    setShortageByCell(new Map());
+    setAutoAssignMetrics(null);
   };
   const stageRequirement = useCallback(
     (date: string, shiftTypeId: string, requiredCount: number | null) => {
-      if (isPublishedCell(shiftByCell, cellKey(date, shiftTypeId))) return;
+      const key = cellKey(date, shiftTypeId);
+      if (isPublishedCell(shiftByCell, key)) return;
+      clearCellProposal(key);
       setStagedRequirements((prev) => {
-        const key = cellKey(date, shiftTypeId);
         const next = applyStagedRequirement(prev, savedRequirements, key, requiredCount);
         return preserveStagedVersions(next, prev, shiftByCell);
       });
     },
-    [savedRequirements, shiftByCell],
+    [clearCellProposal, savedRequirements, shiftByCell],
   );
 
   // 表示中のシフト種別について、日ごとの表示用の必要人数（取得前は null 自体を返さない）
@@ -295,14 +315,22 @@ export function useShiftManagerController(departmentCode: DepartmentCode) {
     setBulkModalOpened(false);
   };
 
+  // 選択中の日に配置・備考がある場合は、割当案が置き換えることを実行前に案内する。
+  const autoAssignReplacedDateCount = [...autoAssignDates].filter((date) => {
+    const key = cellKey(date, activeShiftTypeId);
+    const staged = stagedCells.get(key);
+    const saved = shiftByCell.get(key);
+    const assignmentCount = staged?.instructorIds.length ?? saved?.assignedInstructors.length ?? 0;
+    const description = staged ? staged.description : saved?.description;
+    return assignmentCount > 0 || !!description?.trim();
+  }).length;
+
   const startAutoAssign = () => {
+    // 手動の配置を残し、未保存の編集を含めて担当者がいない日だけを初期選択する。
     setAutoAssignDates(
       new Set(
         days.filter(
-          (date) =>
-            isAutoAssignSelectableDate(date) &&
-            (shiftByCell.get(cellKey(date, activeShiftTypeId))?.assignedInstructors.length ?? 0) ===
-              0,
+          (date) => isAutoAssignSelectableDate(date) && !assignmentsByDay.get(date)?.length,
         ),
       ),
     );
@@ -335,24 +363,26 @@ export function useShiftManagerController(departmentCode: DepartmentCode) {
     const variant = autoAssignVariant;
     setAutoAssignVariant((current) => current + 1);
     try {
-      const { proposals } = await autoAssignSolver({
+      const { proposals, metrics } = await autoAssignSolver({
         context: contextWithStagedAssignments(autoAssignContext.data, stagedCells),
         params: { shiftTypeId: activeShiftTypeId, ...targets },
         variant,
       });
+      const safeProposals = excludePublishedProposals(proposals, shiftByCell);
       setStagedCells((current) => {
-        const safeProposals = excludePublishedProposals(proposals, shiftByCell);
         const next = applyAutoAssignProposals({ stagedCells: current, proposals: safeProposals });
         return preserveStagedVersions(next, current, shiftByCell);
       });
       setShortageByCell(
         new Map(
-          proposals.map((proposal) => [
+          safeProposals.map((proposal) => [
             cellKey(proposal.date, proposal.shiftTypeId),
             proposal.shortage,
           ]),
         ),
       );
+      setAutoAssignMetrics(safeProposals.length === proposals.length ? metrics : null);
+      if (safeProposals.length > 0) setWorkflowExpanded(false);
       setAutoAssignMode(false);
     } catch {
       // 失敗時はステージを変更せず、日付選択モードを維持して再試行を許す。
@@ -447,6 +477,8 @@ export function useShiftManagerController(departmentCode: DepartmentCode) {
         onSuccess: () => {
           setStagedCells(new Map());
           setStagedRequirements(new Map());
+          setShortageByCell(new Map());
+          setAutoAssignMetrics(null);
         },
       },
     );
@@ -540,6 +572,7 @@ export function useShiftManagerController(departmentCode: DepartmentCode) {
     stagedRequirements,
     autoAssignContext,
     autoAssignDates,
+    autoAssignReplacedDateCount,
     autoAssignMode,
     availabilities,
     blocker,
@@ -571,11 +604,13 @@ export function useShiftManagerController(departmentCode: DepartmentCode) {
       0,
     selectedCell,
     selectedStagedCell,
+    autoAssignMetrics,
     setAutoAssignDates,
     setAutoAssignMode,
     setAssignmentPanelOpened,
     setWeekdayRequiredCount,
     setWeekendHolidayRequiredCount,
+    setWorkflowExpanded,
     shortageByCell,
     stageCell,
     stagedCells,
@@ -583,5 +618,6 @@ export function useShiftManagerController(departmentCode: DepartmentCode) {
     upsertMonthly,
     weekdayRequiredCount,
     weekendHolidayRequiredCount,
+    workflowExpanded,
   };
 }

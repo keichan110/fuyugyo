@@ -92,7 +92,7 @@ export function ShiftAssignmentForm({
         )}
         {controller.autoAssignMode && (
           <Text size="sm" c="dimmed" mb="sm">
-            自動割当の日付選択中は手動編集できません。編集するには自動割当をキャンセルしてください。
+            自動配置の日付選択中は手動編集できません。編集するには自動配置をキャンセルしてください。
           </Text>
         )}
         <Box

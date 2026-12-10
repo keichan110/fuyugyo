@@ -27,6 +27,7 @@ type ShiftDateListProps = {
   myInstructorId: string | null;
   autoAssignMode: boolean;
   autoAssignDates: ReadonlySet<string>;
+  autoAssignResultDates: ReadonlySet<string> | undefined;
   isDateDisabled: (date: string) => boolean;
   onSelectDate: (date: string) => void;
 };
@@ -54,6 +55,7 @@ export function ShiftDateList({
   myInstructorId,
   autoAssignMode,
   autoAssignDates,
+  autoAssignResultDates,
   isDateDisabled,
   onSelectDate,
 }: ShiftDateListProps) {
@@ -77,12 +79,19 @@ export function ShiftDateList({
             className={classes.dateListDay}
             data-shift-list-date={date}
             title={describeDayAvailability(date)}
-            style={{ backgroundColor: staffingBackground(required, assigned.length) }}
+            style={{
+              backgroundColor: autoAssignMode
+                ? undefined
+                : staffingBackground(required, assigned.length),
+            }}
             data-published={header?.status === 'PUBLISHED' || undefined}
-            data-selected={selected || undefined}
+            data-selected={(!autoAssignMode && selected) || undefined}
+            data-auto-assign={autoAssignMode || undefined}
+            data-auto-assign-result={autoAssignResultDates?.has(date) || undefined}
+            data-auto-assign-selected={(autoAssignMode && selected) || undefined}
             data-focused-instructor={focused || undefined}
             disabled={isDateDisabled(date)}
-            aria-label={`${shortDateLabel(date)}${autoAssignMode ? 'を自動割当の対象として切り替え' : 'の割り当てを編集'}`}
+            aria-label={`${shortDateLabel(date)}${autoAssignMode ? 'を自動配置の対象として切り替え' : 'の割り当てを編集'}`}
             aria-describedby={`${descriptionId}-${date}`}
             aria-pressed={selected}
             onClick={() => onSelectDate(date)}

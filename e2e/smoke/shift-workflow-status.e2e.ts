@@ -4,6 +4,7 @@ import { authStatePath } from '../fixtures/auth-state.ts';
 import {
   resetAvailabilityRequests,
   resetPublicationDraft,
+  resetSmokeAssignment,
   seedSkiAvailabilityRequest,
 } from '../fixtures/business-data.ts';
 import { BUSINESS_DATE, businessDateOffset } from '../fixtures/business-date.ts';
@@ -34,7 +35,7 @@ test.describe('シフト管理の状況エリア', () => {
   test.use({ storageState: authStatePath('admin') });
 
   test(
-    '閉じた状態で始まり、開くと配置・公開・自動割当の操作へ進める',
+    '閉じた状態で始まり、開くと配置・公開・自動配置の操作へ進める',
     { tag: '@smoke' },
     async ({ page }) => {
       await resetAvailabilityRequests();
@@ -66,13 +67,46 @@ test.describe('シフト管理の状況エリア', () => {
       await publication.getByRole('button', { name: 'キャンセル' }).click();
       await expect(publication).toBeHidden();
 
-      // 自動割当に入ると状況エリアは閉じて操作できなくなり、キャンセルで戻る
-      await assign.getByRole('button', { name: '自動割当' }).click();
-      await expect(page.getByText(/自動割当する日を選択/)).toBeVisible();
+      // 自動配置に入ると状況エリアは閉じて操作できなくなり、キャンセルで開き直す
+      await assign.getByRole('button', { name: '自動配置' }).click();
+      await expect(page.getByText(/配置案の対象/)).toBeVisible();
       await expect(trigger).toBeDisabled();
       await expect(trigger).toHaveAttribute('aria-expanded', 'false');
       await page.getByRole('button', { name: 'キャンセル' }).click();
       await expect(trigger).toBeEnabled();
+      await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    },
+  );
+
+  test(
+    '自動配置の操作欄が340px幅で集計付きの結果に切り替わる',
+    { tag: '@smoke' },
+    async ({ page }) => {
+      await page.setViewportSize({ width: 340, height: 800 });
+      await resetPublicationDraft();
+      // 手動配置のスモークテストで保存される担当者を取り除き、1月18日を未配置にする。
+      await resetSmokeAssignment();
+      await page.goto('/shifts/manage?department=ski');
+
+      const trigger = page.getByRole('button', { name: '希望・配置・公開の状況' });
+      await trigger.click();
+      await page.getByRole('button', { name: '自動配置' }).click();
+      await expect(page.getByText('配置案の対象 1日', { exact: true })).toBeVisible();
+      await page.getByRole('button', { name: '配置案をつくる' }).click();
+
+      const result = page.getByRole('status').filter({ hasText: '日分の配置案を作成しました' });
+      await expect(result).toBeVisible();
+      await expect(result).toContainText('要調整日の配置');
+      await expect(result).toContainText(/4連勤(以上|なし)/);
+      await expect(result).toContainText('勤務日数の差');
+      await expect(page.getByRole('button', { name: '配置案をつくる' })).toBeHidden();
+      await expect(trigger).toBeEnabled();
+      await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+
+      const box = await result.boundingBox();
+      if (!box) throw new Error('自動配置の結果が見つかりません');
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(340);
     },
   );
 

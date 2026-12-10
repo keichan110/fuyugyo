@@ -112,7 +112,7 @@ export function CertificationRankEditor({
           <Text fw={600}>対象資格と資格レベル</Text>
           <Text c="dimmed" size="sm">
             資格をドラッグして並び替えたり、別のレベルへ移動できます。同じレベルの資格は、
-            自動割当で同等として扱います。
+            自動配置で同等として扱います。
           </Text>
         </Stack>
         {isError && <ErrorAlert>必要資格の取得に失敗しました</ErrorAlert>}

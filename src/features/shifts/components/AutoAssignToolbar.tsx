@@ -1,12 +1,14 @@
-import { Box, Group, Stack, Text } from '@mantine/core';
-import { IconWand } from '@tabler/icons-react';
+import { Group, Stack, Text } from '@mantine/core';
+import { IconRefresh, IconSparkles } from '@tabler/icons-react';
 
-import { ErrorAlert } from '@/components/AppAlert';
 import { AppButton } from '@/components/AppButton';
+
+import classes from './ShiftManager.module.css';
 
 type AutoAssignToolbarProps = {
   autoAssignMode: boolean;
   selectedDateCount: number;
+  replacedDateCount: number;
   /** 自動割当に必要なデータが揃い、開いている種別に必要資格がある */
   canRunAutoAssign: boolean;
   missingCertification: boolean;
@@ -25,6 +27,7 @@ type AutoAssignToolbarProps = {
 export function AutoAssignToolbar({
   autoAssignMode,
   selectedDateCount,
+  replacedDateCount,
   canRunAutoAssign,
   missingCertification,
   isAutoAssigning,
@@ -35,43 +38,63 @@ export function AutoAssignToolbar({
   if (!autoAssignMode) return null;
 
   return (
-    <>
-      <Group justify="space-between" mb="sm" wrap="wrap">
-        <Stack gap={2}>
-          <Text size="sm" c="brand" fw={600}>
-            自動割当する日を選択（{selectedDateCount}日）
+    <Stack
+      gap="xs"
+      mb="sm"
+      className={classes.autoAssignBar}
+      data-processing={isAutoAssigning || undefined}
+    >
+      <Group justify="space-between" align="flex-start" wrap="wrap">
+        <Stack gap={4}>
+          <Text size="sm" fw={700}>
+            配置案の対象 {selectedDateCount}日
           </Text>
-          <Text size="xs" c="dimmed">
-            必要人数が設定された日だけ選べます
+          <Text size="xs" role="status">
+            {isAutoAssigning
+              ? '配置案をつくっています…'
+              : '必要人数・資格・勤務希望をもとに、インストラクターの配置案をつくります。'}
           </Text>
+          {replacedDateCount > 0 && (
+            <Group gap={6} wrap="nowrap" align="flex-start">
+              <IconRefresh size={14} className={classes.autoAssignNoteIcon} aria-hidden />
+              <Text size="xs">
+                うち <strong>{replacedDateCount}日</strong>は、現在の配置と備考を案で置き換えます。
+              </Text>
+            </Group>
+          )}
         </Stack>
-        <Group gap="xs">
+        <Stack gap={6} align="stretch">
           <AppButton
-            intent="secondary"
+            intent="primary"
+            className={classes.autoAssignAction}
+            size="xs"
+            leftSection={<IconSparkles size={16} />}
+            loading={isAutoAssigning}
+            disabled={!canRunAutoAssign || selectedDateCount === 0}
+            onClick={onRunAutoAssign}
+          >
+            {hasPreviousProposal ? '別の案をつくる' : '配置案をつくる'}
+          </AppButton>
+          <AppButton
+            intent="tertiary"
             size="xs"
             disabled={isAutoAssigning}
             onClick={onCancelAutoAssign}
           >
             キャンセル
           </AppButton>
-          <AppButton
-            intent={hasPreviousProposal ? 'secondary' : 'primary'}
-            size="xs"
-            leftSection={<IconWand size={14} />}
-            loading={isAutoAssigning}
-            disabled={!canRunAutoAssign || selectedDateCount === 0}
-            onClick={onRunAutoAssign}
-          >
-            {hasPreviousProposal ? '別の案を出す' : '割り当て'}
-          </AppButton>
-        </Group>
+        </Stack>
       </Group>
 
-      {missingCertification && (
-        <Box mb="sm">
-          <ErrorAlert>この種別には必要資格が設定されていないため、提案できません。</ErrorAlert>
-        </Box>
+      {missingCertification ? (
+        <Text size="xs" fw={600} role="alert">
+          配置案をつくるには、この種別の必要資格を設定してください。
+        </Text>
+      ) : (
+        <Text size="xs" c="dimmed">
+          日付を押して対象を調整できます。できた案はカレンダーで確認し、下書きに保存できます。
+        </Text>
       )}
-    </>
+    </Stack>
   );
 }

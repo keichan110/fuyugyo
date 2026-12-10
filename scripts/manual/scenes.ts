@@ -1,6 +1,13 @@
 import { join } from 'node:path';
 
-import { devices, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import {
+  devices,
+  expect,
+  type Browser,
+  type BrowserContext,
+  type Locator,
+  type Page,
+} from '@playwright/test';
 
 type Options = {
   origin: string;
@@ -10,6 +17,25 @@ type Options = {
 };
 
 type Scene = (page: Page, screenshot: (name: string) => Promise<unknown>) => Promise<void>;
+
+/** 募集フォームの日付ピッカーで表示月を合わせ、指定日を選ぶ。 */
+async function pickRequestDate(dialog: Locator, label: string, date: string) {
+  const field = dialog.getByRole('button', { name: new RegExp(`^${label}`) });
+  await field.click();
+  const calendar = dialog.page().locator(`[id="${await field.getAttribute('aria-controls')}"]`);
+  const [year, month, day] = date.split('-').map(Number);
+  const heading = calendar.getByRole('button', { name: /^\d{4}年\d{1,2}月$/ });
+  for (let index = 0; index < 24; index++) {
+    const shown = /(\d{4})年(\d{1,2})月/.exec(await heading.innerText());
+    const difference =
+      (Number(year) - Number(shown?.[1])) * 12 + Number(month) - Number(shown?.[2]);
+    if (difference === 0) break;
+    await calendar.getByRole('button', { name: difference > 0 ? '次の月' : '前の月' }).click();
+  }
+  await calendar
+    .locator(`button[aria-label="${year}年${month}月${day}日"]:not([data-outside])`)
+    .click();
+}
 
 /** 各ロールで章ごとの掲載画像を撮影する。 */
 export async function captureChapter(chapter: string, browser: Browser, options: Options) {
@@ -121,14 +147,10 @@ export async function captureChapter(chapter: string, browser: Browser, options:
         const startOffset = 14;
         const endOffset = 20;
         const requestDate = (offset: number) =>
-          new Date(day.getTime() + offset * 86_400_000)
-            .toISOString()
-            .slice(0, 10)
-            .replaceAll('-', '/');
-        await request.getByRole('textbox', { name: '対象開始日' }).fill(requestDate(startOffset));
-        await request.getByRole('textbox', { name: '対象終了日' }).fill(requestDate(endOffset));
-        await request.getByRole('textbox', { name: '締切日' }).fill(requestDate(7));
-        await request.getByRole('textbox', { name: '締切日' }).blur();
+          new Date(day.getTime() + offset * 86_400_000).toISOString().slice(0, 10);
+        await pickRequestDate(request, '対象開始日', requestDate(startOffset));
+        await pickRequestDate(request, '対象終了日', requestDate(endOffset));
+        await pickRequestDate(request, '締切日', requestDate(7));
         await screenshot('request');
         await request.getByRole('button', { name: '保存' }).click();
         await expect(request).toBeHidden();
@@ -141,6 +163,25 @@ export async function captureChapter(chapter: string, browser: Browser, options:
           `${unansweredDays}日`,
         );
         await screenshot('answer-status');
+
+        await page.goto('/shifts/manage?department=ski');
+        await page.getByRole('button', { name: '希望・配置・公開の状況' }).click();
+        await page.getByRole('button', { name: '自動配置', exact: true }).click();
+        // 保存済みの下書きがある日を手動で選び、置き換えの案内も画面に収める。
+        const target = page
+          .getByRole('button', {
+            name: new RegExp(`(?:^|\\D)${date}(?![0-9]).*を自動配置の対象として切り替え`),
+          })
+          .filter({ visible: true });
+        await target.click();
+        await expect(target).toHaveAttribute('aria-pressed', 'true');
+        const createProposal = page.getByRole('button', { name: '配置案をつくる' });
+        await expect(createProposal).toBeEnabled();
+        await screenshot('auto-placement-selection');
+        await createProposal.click();
+        const result = page.getByRole('status').filter({ hasText: '日分の配置案を作成しました' });
+        await expect(result).toContainText('勤務日数の差');
+        await screenshot('auto-placement-result');
       },
       'manager/season-analysis': async () => {
         await page.goto('/analysis/season');

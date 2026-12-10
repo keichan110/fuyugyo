@@ -61,6 +61,23 @@ export function summarizePlan(frames: readonly AssignmentFrame[], basis: PlanBas
   return { instructors, frames: frameRanks, configuredRankCount: basis.configuredRankCount };
 }
 
+/** 採用案を画面に表示するための件数と勤務日数の差。 */
+export type AutoAssignMetrics = {
+  avoidAssignments: number;
+  instructorsWithLongStreak: number;
+  workDaySpread: number | null;
+};
+
+/** 採用案の集計から表示用の数値を作る。候補者が2人未満なら勤務日数を比較しない。 */
+export function summarizePlanMetrics(summary: PlanSummary): AutoAssignMetrics {
+  const workDays = summary.instructors.map((load) => load.workDays);
+  return {
+    avoidAssignments: total(summary.instructors, (load) => load.avoidDays),
+    instructorsWithLongStreak: summary.instructors.filter((load) => load.streakExcess > 0).length,
+    workDaySpread: workDays.length < 2 ? null : Math.max(...workDays) - Math.min(...workDays),
+  };
+}
+
 /**
  * 割当案の良し悪しを測る基準。値が小さいほど良い。
  * 基準を足すときはここへ定義し、{@link PRIORITY} のどこかの段へ入れる。

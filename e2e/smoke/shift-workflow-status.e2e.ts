@@ -4,6 +4,7 @@ import { authStatePath } from '../fixtures/auth-state.ts';
 import {
   resetAvailabilityRequests,
   resetPublicationDraft,
+  resetSmokeAssignment,
   seedSkiAvailabilityRequest,
 } from '../fixtures/business-data.ts';
 import { BUSINESS_DATE, businessDateOffset } from '../fixtures/business-date.ts';
@@ -83,11 +84,14 @@ test.describe('シフト管理の状況エリア', () => {
     async ({ page }) => {
       await page.setViewportSize({ width: 340, height: 800 });
       await resetPublicationDraft();
+      // 手動配置のスモークテストで保存される担当者を取り除き、1月18日を未配置にする。
+      await resetSmokeAssignment();
       await page.goto('/shifts/manage?department=ski');
 
       const trigger = page.getByRole('button', { name: '希望・配置・公開の状況' });
       await trigger.click();
       await page.getByRole('button', { name: '自動配置' }).click();
+      await expect(page.getByText('配置案の対象 1日', { exact: true })).toBeVisible();
       await page.getByRole('button', { name: '配置案をつくる' }).click();
 
       const result = page.getByRole('status').filter({ hasText: '日分の配置案を作成しました' });

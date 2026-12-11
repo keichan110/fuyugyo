@@ -69,7 +69,7 @@
     "@ianvs/prettier-plugin-sort-imports": "4.7.1",
     "@libsql/client": "^0.18.0",
     "@line/bot-sdk": "^11.4.0",
-    "@playwright/test": "1.65.1",
+    "@playwright/test": "1.65.2",
     "@sentry/bundler-plugins": "^11.11.0",
     "@tanstack/router-cli": "1.167.46",
     "@tanstack/router-plugin": "1.168.48",

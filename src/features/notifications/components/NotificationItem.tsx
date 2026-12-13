@@ -126,7 +126,12 @@ export function NotificationItem({
             )}
           </Title>
         </Group>
-        {unread && <VisuallyHidden id={statusId}>未読</VisuallyHidden>}
+        {/* 操作の名前から参照するだけにし、単独では読み上げない */}
+        {unread && (
+          <VisuallyHidden id={statusId} aria-hidden>
+            未読
+          </VisuallyHidden>
+        )}
         <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
           {notification.body}
         </Text>

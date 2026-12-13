@@ -1,0 +1,52 @@
+.row {
+  position: relative;
+}
+
+/* 件名内のリンク・ボタンの疑似要素で、押せる範囲を行全体へ広げる */
+.target {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.target::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.target:hover::after {
+  background-color: var(--mantine-color-default-hover);
+  opacity: 0.6;
+}
+
+/* フォーカスは行全体に示す */
+.target:focus-visible {
+  outline: none;
+}
+
+.target:focus-visible::after {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: -2px;
+}
+
+/* 再試行ボタンなど、行の操作より前面に出す部品 */
+.above {
+  position: relative;
+  z-index: 1;
+}
+
+.dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: 0.55em;
+  border-radius: 50%;
+  background-color: var(--mantine-color-accent-4);
+}

@@ -1,12 +1,15 @@
 import { Fragment, useRef, useState } from 'react';
 
-import { Divider, Paper, Stack, Text, Title } from '@mantine/core';
+import { Divider, Group, Paper, Stack, Text, Title } from '@mantine/core';
 
 import { AppButton } from '@/components/AppButton';
 
 import { useNotificationHistory } from '../queries';
+import { NOTIFICATION_RETENTION_DAYS } from '../schema';
 import { NotificationErrorAlert } from './NotificationErrorAlert';
 import { NotificationItem } from './NotificationItem';
+import { NotificationReadAllButton, NotificationReadAllError } from './NotificationReadAllButton';
+import { useReadAll } from './use-read-all';
 
 /** 既読を含む本人のお知らせを新しい順に表示し、続きを追加で読み込む。 */
 export function NotificationHistory() {
@@ -23,7 +26,10 @@ export function NotificationHistory() {
     fetchNextPage,
     refetch,
   } = useNotificationHistory();
+  const readAll = useReadAll(headingRef);
   const pages = data?.pages ?? [];
+  // 未読総数はページによらない本人の値なので、先頭ページのものを使う
+  const unreadCount = pages[0]?.unreadCount ?? 0;
   // 取り直しでお知らせが隣のページへ移っても行の状態を保てるよう、1つの並びにまとめる
   const rows = pages.flatMap((page, pageIndex) =>
     page.items.map((notification, itemIndex) => ({
@@ -34,6 +40,8 @@ export function NotificationHistory() {
   // 続きの取得の失敗は取得済みの行の下に表示し、一覧全体の失敗とは分ける。
   // その失敗の後に取り直している間は両者を区別できないため、一覧全体の失敗として扱わない
   const isListError = isError && !isFetchNextPageError && !(isFetching && hasNextPage);
+  // 一覧の取得に失敗している間は、古い件数を根拠に一括操作を出さない
+  const showReadAll = !isListError && unreadCount > 0;
 
   const loadMore = () => {
     setRequestedPageIndex(pages.length);
@@ -48,9 +56,19 @@ export function NotificationHistory() {
 
   return (
     <Stack gap="md">
-      <Title order={2} ref={headingRef} tabIndex={-1}>
-        お知らせ
-      </Title>
+      <Stack gap="xs">
+        <Group justify="space-between" gap="xs">
+          <Title order={2} ref={headingRef} tabIndex={-1}>
+            お知らせ
+          </Title>
+          {showReadAll && <NotificationReadAllButton state={readAll} />}
+        </Group>
+        <Text size="sm" c="dimmed">
+          お知らせは作成から{NOTIFICATION_RETENTION_DAYS}日を過ぎると削除されます
+        </Text>
+      </Stack>
+
+      <NotificationReadAllError state={readAll} />
 
       {isListError && (
         <NotificationErrorAlert

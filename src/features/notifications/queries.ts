@@ -14,6 +14,7 @@ import { client } from '@/lib/rpc';
 
 import {
   notificationListResponseSchema,
+  notificationReadAllResponseSchema,
   notificationReadResponseSchema,
   type Notification,
 } from './schema';
@@ -99,8 +100,22 @@ export function notificationHistoryQueryOptions(userId: string | undefined) {
   });
 }
 
+/** 既読にしようとしたお知らせが、すでに存在しなかった（削除済みなど）ことを表す。 */
+class NotificationGoneError extends Error {}
+
 /**
- * お知らせを既読にする mutation 設定を返す。成功後はトップと履歴をまとめて取り直す。
+ * お知らせの取得を中断してから取り直し、履歴・受信箱・ヘッダーの表示をそろえる。
+ * 既読化より前に始めた取得の結果で未読に戻らないよう、先に中断する。
+ */
+async function refreshNotifications(queryClient: QueryClient) {
+  await queryClient.cancelQueries({ queryKey: NOTIFICATIONS_QUERY_KEY });
+  await queryClient.invalidateQueries({ queryKey: NOTIFICATIONS_QUERY_KEY });
+}
+
+/**
+ * お知らせを既読にする mutation 設定を返す。成功後は履歴・受信箱・ヘッダーをまとめて取り直す。
+ * 後処理は mutation 側に持つため、既読にした操作で画面が切り替わっても最後まで実行される。
+ * 対象がすでに存在しない（404）場合も取り直し、消えたお知らせを一覧から除く。
  * @param queryClient - 再取得の対象を持つ QueryClient
  * @param onRead - サーバーで既読になった直後（再取得の前）に呼ぶ処理
  */
@@ -108,6 +123,9 @@ export function markNotificationReadMutationOptions(queryClient: QueryClient, on
   return mutationOptions({
     mutationFn: async (id: string) => {
       const res = await client.api.notifications[':id'].read.$put({ param: { id } });
+      if (res.status === 404) {
+        throw new NotificationGoneError('お知らせが見つかりませんでした');
+      }
       if (!res.ok) {
         throw new Error('お知らせを既読にできませんでした');
       }
@@ -115,9 +133,36 @@ export function markNotificationReadMutationOptions(queryClient: QueryClient, on
     },
     onSuccess: async () => {
       onRead?.();
-      // 既読化より前に始めた取得の結果で未読に戻らないよう、中断してから取り直す
-      await queryClient.cancelQueries({ queryKey: NOTIFICATIONS_QUERY_KEY });
-      await queryClient.invalidateQueries({ queryKey: NOTIFICATIONS_QUERY_KEY });
+      await refreshNotifications(queryClient);
+    },
+    onError: async (error) => {
+      if (error instanceof NotificationGoneError) {
+        await refreshNotifications(queryClient);
+      }
+    },
+  });
+}
+
+/**
+ * 本人の未読のお知らせをすべて既読にする mutation 設定を返す。成功後は履歴・受信箱・ヘッダーをまとめて取り直す。
+ * @param queryClient - 再取得の対象を持つ QueryClient
+ * @param onRead - サーバーで既読になった直後（再取得の前）に呼ぶ処理
+ */
+export function markAllNotificationsReadMutationOptions(
+  queryClient: QueryClient,
+  onRead?: () => void,
+) {
+  return mutationOptions({
+    mutationFn: async () => {
+      const res = await client.api.notifications.me['read-all'].$put();
+      if (!res.ok) {
+        throw new Error('お知らせをすべて既読にできませんでした');
+      }
+      return notificationReadAllResponseSchema.parse(await res.json());
+    },
+    onSuccess: async () => {
+      onRead?.();
+      await refreshNotifications(queryClient);
     },
   });
 }
@@ -141,4 +186,13 @@ export function useNotificationHistory() {
 export function useMarkNotificationRead(onRead?: () => void) {
   const queryClient = useQueryClient();
   return useMutation(markNotificationReadMutationOptions(queryClient, onRead));
+}
+
+/**
+ * 本人の未読のお知らせをすべて既読にする。
+ * @param onRead - サーバーで既読になった直後（再取得の前）に呼ぶ処理
+ */
+export function useMarkAllNotificationsRead(onRead?: () => void) {
+  const queryClient = useQueryClient();
+  return useMutation(markAllNotificationsReadMutationOptions(queryClient, onRead));
 }

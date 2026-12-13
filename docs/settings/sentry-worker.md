@@ -62,7 +62,9 @@ Worker と Sentry のスケジュールは別々に持つ。Sentry はジョブ�
 | Worker の Cron Trigger                      | `23 * * * *`（UTC）               | 毎時23分に起動し、対象ジョブがない時間は何もしない                   |
 | `weather-fetch` の実行時刻                  | JST 1・4・7・10・13・16・19・22時 | 予定時刻の JST の時で選ぶ。JST 0時は対象外                           |
 | `availability-request-reminders` の実行時刻 | JST 0時台                         | 回答依頼の催促。日付が変わった直後に判定する                         |
+| `notification-retention` の実行時刻         | JST 3時台                         | 作成から90日を過ぎた通知の削除。毎日1回                              |
 | Sentry の `availability-request-reminders`  | `23 15 * * *`（UTC）              | 上の JST 0時を UTC に直した値（UTC 15時）                            |
+| Sentry の `notification-retention`          | `23 18 * * *`（UTC）              | 上の JST 3時を UTC に直した値（UTC 18時）                            |
 | Sentry の `weather-fetch`                   | `23 1-23/3 * * *`（UTC）          | 上の JST 8時刻を UTC に直した値（UTC 16・19・22・1・4・7・10・13時） |
 
 UTC の時リストは、`scheduler.ts` に登録した JST の実行時刻を UTC に直した値と一致させる。ジョブの実行時刻を変えるときは、Sentry の cron 式も同時に更新する（テストで一致を確認している）。
@@ -80,6 +82,12 @@ UTC の時リストは、`scheduler.ts` に登録した JST の実行時刻を U
 ジョブは Cron Trigger の予定時刻（`ScheduledController.scheduledTime`）を基準に選び、ジョブ本体にも予定時刻を渡す。実行が遅れても対象は変わらない。スケジュールの変更は、リリース後最初のチェックインで同じ監視に反映される。リリース後は Sentry の `weather-fetch` の次回実行予定が、次の JST 1・4・7・10・13・16・19・22時のいずれかになっていることを確認する。
 
 HTTP 200・304 と、地点未登録・Expires 前による取得不要は `ok`。通信・レスポンス解析・D1 の読み書きの失敗は `error` とする。失敗ログの保存にも失敗した場合も `error` を維持する。開始が届かなければ missed、開始後に完了が届かなければ最大実行時間超過として検知する。
+
+### 通知の削除監視
+
+通知の削除ジョブは `notification-retention` の slug で同じ仕組みの Cron Monitor に記録する。Schedule は `23 18 * * *`（UTC、JST 3:23）、Timezone・Check-in margin・Max runtime・各 threshold は上表と同じ値になる。削除に失敗すると `error` が記録される。
+
+リリース後は、最初の JST 3時台（UTC 18:23）の実行後に Sentry で `notification-retention` が作成され、`in_progress` → `ok` のチェックインと次回実行予定（翌日の JST 3:23）が表示されることを確認する。別の slug で重複作成しない。
 
 管理画面では以下を設定・確認する。
 

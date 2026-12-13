@@ -129,6 +129,7 @@ const PROTECTED_ROUTES: readonly RouteSpec[] = [
   { method: 'POST', path: '/api/invitations/:token/deactivate', minRole: 'ADMIN' },
 
   { method: 'GET', path: '/api/notifications/me', minRole: 'MEMBER' },
+  { method: 'PUT', path: '/api/notifications/me/read-all', minRole: 'MEMBER' },
   { method: 'PUT', path: '/api/notifications/:id/read', minRole: 'MEMBER' },
 
   { method: 'GET', path: '/api/users', minRole: 'MANAGER' },

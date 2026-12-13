@@ -16,6 +16,8 @@ type NotificationItemProps = {
   notification: Notification;
   /** 既読にした後のフォーカス移動先。行が一覧から消える場合に指定し、省略時はこの行へ移す */
   focusAfterReadRef?: RefObject<HTMLElement | null>;
+  /** 既読にしようとした行がすでに存在せず、一覧から消える場合のフォーカス移動先（見出しなど） */
+  focusAfterGoneRef?: RefObject<HTMLElement | null>;
   /** 追加読み込みで現れた先頭の行として、フォーカスを受け取るかどうか */
   focusOnMount?: boolean;
 };
@@ -37,16 +39,23 @@ function isPlainActivation(event: MouseEvent<HTMLElement>): boolean {
 export function NotificationItem({
   notification,
   focusAfterReadRef,
+  focusAfterGoneRef,
   focusOnMount = false,
 }: NotificationItemProps) {
   const router = useRouter();
   const titleId = useId();
   const statusId = useId();
   const rowRef = useRef<HTMLDivElement>(null);
-  const markRead = useMarkNotificationRead(() => {
-    // 既読にしたボタンはこの後に消えるため、移動先を確保しておく
-    moveFocusIfLost(focusAfterReadRef?.current ?? rowRef.current, rowRef.current);
-  });
+  const markRead = useMarkNotificationRead(
+    () => {
+      // 既読にしたボタンはこの後に消えるため、移動先を確保しておく
+      moveFocusIfLost(focusAfterReadRef?.current ?? rowRef.current, rowRef.current);
+    },
+    () => {
+      // 行ごと一覧から消えるため、残り続ける見出しなどへ移す。行にフォーカスがない場合は奪わない
+      moveFocusIfLost(focusAfterGoneRef?.current ?? null, rowRef.current);
+    },
+  );
   const unread = notification.readAt === null;
   const { actionUrl } = notification;
 

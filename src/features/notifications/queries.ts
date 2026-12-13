@@ -118,8 +118,13 @@ async function refreshNotifications(queryClient: QueryClient) {
  * 対象がすでに存在しない（404）場合も取り直し、消えたお知らせを一覧から除く。
  * @param queryClient - 再取得の対象を持つ QueryClient
  * @param onRead - サーバーで既読になった直後（再取得の前）に呼ぶ処理
+ * @param onGone - 対象がすでに存在しなかった場合に、再取得の前に呼ぶ処理
  */
-export function markNotificationReadMutationOptions(queryClient: QueryClient, onRead?: () => void) {
+export function markNotificationReadMutationOptions(
+  queryClient: QueryClient,
+  onRead?: () => void,
+  onGone?: () => void,
+) {
   return mutationOptions({
     mutationFn: async (id: string) => {
       const res = await client.api.notifications[':id'].read.$put({ param: { id } });
@@ -137,6 +142,7 @@ export function markNotificationReadMutationOptions(queryClient: QueryClient, on
     },
     onError: async (error) => {
       if (error instanceof NotificationGoneError) {
+        onGone?.();
         await refreshNotifications(queryClient);
       }
     },
@@ -182,10 +188,11 @@ export function useNotificationHistory() {
 /**
  * 本人のお知らせ1件を既読にする。
  * @param onRead - サーバーで既読になった直後（再取得の前）に呼ぶ処理
+ * @param onGone - 対象がすでに存在しなかった場合に、再取得の前に呼ぶ処理
  */
-export function useMarkNotificationRead(onRead?: () => void) {
+export function useMarkNotificationRead(onRead?: () => void, onGone?: () => void) {
   const queryClient = useQueryClient();
-  return useMutation(markNotificationReadMutationOptions(queryClient, onRead));
+  return useMutation(markNotificationReadMutationOptions(queryClient, onRead, onGone));
 }
 
 /**

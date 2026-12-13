@@ -3,6 +3,7 @@ import type { Locator, Page, Route } from '@playwright/test';
 import { E2E_FIXED_NOW } from '../env.ts';
 import { authStatePath } from '../fixtures/auth-state.ts';
 import {
+  deleteNotificationByTitle,
   notificationTitle,
   OTHER_USER_NOTIFICATION_TITLE,
   readShiftRelatedRecords,
@@ -171,6 +172,29 @@ test.describe('お知らせの受信箱', () => {
         await relogin.close();
       }
       expect(await readShiftRelatedRecords()).toEqual(recordsBefore);
+    },
+  );
+
+  test(
+    '既読にしようとした行がすでに削除されていれば、一覧から除いて見出しへフォーカスを移す',
+    { tag: '@smoke' },
+    async ({ page }) => {
+      await page.goto('/');
+      const inbox = inboxOf(page);
+      await expect(rowOf(inbox, 2)).toBeVisible();
+      await deleteNotificationByTitle(notificationTitle(2));
+      await unreadButtonOf(inbox, 2).press('Enter');
+      await expect(rowOf(inbox, 2)).toHaveCount(0);
+      await expect(inbox.getByRole('heading', { name: 'お知らせ', exact: true })).toBeFocused();
+
+      // 取得済みの結果が残らないよう、履歴は読み込み直してから削除する
+      await page.goto('/notifications');
+      const history = page.getByRole('main');
+      await expect(rowOf(history, 3)).toBeVisible();
+      await deleteNotificationByTitle(notificationTitle(3));
+      await unreadButtonOf(history, 3).press('Enter');
+      await expect(rowOf(history, 3)).toHaveCount(0);
+      await expect(history.getByRole('heading', { name: 'お知らせ', exact: true })).toBeFocused();
     },
   );
 

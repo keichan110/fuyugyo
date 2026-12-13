@@ -96,7 +96,11 @@ export function NotificationHistory() {
           {rows.map(({ notification, startsRequestedPage }, index) => (
             <Fragment key={notification.id}>
               {index > 0 && <Divider />}
-              <NotificationItem notification={notification} focusOnMount={startsRequestedPage} />
+              <NotificationItem
+                notification={notification}
+                focusAfterGoneRef={headingRef}
+                focusOnMount={startsRequestedPage}
+              />
             </Fragment>
           ))}
         </Paper>

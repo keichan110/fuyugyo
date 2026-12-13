@@ -81,7 +81,11 @@ export function NotificationInbox() {
         {data?.items.map((notification, index) => (
           <Fragment key={notification.id}>
             {index > 0 && <Divider />}
-            <NotificationItem notification={notification} focusAfterReadRef={headingRef} />
+            <NotificationItem
+              notification={notification}
+              focusAfterReadRef={headingRef}
+              focusAfterGoneRef={headingRef}
+            />
           </Fragment>
         ))}
       </Paper>

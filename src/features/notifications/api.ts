@@ -48,6 +48,23 @@ export function buildNotificationInserts(
     );
 }
 
+/**
+ * 本人の未読通知をすべて既読にする（サーバー専用）。実行時点で未読の行だけを単一の UPDATE で更新し、
+ * 既読済みの通知の既読日時は変えない。未読が0件でも成功する。
+ *
+ * @param db - Drizzle クライアント
+ * @param userId - 通知の宛先ユーザー ID。認証済みの本人の値を渡す
+ * @returns 今回既読にした通知の件数（D1 の変更行数）
+ */
+export async function markAllNotificationsRead(db: Database, userId: string): Promise<number> {
+  const result = await db
+    .update(notifications)
+    .set({ readAt: sql`unixepoch()` })
+    .where(and(eq(notifications.userId, userId), isNull(notifications.readAt)))
+    .run();
+  return result.meta.changes;
+}
+
 /** 1日の秒数。 */
 const DAY_SECONDS = 24 * 60 * 60;
 
@@ -185,7 +202,7 @@ function decodeCursor(cursor: string): NotificationPosition {
 }
 
 /**
- * ログイン中のユーザー本人の通知を、一覧・既読化する Hono ルート。
+ * ログイン中のユーザー本人の通知を、一覧・既読化・一括既読化する Hono ルート。
  * 通知はサーバー内の業務処理だけが作るため、作成の API は持たない。
  */
 export const notificationsRoute = new Hono<{ Bindings: Env; Variables: AuthVariables }>()
@@ -204,6 +221,11 @@ export const notificationsRoute = new Hono<{ Bindings: Env; Variables: AuthVaria
       nextCursor: hasNext && last ? encodeCursor(last) : null,
       unreadCount,
     });
+  })
+  /** 本人の未読通知をすべて既読にする。未読が0件でも成功する。 */
+  .put('/me/read-all', requireAuth, async (c) => {
+    const updatedCount = await markAllNotificationsRead(createDb(c.env.DB), c.get('user').userId);
+    return c.json({ updatedCount });
   })
   /** 本人の通知を既読にする。既読済みでも成功し、初めて既読にした日時を保つ。 */
   .put('/:id/read', requireAuth, async (c) => {

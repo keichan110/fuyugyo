@@ -11,6 +11,7 @@ import {
 import {
   notificationListQuerySchema,
   notificationListResponseSchema,
+  notificationReadAllResponseSchema,
   notificationReadResponseSchema,
   type NotificationInput,
 } from '../src/features/notifications/schema';
@@ -603,6 +604,76 @@ describe('PUT /api/notifications/:id/read', () => {
     expect(JSON.parse(body)).toEqual({ message: 'Notification not found' });
     expect(await forMissing.text()).toBe(body);
     expect(await selectNotifications()).toEqual(saved);
+  });
+});
+
+describe('PUT /api/notifications/me/read-all', () => {
+  const readAllAs = (userId: string) => requestAs(userId, '/api/notifications/me/read-all', 'PUT');
+
+  it('未認証は 401 で、通知を変えない', async () => {
+    const userId = await seedUser();
+    await insertNotification(userId, 1);
+    const saved = await selectNotifications();
+
+    const response = await app.request(
+      '/api/notifications/me/read-all',
+      { method: 'PUT', headers: { 'sec-fetch-site': 'same-origin' } },
+      env,
+    );
+
+    expect(response.status).toBe(401);
+    expect(await selectNotifications()).toEqual(saved);
+  });
+
+  it('本人の未読だけを既読にして件数を返し、既読日時と他人の通知は変えない', async () => {
+    const userId = await seedUser();
+    const other = await seedUser();
+    const readAt = new Date('2026-01-02T00:00:00Z');
+    await insertNotification(userId, 1);
+    await insertNotification(userId, 2);
+    await insertNotification(userId, 3, { readAt });
+    // 表示中のページ外にある古い未読も対象になる
+    await insertNotification(userId, 4, { createdAt: new Date('2020-01-01T00:00:00Z') });
+    await insertNotification(other, 5);
+    const startedAt = Math.floor(Date.now() / 1000) * 1000;
+
+    const response = await readAllAs(userId);
+
+    expect(response.status).toBe(200);
+    expect(notificationReadAllResponseSchema.parse(await response.json())).toEqual({
+      updatedCount: 3,
+    });
+    const own = await listAs(userId);
+    expect(own.unreadCount).toBe(0);
+    expect(own.items.find((item) => item.id === notificationId(3))?.readAt).toBe(
+      readAt.toISOString(),
+    );
+    for (const item of own.items) {
+      expect(Date.parse(item.readAt ?? '')).toBeGreaterThanOrEqual(
+        Math.min(startedAt, readAt.getTime()),
+      );
+    }
+    expect((await listAs(other)).unreadCount).toBe(1);
+  });
+
+  it('未読が0件でも 200 で updatedCount は 0 になり、再実行しても既読日時は変わらない', async () => {
+    const userId = await seedUser();
+    await insertNotification(userId, 1);
+    expect((await (await readAllAs(userId)).json()) as unknown).toEqual({ updatedCount: 1 });
+    const saved = await selectNotifications();
+
+    const response = await readAllAs(userId);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ updatedCount: 0 });
+    expect(await selectNotifications()).toEqual(saved);
+  });
+
+  it('通知が1件もない利用者でも成功する', async () => {
+    const userId = await seedUser();
+    const response = await readAllAs(userId);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ updatedCount: 0 });
   });
 });
 

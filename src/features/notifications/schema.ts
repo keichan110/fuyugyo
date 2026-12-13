@@ -92,5 +92,10 @@ export const notificationReadResponseSchema = z.object({
   readAt: z.iso.datetime(),
 });
 
+/** 一括既読化レスポンス。`updatedCount` は今回既読にした通知の件数。 */
+export const notificationReadAllResponseSchema = z.object({
+  updatedCount: z.number().int().nonnegative(),
+});
+
 /** 本人に返す通知1件。 */
 export type Notification = z.infer<typeof notificationSchema>;

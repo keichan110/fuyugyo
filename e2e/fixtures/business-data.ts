@@ -196,20 +196,6 @@ export async function resetNotifications(options: { allRead?: boolean } = {}): P
   }
 }
 
-/**
- * 画面を開いた後に削除された状況を作るため、件名を指定して MEMBER 宛てのお知らせを1件消す。
- *
- * @param title - 消すお知らせの件名
- */
-export async function deleteNotificationByTitle(title: string): Promise<void> {
-  const client = createClient({ url: `file:${getLocalD1Path(E2E_PERSIST_DIR)}` });
-  try {
-    await drizzle(client).delete(notifications).where(eq(notifications.title, title));
-  } finally {
-    await client.close();
-  }
-}
-
 /** お知らせの操作で業務データが変わらないことの確認用に、シフト・割当・勤務可否を D1 から直接読む。 */
 export async function readShiftRelatedRecords() {
   const client = createClient({ url: `file:${getLocalD1Path(E2E_PERSIST_DIR)}` });

@@ -1,9 +1,13 @@
+import { createClient } from '@libsql/client';
 import type { Locator, Page, Route } from '@playwright/test';
+import { eq } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/libsql';
 
-import { E2E_FIXED_NOW } from '../env.ts';
+import { getLocalD1Path } from '../../scripts/lib/get-local-d1-path.ts';
+import { notifications } from '../../src/server/db/schema.ts';
+import { E2E_FIXED_NOW, E2E_PERSIST_DIR } from '../env.ts';
 import { authStatePath } from '../fixtures/auth-state.ts';
 import {
-  deleteNotificationByTitle,
   notificationTitle,
   OTHER_USER_NOTIFICATION_TITLE,
   readShiftRelatedRecords,
@@ -22,6 +26,16 @@ const isReadAllRequest = (url: URL) => url.pathname === '/api/notifications/me/r
 /** 新しい順の番号の範囲を、件名の並びにする。 */
 const titles = (from: number, to: number) =>
   Array.from({ length: to - from + 1 }, (_, index) => notificationTitle(from + index));
+
+/** 画面を開いた後に削除された状況を作るため、件名を指定してお知らせを1件消す。 */
+const deleteNotificationByTitle = async (title: string) => {
+  const client = createClient({ url: `file:${getLocalD1Path(E2E_PERSIST_DIR)}` });
+  try {
+    await drizzle(client).delete(notifications).where(eq(notifications.title, title));
+  } finally {
+    await client.close();
+  }
+};
 
 const inboxOf = (page: Page) => page.getByRole('region', { name: 'お知らせ', exact: true });
 const rowOf = (scope: Locator, number: number) =>

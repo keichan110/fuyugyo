@@ -4,7 +4,10 @@ import type { BatchItem } from 'drizzle-orm/batch';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
-import { buildNotificationInserts } from '../src/features/notifications/api';
+import {
+  buildNotificationInserts,
+  deleteExpiredNotifications,
+} from '../src/features/notifications/api';
 import {
   notificationListQuerySchema,
   notificationListResponseSchema,
@@ -600,5 +603,53 @@ describe('PUT /api/notifications/:id/read', () => {
     expect(JSON.parse(body)).toEqual({ message: 'Notification not found' });
     expect(await forMissing.text()).toBe(body);
     expect(await selectNotifications()).toEqual(saved);
+  });
+});
+
+describe('deleteExpiredNotifications', () => {
+  const NOW = new Date('2026-12-01T18:23:00Z');
+  const DAY = 24 * 60 * 60 * 1000;
+  const boundary = NOW.getTime() - 90 * DAY;
+
+  it('90日より厳密に古い通知だけを、既読・未読と宛先によらず削除する', async () => {
+    const userId = await seedUser();
+    const other = await seedUser();
+    const db = createDb(env.DB);
+    await insertNotification(userId, 1, { createdAt: new Date(boundary - 1000) });
+    await insertNotification(userId, 2, { createdAt: new Date(boundary) });
+    await insertNotification(userId, 3, { createdAt: new Date(boundary + 1000) });
+    await insertNotification(userId, 4, {
+      createdAt: new Date(boundary - 1000),
+      readAt: new Date(boundary),
+    });
+    await insertNotification(other, 5, { createdAt: new Date(boundary - 1000) });
+    await insertNotification(other, 6, { createdAt: new Date(boundary - 5 * DAY), readAt: NOW });
+    await insertNotification(other, 7, { createdAt: new Date(boundary + 1000) });
+
+    const deleted = await deleteExpiredNotifications(db, NOW);
+
+    expect(deleted).toBe(4);
+    expect((await selectNotifications()).map((row) => row.id).sort()).toEqual(
+      [2, 3, 7].map(notificationId),
+    );
+  });
+
+  it('同じ予定時刻で再実行しても結果は変わらず、0件を返す', async () => {
+    const userId = await seedUser();
+    await insertNotification(userId, 1, { createdAt: new Date(boundary - 1000) });
+    const db = createDb(env.DB);
+
+    expect(await deleteExpiredNotifications(db, NOW)).toBe(1);
+    expect(await deleteExpiredNotifications(db, NOW)).toBe(0);
+  });
+
+  it('削除後は同じ eventKey の通知を保存し直せる', async () => {
+    const userId = await seedUser();
+    await insertNotification(userId, 1, { createdAt: new Date(boundary - 1000) });
+    await deleteExpiredNotifications(createDb(env.DB), NOW);
+
+    await save(notificationFor(userId, { eventKey: 'event-1' }));
+
+    expect(await selectNotifications()).toHaveLength(1);
   });
 });

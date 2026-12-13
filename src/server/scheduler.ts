@@ -6,12 +6,17 @@
 import { captureCheckIn } from '@sentry/cloudflare';
 
 import { runAvailabilityReminders } from '@/features/availability-requests/reminders/api';
+import { deleteExpiredNotifications } from '@/features/notifications/api';
 import { JST_OFFSET_MS } from '@/lib/date';
 
 import type { Database } from './db/client';
 import { runWeatherFetch } from './weather-fetcher';
 
-const JOB_IDS = ['weather-fetch', 'availability-request-reminders'] as const;
+const JOB_IDS = [
+  'weather-fetch',
+  'availability-request-reminders',
+  'notification-retention',
+] as const;
 
 /** 定期実行ジョブの ID。Sentry Crons の monitor slug にも使う */
 export type JobId = (typeof JOB_IDS)[number];
@@ -39,6 +44,15 @@ export const SCHEDULED_JOBS: Record<JobId, ScheduledJob> = {
     sentrySchedule: '23 15 * * *',
     run: async (db, now) => {
       await runAvailabilityReminders(db, now);
+      return true;
+    },
+  },
+  'notification-retention': {
+    // 利用の少ない JST 3時台に、毎日1回だけ保持期間を過ぎた通知を削除する
+    jstHours: [3],
+    sentrySchedule: '23 18 * * *',
+    run: async (db, now) => {
+      await deleteExpiredNotifications(db, now);
       return true;
     },
   },

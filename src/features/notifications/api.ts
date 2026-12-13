@@ -12,6 +12,7 @@ import { queryParams } from '@/server/validate';
 
 import {
   DEFAULT_NOTIFICATION_LIMIT,
+  NOTIFICATION_RETENTION_DAYS,
   notificationInputSchema,
   notificationListQuerySchema,
   type NotificationInput,
@@ -23,6 +24,8 @@ import {
  *
  * 同じユーザー・同じ `eventKey` の通知が保存済みなら何もせず、件名・本文・リンク・
  * 作成日時・既読日時を上書きしない。宛先が存在しないなど、重複以外の失敗は batch 全体を失敗させる。
+ * この重複防止は既存の通知が保持されている間に限る。保持期間（`NOTIFICATION_RETENTION_DAYS`）を
+ * 過ぎて削除された通知は、同じ `eventKey` で再び保存できる。
  *
  * @param db - Drizzle クライアント
  * @param inputs - 保存する通知（宛先ユーザーごとに1件）
@@ -43,6 +46,45 @@ export function buildNotificationInserts(
         .values(values)
         .onConflictDoNothing({ target: [notifications.userId, notifications.eventKey] }),
     );
+}
+
+/**
+ * 本人の未読通知をすべて既読にする（サーバー専用）。実行時点で未読の行だけを単一の UPDATE で更新し、
+ * 既読済みの通知の既読日時は変えない。未読が0件でも成功する。
+ *
+ * @param db - Drizzle クライアント
+ * @param userId - 通知の宛先ユーザー ID。認証済みの本人の値を渡す
+ * @returns 今回既読にした通知の件数（D1 の変更行数）
+ */
+export async function markAllNotificationsRead(db: Database, userId: string): Promise<number> {
+  const result = await db
+    .update(notifications)
+    .set({ readAt: sql`unixepoch()` })
+    .where(and(eq(notifications.userId, userId), isNull(notifications.readAt)))
+    .run();
+  return result.meta.changes;
+}
+
+/** 1日の秒数。 */
+const DAY_SECONDS = 24 * 60 * 60;
+
+/**
+ * 保持期間を過ぎた通知を、既読・未読や宛先によらず削除する（サーバー専用）。
+ * 作成日時が D1 の秒精度なので、予定時刻から保持日数前の時刻より厳密に古い行だけを単一の DELETE で消す。
+ * ちょうど保持日数前の通知は残す。同じ予定時刻で再実行しても結果は変わらない。
+ *
+ * @param db - Drizzle クライアント
+ * @param now - 基準にする予定時刻
+ * @returns 削除した通知の件数（D1 の変更行数）
+ */
+export async function deleteExpiredNotifications(db: Database, now: Date): Promise<number> {
+  const thresholdSeconds =
+    Math.floor(now.getTime() / 1000) - NOTIFICATION_RETENTION_DAYS * DAY_SECONDS;
+  const result = await db
+    .delete(notifications)
+    .where(lt(notifications.createdAt, new Date(thresholdSeconds * 1000)))
+    .run();
+  return result.meta.changes;
 }
 
 /** 一覧の並び順（作成日時・ID の降順）上の位置 */
@@ -160,7 +202,7 @@ function decodeCursor(cursor: string): NotificationPosition {
 }
 
 /**
- * ログイン中のユーザー本人の通知を、一覧・既読化する Hono ルート。
+ * ログイン中のユーザー本人の通知を、一覧・既読化・一括既読化する Hono ルート。
  * 通知はサーバー内の業務処理だけが作るため、作成の API は持たない。
  */
 export const notificationsRoute = new Hono<{ Bindings: Env; Variables: AuthVariables }>()
@@ -179,6 +221,11 @@ export const notificationsRoute = new Hono<{ Bindings: Env; Variables: AuthVaria
       nextCursor: hasNext && last ? encodeCursor(last) : null,
       unreadCount,
     });
+  })
+  /** 本人の未読通知をすべて既読にする。未読が0件でも成功する。 */
+  .put('/me/read-all', requireAuth, async (c) => {
+    const updatedCount = await markAllNotificationsRead(createDb(c.env.DB), c.get('user').userId);
+    return c.json({ updatedCount });
   })
   /** 本人の通知を既読にする。既読済みでも成功し、初めて既読にした日時を保つ。 */
   .put('/:id/read', requireAuth, async (c) => {

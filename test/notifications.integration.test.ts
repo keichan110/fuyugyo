@@ -4,10 +4,14 @@ import type { BatchItem } from 'drizzle-orm/batch';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
-import { buildNotificationInserts } from '../src/features/notifications/api';
+import {
+  buildNotificationInserts,
+  deleteExpiredNotifications,
+} from '../src/features/notifications/api';
 import {
   notificationListQuerySchema,
   notificationListResponseSchema,
+  notificationReadAllResponseSchema,
   notificationReadResponseSchema,
   type NotificationInput,
 } from '../src/features/notifications/schema';
@@ -600,5 +604,123 @@ describe('PUT /api/notifications/:id/read', () => {
     expect(JSON.parse(body)).toEqual({ message: 'Notification not found' });
     expect(await forMissing.text()).toBe(body);
     expect(await selectNotifications()).toEqual(saved);
+  });
+});
+
+describe('PUT /api/notifications/me/read-all', () => {
+  const readAllAs = (userId: string) => requestAs(userId, '/api/notifications/me/read-all', 'PUT');
+
+  it('未認証は 401 で、通知を変えない', async () => {
+    const userId = await seedUser();
+    await insertNotification(userId, 1);
+    const saved = await selectNotifications();
+
+    const response = await app.request(
+      '/api/notifications/me/read-all',
+      { method: 'PUT', headers: { 'sec-fetch-site': 'same-origin' } },
+      env,
+    );
+
+    expect(response.status).toBe(401);
+    expect(await selectNotifications()).toEqual(saved);
+  });
+
+  it('本人の未読だけを既読にして件数を返し、既読日時と他人の通知は変えない', async () => {
+    const userId = await seedUser();
+    const other = await seedUser();
+    const readAt = new Date('2026-01-02T00:00:00Z');
+    await insertNotification(userId, 1);
+    await insertNotification(userId, 2);
+    await insertNotification(userId, 3, { readAt });
+    // 表示中のページ外にある古い未読も対象になる
+    await insertNotification(userId, 4, { createdAt: new Date('2020-01-01T00:00:00Z') });
+    await insertNotification(other, 5);
+    const startedAt = Math.floor(Date.now() / 1000) * 1000;
+
+    const response = await readAllAs(userId);
+
+    expect(response.status).toBe(200);
+    expect(notificationReadAllResponseSchema.parse(await response.json())).toEqual({
+      updatedCount: 3,
+    });
+    const own = await listAs(userId);
+    expect(own.unreadCount).toBe(0);
+    expect(own.items.find((item) => item.id === notificationId(3))?.readAt).toBe(
+      readAt.toISOString(),
+    );
+    for (const item of own.items) {
+      expect(Date.parse(item.readAt ?? '')).toBeGreaterThanOrEqual(
+        Math.min(startedAt, readAt.getTime()),
+      );
+    }
+    expect((await listAs(other)).unreadCount).toBe(1);
+  });
+
+  it('未読が0件でも 200 で updatedCount は 0 になり、再実行しても既読日時は変わらない', async () => {
+    const userId = await seedUser();
+    await insertNotification(userId, 1);
+    expect((await (await readAllAs(userId)).json()) as unknown).toEqual({ updatedCount: 1 });
+    const saved = await selectNotifications();
+
+    const response = await readAllAs(userId);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ updatedCount: 0 });
+    expect(await selectNotifications()).toEqual(saved);
+  });
+
+  it('通知が1件もない利用者でも成功する', async () => {
+    const userId = await seedUser();
+    const response = await readAllAs(userId);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ updatedCount: 0 });
+  });
+});
+
+describe('deleteExpiredNotifications', () => {
+  const NOW = new Date('2026-12-01T18:23:00Z');
+  const DAY = 24 * 60 * 60 * 1000;
+  const boundary = NOW.getTime() - 90 * DAY;
+
+  it('90日より厳密に古い通知だけを、既読・未読と宛先によらず削除する', async () => {
+    const userId = await seedUser();
+    const other = await seedUser();
+    const db = createDb(env.DB);
+    await insertNotification(userId, 1, { createdAt: new Date(boundary - 1000) });
+    await insertNotification(userId, 2, { createdAt: new Date(boundary) });
+    await insertNotification(userId, 3, { createdAt: new Date(boundary + 1000) });
+    await insertNotification(userId, 4, {
+      createdAt: new Date(boundary - 1000),
+      readAt: new Date(boundary),
+    });
+    await insertNotification(other, 5, { createdAt: new Date(boundary - 1000) });
+    await insertNotification(other, 6, { createdAt: new Date(boundary - 5 * DAY), readAt: NOW });
+    await insertNotification(other, 7, { createdAt: new Date(boundary + 1000) });
+
+    const deleted = await deleteExpiredNotifications(db, NOW);
+
+    expect(deleted).toBe(4);
+    expect((await selectNotifications()).map((row) => row.id).sort()).toEqual(
+      [2, 3, 7].map(notificationId),
+    );
+  });
+
+  it('同じ予定時刻で再実行しても結果は変わらず、0件を返す', async () => {
+    const userId = await seedUser();
+    await insertNotification(userId, 1, { createdAt: new Date(boundary - 1000) });
+    const db = createDb(env.DB);
+
+    expect(await deleteExpiredNotifications(db, NOW)).toBe(1);
+    expect(await deleteExpiredNotifications(db, NOW)).toBe(0);
+  });
+
+  it('削除後は同じ eventKey の通知を保存し直せる', async () => {
+    const userId = await seedUser();
+    await insertNotification(userId, 1, { createdAt: new Date(boundary - 1000) });
+    await deleteExpiredNotifications(createDb(env.DB), NOW);
+
+    await save(notificationFor(userId, { eventKey: 'event-1' }));
+
+    expect(await selectNotifications()).toHaveLength(1);
   });
 });

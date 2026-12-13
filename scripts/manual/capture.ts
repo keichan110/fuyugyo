@@ -165,13 +165,27 @@ try {
       ]);
     }
     if (chapter === 'member/notifications') {
-      await db.insert(notifications).values({
-        userId: member.id,
-        title: 'シフトが公開されました',
-        body: '一般レッスンの勤務予定を確認してください。',
-        actionUrl: `/shifts?date=${today}`,
-        eventKey: 'manual-shift-published',
-      });
+      const published = Date.now();
+      await db.insert(notifications).values([
+        {
+          userId: member.id,
+          title: 'シフトが公開されました',
+          body: '一般レッスンの勤務予定を確認してください。',
+          actionUrl: `/shifts?date=${today}`,
+          eventKey: 'manual-shift-published',
+          createdAt: new Date(published),
+        },
+        {
+          // 履歴で既読の見え方を示すための、古い既読のお知らせ
+          userId: member.id,
+          title: '希望シフトの提出期限が近づいています',
+          body: '提出期限までに、勤務の可否を入力してください。',
+          actionUrl: null,
+          eventKey: 'manual-availability-reminder',
+          createdAt: new Date(published - 24 * 60 * 60 * 1000),
+          readAt: new Date(published - 23 * 60 * 60 * 1000),
+        },
+      ]);
     }
   } finally {
     client.close();

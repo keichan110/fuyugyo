@@ -15,7 +15,7 @@ pnpm exec tsx scripts/manual/capture.ts manager/shift-management
 | `member/schedule` | 本人に公開済みシフトがあるMEMBER | 全体の予定、個人の予定 |
 | `member/availability` | 紐付け済みのMEMBER、翌月表示 | スマホの入口、日別入力、未保存、保存済み、一括設定、未入力日を勤務可にする操作、PCの入口 |
 | `member/shifts` | 本人に公開済みシフトがあるMEMBER | シフト表、印刷条件 |
-| `member/notifications` | 本人宛ての未読のお知らせがあるMEMBER | ホームの未読、履歴の既読 |
+| `member/notifications` | 本人宛ての未読のお知らせがあるMEMBER | ホームの未読、履歴の未読と既読 |
 | `manager/users` | 未紐付けのMEMBERがいるMANAGER | ユーザー編集 |
 | `manager/roster` | MANAGER | 資格とインストラクターの登録画面 |
 | `manager/shift-management` | スキー部門に下書きがあるMANAGER | 枠の編集、公開確認、回答依頼の作成、希望・配置・公開の状況、回答状況、自動配置の対象日選択と結果 |

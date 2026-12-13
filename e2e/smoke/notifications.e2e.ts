@@ -1,6 +1,11 @@
+import { createClient } from '@libsql/client';
 import type { Locator, Page, Route } from '@playwright/test';
+import { eq } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/libsql';
 
-import { E2E_FIXED_NOW } from '../env.ts';
+import { getLocalD1Path } from '../../scripts/lib/get-local-d1-path.ts';
+import { notifications } from '../../src/server/db/schema.ts';
+import { E2E_FIXED_NOW, E2E_PERSIST_DIR } from '../env.ts';
 import { authStatePath } from '../fixtures/auth-state.ts';
 import {
   notificationTitle,
@@ -16,17 +21,35 @@ import { expect, test } from '../fixtures/test.ts';
 const isListRequest = (url: URL) => url.pathname === '/api/notifications/me';
 const isNextPageRequest = (url: URL) => isListRequest(url) && url.searchParams.has('cursor');
 const isReadRequest = (url: URL) => /^\/api\/notifications\/[^/]+\/read$/.test(url.pathname);
+const isReadAllRequest = (url: URL) => url.pathname === '/api/notifications/me/read-all';
 
 /** 新しい順の番号の範囲を、件名の並びにする。 */
 const titles = (from: number, to: number) =>
   Array.from({ length: to - from + 1 }, (_, index) => notificationTitle(from + index));
 
+/** 画面を開いた後に削除された状況を作るため、件名を指定してお知らせを1件消す。 */
+const deleteNotificationByTitle = async (title: string) => {
+  const client = createClient({ url: `file:${getLocalD1Path(E2E_PERSIST_DIR)}` });
+  try {
+    await drizzle(client).delete(notifications).where(eq(notifications.title, title));
+  } finally {
+    await client.close();
+  }
+};
+
 const inboxOf = (page: Page) => page.getByRole('region', { name: 'お知らせ', exact: true });
 const rowOf = (scope: Locator, number: number) =>
   scope.getByRole('article', { name: notificationTitle(number), exact: true });
 const rowHeadingsOf = (scope: Locator) => scope.getByRole('heading', { level: 3 });
-const readButtonOf = (scope: Locator) =>
-  scope.getByRole('button', { name: '既読にする', exact: true });
+/** 未読の行の操作。アクセシブルネームに件名と「未読」を含む。リンクなしはボタン、リンクありはリンク。 */
+const unreadButtonOf = (scope: Locator, number: number) =>
+  scope.getByRole('button', { name: `${notificationTitle(number)} 未読`, exact: true });
+const unreadLinkOf = (scope: Locator, number: number) =>
+  scope.getByRole('link', { name: `${notificationTitle(number)} 未読`, exact: true });
+/** 未読として操作できる行の数を数えるための名前の判定 */
+const UNREAD_NAME = /未読$/;
+const readAllButtonOf = (scope: Locator) =>
+  scope.getByRole('button', { name: 'すべて既読にする', exact: true });
 const retryButtonOf = (scope: Locator) =>
   scope.getByRole('button', { name: '再試行', exact: true });
 const moreButtonOf = (scope: Locator) =>
@@ -65,8 +88,12 @@ test.describe('お知らせの受信箱', () => {
       await expect(page).toHaveURL('/notifications');
       const history = page.getByRole('main');
       await expect(rowHeadingsOf(history)).toHaveText(titles(1, 20));
-      await expect(rowOf(history, 1)).toContainText('2026/01/14 09:00 · 未読');
-      await expect(rowOf(history, 7)).toContainText('· 既読');
+      await expect(rowOf(history, 1)).toContainText('2026/01/14 09:00');
+      await expect(unreadLinkOf(history, 1)).toBeVisible();
+      await expect(unreadButtonOf(history, 7)).toHaveCount(0);
+      await expect(
+        history.getByText('お知らせは作成から90日を過ぎると削除されます', { exact: true }),
+      ).toBeVisible();
 
       await moreButtonOf(history).press('Enter');
       await expect(rowHeadingsOf(history)).toHaveText(titles(1, 25));
@@ -83,7 +110,7 @@ test.describe('お知らせの受信箱', () => {
   );
 
   test(
-    '既読は明示した操作だけで行い、再読込と再ログイン後も保つ',
+    '行を開くと既読になり、遷移後も保存され、既読の再操作では既読 API を呼ばない',
     { tag: '@smoke' },
     async ({ page, browser }) => {
       const readRequests: string[] = [];
@@ -94,32 +121,54 @@ test.describe('お知らせの受信箱', () => {
 
       await page.goto('/');
       const inbox = inboxOf(page);
-      await rowOf(inbox, 1).getByRole('link', { name: '関連画面を開く', exact: true }).click();
-      await expect(page.getByRole('heading', { name: 'シフト表', exact: true })).toBeVisible();
-      await page.goto('/');
-      await expect(rowOf(inbox, 1)).toContainText('· 未読');
+      // 表示しただけでは既読にならない
       await expect(inbox.getByText('未読 7件', { exact: true })).toBeVisible();
       expect(readRequests).toEqual([]);
 
-      await readButtonOf(rowOf(inbox, 1)).press('Enter');
-      await expect(rowHeadingsOf(inbox)).toHaveText(titles(2, 6));
-      await expect(inbox.getByText('未読 6件', { exact: true })).toBeVisible();
+      const readResponse = page.waitForResponse(
+        (response) => isReadRequest(new URL(response.url())) && response.status() === 200,
+      );
+      await unreadLinkOf(inbox, 1).press('Enter');
+      await expect(page.getByRole('heading', { name: 'シフト表', exact: true })).toBeVisible();
+      await readResponse;
+      expect(readRequests).toHaveLength(1);
+
+      await page.goto('/notifications');
+      const history = page.getByRole('main');
+      const readLink = history.getByRole('link', { name: notificationTitle(1), exact: true });
+      await expect(readLink).toBeVisible();
+      await expect(unreadLinkOf(history, 1)).toHaveCount(0);
+
+      // 既読のリンクを再度開いても、既読 API は呼ばない
+      readRequests.length = 0;
+      await readLink.click();
+      await expect(page.getByRole('heading', { name: 'シフト表', exact: true })).toBeVisible();
+      expect(readRequests).toEqual([]);
+
+      // リンクなしの未読は、操作すると既読になる
+      await page.goto('/');
+      await unreadButtonOf(inbox, 2).press('Enter');
+      await expect(rowHeadingsOf(inbox)).toHaveText([...titles(3, 6), notificationTitle(22)]);
+      await expect(inbox.getByText('未読 5件', { exact: true })).toBeVisible();
       await expect(inbox.getByRole('heading', { name: 'お知らせ', exact: true })).toBeFocused();
 
       await inbox.getByRole('link', { name: 'すべて見る', exact: true }).click();
-      const history = page.getByRole('main');
-      await expect(rowOf(history, 1)).toContainText('· 既読');
-      await expect(readButtonOf(rowOf(history, 1))).toHaveCount(0);
+      // リンクなしの既読は静的な行になり、既読にしてもフォーカスは同じ行に残る
+      await expect(rowOf(history, 2)).toBeVisible();
+      await expect(unreadButtonOf(history, 2)).toHaveCount(0);
+      await unreadButtonOf(history, 3).press('Enter');
+      await expect(unreadButtonOf(history, 3)).toHaveCount(0);
+      await expect(rowOf(history, 3)).toBeFocused();
 
       // 2ページ目を既読にしても、読み込み済みの行は残る
       await moreButtonOf(history).click();
-      await readButtonOf(rowOf(history, 22)).press('Enter');
-      await expect(rowOf(history, 22)).toContainText('· 既読');
+      await unreadButtonOf(history, 22).press('Enter');
+      await expect(unreadButtonOf(history, 22)).toHaveCount(0);
       await expect(rowOf(history, 22)).toBeFocused();
       await expect(rowHeadingsOf(history)).toHaveText(titles(1, 25));
 
       await page.reload();
-      await expect(rowOf(history, 1)).toContainText('· 既読');
+      await expect(unreadButtonOf(history, 3)).toHaveCount(0);
 
       // 再ログインに相当する、認証情報だけを読み込んだ新しいブラウザーで保存結果を確かめる
       const relogin = await browser.newContext({ storageState: authStatePath('member') });
@@ -129,15 +178,116 @@ test.describe('お知らせの受信箱', () => {
         await reloginPage.clock.setFixedTime(E2E_FIXED_NOW);
         await reloginPage.goto('/notifications');
         const reloginHistory = reloginPage.getByRole('main');
-        await expect(rowOf(reloginHistory, 1)).toContainText('· 既読');
-        await moreButtonOf(reloginHistory).click();
-        await expect(rowOf(reloginHistory, 22)).toContainText('· 既読');
+        await expect(rowOf(reloginHistory, 1)).toBeVisible();
+        await expect(reloginHistory.getByRole('button', { name: UNREAD_NAME })).toHaveCount(3);
         await reloginPage.goto('/');
-        await expect(inboxOf(reloginPage).getByText('未読 5件', { exact: true })).toBeVisible();
+        await expect(inboxOf(reloginPage).getByText('未読 3件', { exact: true })).toBeVisible();
       } finally {
         await relogin.close();
       }
       expect(await readShiftRelatedRecords()).toEqual(recordsBefore);
+    },
+  );
+
+  test(
+    '既読にしようとした行がすでに削除されていれば、一覧から除いて見出しへフォーカスを移す',
+    { tag: '@smoke' },
+    async ({ page }) => {
+      await page.goto('/');
+      const inbox = inboxOf(page);
+      await expect(rowOf(inbox, 2)).toBeVisible();
+      await deleteNotificationByTitle(notificationTitle(2));
+      await unreadButtonOf(inbox, 2).press('Enter');
+      await expect(rowOf(inbox, 2)).toHaveCount(0);
+      await expect(inbox.getByRole('heading', { name: 'お知らせ', exact: true })).toBeFocused();
+
+      // 取得済みの結果が残らないよう、履歴は読み込み直してから削除する
+      await page.goto('/notifications');
+      const history = page.getByRole('main');
+      await expect(rowOf(history, 3)).toBeVisible();
+      await deleteNotificationByTitle(notificationTitle(3));
+      await unreadButtonOf(history, 3).press('Enter');
+      await expect(rowOf(history, 3)).toHaveCount(0);
+      await expect(history.getByRole('heading', { name: 'お知らせ', exact: true })).toBeFocused();
+    },
+  );
+
+  test(
+    '未読のリンクを別タブで開く操作では、元のタブから既読にしない',
+    { tag: '@smoke' },
+    async ({ page, context }) => {
+      const readRequests: string[] = [];
+      page.on('request', (request) => {
+        if (isReadRequest(new URL(request.url()))) readRequests.push(request.url());
+      });
+      await page.goto('/');
+      const inbox = inboxOf(page);
+      const opened = context.waitForEvent('page');
+      await unreadLinkOf(inbox, 1).click({ modifiers: ['ControlOrMeta'] });
+      await (await opened).close();
+
+      expect(readRequests).toEqual([]);
+      await expect(page).toHaveURL('/');
+      await expect(unreadLinkOf(inbox, 1)).toBeVisible();
+      await expect(inbox.getByText('未読 7件', { exact: true })).toBeVisible();
+    },
+  );
+
+  test(
+    '受信箱の一括既読は全未読を対象にし、ヘッダーと0件表示へ反映する',
+    { tag: '@smoke' },
+    async ({ page }) => {
+      await page.goto('/');
+      const inbox = inboxOf(page);
+      await expect(page.getByRole('link', { name: 'お知らせ（未読7件）' })).toBeVisible();
+
+      await readAllButtonOf(inbox).press('Enter');
+      await expect(inbox.getByText('未読のお知らせはありません', { exact: true })).toBeVisible();
+      await expect(readAllButtonOf(inbox)).toHaveCount(0);
+      await expect(page.getByRole('link', { name: 'お知らせ', exact: true })).toBeVisible();
+      await expect(inbox.getByRole('heading', { name: 'お知らせ', exact: true })).toBeFocused();
+
+      // 2ページ目の未読も既読になっている
+      await inbox.getByRole('link', { name: 'すべて見る', exact: true }).click();
+      const history = page.getByRole('main');
+      await moreButtonOf(history).click();
+      await expect(rowOf(history, 22)).toBeVisible();
+      await expect(history.getByRole('button', { name: UNREAD_NAME })).toHaveCount(0);
+      await expect(readAllButtonOf(history)).toHaveCount(0);
+    },
+  );
+
+  test(
+    '履歴の一括既読は、読み込み済みでないページの未読も既読にし、失敗しても再試行できる',
+    { tag: '@smoke' },
+    async ({ page }) => {
+      let failing = true;
+      await page.route(
+        isReadAllRequest,
+        failWhile(() => failing),
+      );
+      await page.goto('/notifications');
+      const history = page.getByRole('main');
+      await expect(rowOf(history, 1)).toBeVisible();
+
+      await readAllButtonOf(history).press('Enter');
+      await expect(
+        history.getByText('すべて既読にできませんでした', { exact: true }),
+      ).toBeVisible();
+      await expect(readAllButtonOf(history)).toBeVisible();
+      // 失敗してもフォーカスは操作した位置に残り、Enter で再試行できる
+      await expect(history.locator('button:focus')).toHaveCount(1);
+
+      failing = false;
+      await page.keyboard.press('Enter');
+      await expect(readAllButtonOf(history)).toHaveCount(0);
+      await expect(history.getByRole('button', { name: UNREAD_NAME })).toHaveCount(0);
+      await expect(history.getByRole('link', { name: UNREAD_NAME })).toHaveCount(0);
+      await expect(history.getByRole('heading', { name: 'お知らせ', exact: true })).toBeFocused();
+
+      await moreButtonOf(history).click();
+      await expect(rowOf(history, 22)).toBeVisible();
+      await expect(history.getByRole('button', { name: UNREAD_NAME })).toHaveCount(0);
     },
   );
 
@@ -158,8 +308,8 @@ test.describe('お知らせの受信箱', () => {
       await moreButtonOf(history).click();
       await nextPageRequest;
 
-      await readButtonOf(rowOf(history, 1)).press('Enter');
-      await expect(rowOf(history, 1)).toContainText('· 既読');
+      await unreadButtonOf(history, 2).press('Enter');
+      await expect(unreadButtonOf(history, 2)).toHaveCount(0);
       const staleResponse = page.waitForResponse((response) =>
         isNextPageRequest(new URL(response.url())),
       );
@@ -170,7 +320,7 @@ test.describe('お知らせの受信箱', () => {
       await expect(rowHeadingsOf(history)).toHaveCount(20);
       await moreButtonOf(history).click();
       await expect(rowHeadingsOf(history)).toHaveText(titles(1, 25));
-      await expect(rowOf(history, 1)).toContainText('· 既読');
+      await expect(unreadButtonOf(history, 2)).toHaveCount(0);
     },
   );
 
@@ -222,12 +372,12 @@ test.describe('お知らせの受信箱', () => {
 
       await page.goto('/');
       const inbox = inboxOf(page);
-      const row = rowOf(inbox, 1);
-      await readButtonOf(row).press('Enter');
+      const row = rowOf(inbox, 2);
+      await unreadButtonOf(row, 2).press('Enter');
       await expect(row.getByText('既読にできませんでした', { exact: true })).toBeVisible();
-      await expect(row).toContainText('· 未読');
+      await expect(unreadButtonOf(row, 2)).toBeVisible();
       await expect(inbox.getByText('未読 7件', { exact: true })).toBeVisible();
-      await expect(retryButtonOf(row)).toBeFocused();
+      await expect(row.locator('button:focus')).toHaveCount(1);
 
       readFailing = false;
       await page.keyboard.press('Enter');
@@ -265,7 +415,9 @@ test.describe('お知らせの受信箱', () => {
       await inbox.getByRole('link', { name: 'すべて見る', exact: true }).click();
       const history = page.getByRole('main');
       await expect(rowHeadingsOf(history)).toHaveText(titles(1, 20));
-      await expect(readButtonOf(history)).toHaveCount(0);
+      await expect(history.getByRole('button', { name: UNREAD_NAME })).toHaveCount(0);
+      await expect(history.getByRole('link', { name: UNREAD_NAME })).toHaveCount(0);
+      await expect(readAllButtonOf(history)).toHaveCount(0);
     },
   );
 });
@@ -304,24 +456,27 @@ test.describe('シフト公開のお知らせ', () => {
         const inbox = inboxOf(memberPage);
         const row = inbox.getByRole('article', { name: 'シフトが公開されました', exact: true });
         await expect(row).toContainText(`${BUSINESS_DATE} / スキー / 一般レッスン`);
-        await expect(row).toContainText('· 未読');
         await expect(inbox.getByText('未読 1件', { exact: true })).toBeVisible();
 
-        await row.getByRole('link', { name: '関連画面を開く', exact: true }).click();
+        // 通知行を開いた時点で既読になる
+        const readResponse = memberPage.waitForResponse(
+          (response) => isReadRequest(new URL(response.url())) && response.status() === 200,
+        );
+        await row.getByRole('link', { name: 'シフトが公開されました 未読', exact: true }).click();
         await expect(memberPage).toHaveURL(new RegExp(`/shifts\\?.*date=${BUSINESS_DATE}`));
         await expect(
           memberPage.getByRole('button', { name: /一般レッスン.*鈴木 次郎/ }),
         ).toBeVisible();
+        await readResponse;
 
         await memberPage.goto('/');
-        await readButtonOf(row).click();
         await expect(inbox.getByText('未読のお知らせはありません', { exact: true })).toBeVisible();
         await inbox.getByRole('link', { name: 'すべて見る', exact: true }).click();
-        await expect(
-          memberPage
-            .getByRole('main')
-            .getByRole('article', { name: 'シフトが公開されました', exact: true }),
-        ).toContainText('· 既読');
+        const published = memberPage
+          .getByRole('main')
+          .getByRole('article', { name: 'シフトが公開されました', exact: true });
+        await expect(published).toBeVisible();
+        await expect(published.getByRole('link', { name: UNREAD_NAME })).toHaveCount(0);
       } finally {
         await member.close();
       }

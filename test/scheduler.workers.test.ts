@@ -4,7 +4,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WEATHER_POINT_ID } from '../src/features/weather/schema';
 import app from '../src/index';
 import { createDb } from '../src/server/db/client';
-import { weatherFetchLogs, weatherFetchState, weatherPoints } from '../src/server/db/schema';
+import {
+  notifications,
+  users,
+  weatherFetchLogs,
+  weatherFetchState,
+  weatherPoints,
+} from '../src/server/db/schema';
 import { runScheduledJob, SCHEDULED_JOBS, selectDueJobs } from '../src/server/scheduler';
 
 const { captureException, captureCheckIn } = vi.hoisted(() => {
@@ -29,6 +35,7 @@ afterEach(async () => {
   await db.delete(weatherFetchLogs);
   await db.delete(weatherFetchState);
   await db.delete(weatherPoints);
+  await db.delete(notifications);
   vi.restoreAllMocks();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
@@ -39,6 +46,7 @@ const HOUR_MS = 60 * 60 * 1000;
 const JST_MIDNIGHT = Date.parse('2026-11-11T00:23:00+09:00');
 const JOB = SCHEDULED_JOBS['weather-fetch'];
 const REMINDER_JOB = SCHEDULED_JOBS['availability-request-reminders'];
+const RETENTION_JOB = SCHEDULED_JOBS['notification-retention'];
 
 /** cron 式の時フィールド（`a-b/s`・`a,b,c`・`*`）を時の一覧に展開する */
 function expandHours(field: string): number[] {
@@ -68,6 +76,20 @@ describe('selectDueJobs', () => {
     );
     expect(selected).toEqual([0]);
     expect(REMINDER_JOB.sentrySchedule).toBe('23 15 * * *');
+  });
+
+  it('JST 3時台（UTC 18:23）だけ通知の削除ジョブを選ぶ', () => {
+    const selected = Array.from({ length: 24 }, (_, i) => i).filter((hour) =>
+      selectDueJobs(JST_MIDNIGHT + hour * HOUR_MS).some(
+        ({ jobId }) => jobId === 'notification-retention',
+      ),
+    );
+    expect(selected).toEqual([3]);
+    expect(RETENTION_JOB.sentrySchedule).toBe('23 18 * * *');
+    // UTC 2026-11-10 18:23 = JST 2026-11-11 03:23。天気は JST 3時台では動かない
+    expect(selectDueJobs(Date.parse('2026-11-10T18:23:00Z')).map((job) => job.jobId)).toEqual([
+      'notification-retention',
+    ]);
   });
 
   it('UTC の日付境界をまたいでも JST の時で判定する', () => {
@@ -198,6 +220,66 @@ describe('回答依頼の催促ジョブ', () => {
       monitorSlug: 'availability-request-reminders',
       checkInId: 'check-in-id',
       status: 'ok',
+    });
+  });
+});
+
+describe('通知の削除ジョブ', () => {
+  it('予定時刻を基準に削除を実行し、結果を Sentry Crons に記録する', async () => {
+    const db = createDb(env.DB);
+    const scheduledTime = Date.parse('2026-11-10T18:23:00Z');
+    const [user] = await db
+      .insert(users)
+      .values({ lineUserId: `line-${crypto.randomUUID()}`, displayName: '削除対象' })
+      .returning();
+    if (!user) throw new Error('ユーザー作成失敗');
+    const boundary = scheduledTime - 90 * 24 * 60 * 60 * 1000;
+    await db.insert(notifications).values([
+      {
+        userId: user.id,
+        title: '期限切れ',
+        body: '本文',
+        eventKey: 'old',
+        createdAt: new Date(boundary - 1000),
+      },
+      {
+        userId: user.id,
+        title: '境界',
+        body: '本文',
+        eventKey: 'edge',
+        createdAt: new Date(boundary),
+      },
+    ]);
+
+    await runScheduledJob(db, { jobId: 'notification-retention', scheduledTime });
+
+    expect((await db.select().from(notifications)).map((row) => row.title)).toEqual(['境界']);
+    expect(captureCheckIn).toHaveBeenNthCalledWith(
+      1,
+      { monitorSlug: 'notification-retention', status: 'in_progress' },
+      expect.objectContaining({ schedule: { type: 'crontab', value: '23 18 * * *' } }),
+    );
+    expect(captureCheckIn).toHaveBeenLastCalledWith({
+      monitorSlug: 'notification-retention',
+      checkInId: 'check-in-id',
+      status: 'ok',
+    });
+    await db.delete(users);
+  });
+
+  it('削除に失敗したら error として記録して送出する', async () => {
+    const error = new Error('boom');
+    vi.spyOn(RETENTION_JOB, 'run').mockRejectedValue(error);
+    await expect(
+      runScheduledJob(createDb(env.DB), {
+        jobId: 'notification-retention',
+        scheduledTime: Date.parse('2026-11-10T18:23:00Z'),
+      }),
+    ).rejects.toBe(error);
+    expect(captureCheckIn).toHaveBeenLastCalledWith({
+      monitorSlug: 'notification-retention',
+      checkInId: 'check-in-id',
+      status: 'error',
     });
   });
 });

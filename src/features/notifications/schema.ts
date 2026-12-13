@@ -38,6 +38,9 @@ export const notificationInputSchema = z.object({
 /** 通知の保存を依頼する側が渡す値。 */
 export type NotificationInput = z.input<typeof notificationInputSchema>;
 
+/** 通知を保持する日数。作成からこの日数を過ぎた通知は定期処理で削除する。 */
+export const NOTIFICATION_RETENTION_DAYS = 90;
+
 /** 通知一覧で `limit` を省略したときの件数。 */
 export const DEFAULT_NOTIFICATION_LIMIT = 20;
 
@@ -87,6 +90,11 @@ export const notificationListResponseSchema = z.object({
 export const notificationReadResponseSchema = z.object({
   id: z.string(),
   readAt: z.iso.datetime(),
+});
+
+/** 一括既読化レスポンス。`updatedCount` は今回既読にした通知の件数。 */
+export const notificationReadAllResponseSchema = z.object({
+  updatedCount: z.number().int().nonnegative(),
 });
 
 /** 本人に返す通知1件。 */

@@ -97,8 +97,9 @@ export async function captureChapter(chapter: string, browser: Browser, options:
         await expect(page.getByRole('heading', { name: 'シフトが公開されました' })).toBeVisible();
         await screenshot('inbox');
         await page.getByRole('link', { name: 'すべて見る' }).click();
-        await page.getByRole('button', { name: '既読にする' }).click();
-        await expect(page.getByRole('article').getByText(/· 既読/)).toBeVisible();
+        await expect(
+          page.getByRole('heading', { name: '希望シフトの提出期限が近づいています' }),
+        ).toBeVisible();
         await screenshot('history');
       },
       'manager/users': async () => {

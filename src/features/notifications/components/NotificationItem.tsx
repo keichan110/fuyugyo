@@ -67,6 +67,9 @@ export function NotificationItem({
     router.history.push(actionUrl);
   };
 
+  // 見出し自身を参照すると循環するため、件名だけを包む要素に id を付けて名前に使う
+  const title = <span id={titleId}>{notification.title}</span>;
+
   // 未読の操作は、件名と未読であることをアクセシブルネームにする
   const targetLabel = unread ? `${titleId} ${statusId}` : undefined;
 
@@ -86,7 +89,6 @@ export function NotificationItem({
           <Title
             order={3}
             size="h5"
-            id={titleId}
             fw={unread ? 700 : 500}
             {...(unread ? {} : { c: 'dimmed' })}
             style={{ overflowWrap: 'anywhere', minWidth: 0 }}
@@ -98,7 +100,7 @@ export function NotificationItem({
                 aria-labelledby={targetLabel}
                 onClick={handleLinkClick}
               >
-                {notification.title}
+                {title}
               </a>
             ) : unread ? (
               <button
@@ -108,10 +110,10 @@ export function NotificationItem({
                 aria-busy={markRead.isPending}
                 onClick={markAsRead}
               >
-                {notification.title}
+                {title}
               </button>
             ) : (
-              notification.title
+              title
             )}
           </Title>
         </Group>

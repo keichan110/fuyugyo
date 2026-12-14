@@ -850,6 +850,48 @@ describe('置き換えと保存条件', () => {
     ]);
   });
 
+  it.each([
+    ['業務条件なし', undefined],
+    ['業務条件が真', sql`1 = 1`],
+  ])(
+    'AC-4: より新しいイベントが保存済みのユーザーは削除も保存も行わない（%s）',
+    async (_name, condition) => {
+      const db = createDb(env.DB);
+      const withNewer = await seedUser();
+      const withoutNewer = await seedUser();
+      await save(replacing(withNewer, 'old'), replacing(withoutNewer, 'old'));
+      await insertNotification(withNewer, 1, { eventKey: 'newer', replaceKey: 'topic' });
+
+      await runBatch(
+        buildNotificationStatements(
+          db,
+          [replacing(withNewer, 'mid'), replacing(withoutNewer, 'mid')],
+          { condition, supersededByEventKey: 'newer' },
+        ).flat(),
+      );
+
+      // 新しいイベントがある宛先は何も変わらず、ない宛先は通常どおり置き換わる
+      expect(await keysOf()).toEqual(
+        [`${withNewer}:old`, `${withNewer}:newer`, `${withoutNewer}:mid`].sort(),
+      );
+    },
+  );
+
+  it('AC-4: より新しいイベントの指定は、業務条件が偽なら従来どおり何も変えない', async () => {
+    const db = createDb(env.DB);
+    const userId = await seedUser();
+    await save(replacing(userId, 'old'));
+
+    await runBatch(
+      buildNotificationStatements(db, [replacing(userId, 'mid')], {
+        condition: sql`1 = 0`,
+        supersededByEventKey: 'newer',
+      }).flat(),
+    );
+
+    expect(await keysOf()).toEqual([`${userId}:old`]);
+  });
+
   it('AC-4: batch が失敗すると、置き換えの削除も業務更新もロールバックする', async () => {
     const db = createDb(env.DB);
     const userId = await seedUser();

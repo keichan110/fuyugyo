@@ -24,6 +24,7 @@ function isAppPath(value: string): boolean {
  */
 export const NOTIFICATION_TYPES = [
   'shift-publication',
+  'availability-request-created',
   'availability-request-reminder',
   'legacy',
 ] as const;
@@ -37,6 +38,7 @@ export type NotificationType = z.infer<typeof notificationTypeSchema>;
 /** 新規保存で指定できる種類（`legacy` を除く）。 */
 export const savableNotificationTypeSchema = z.enum([
   'shift-publication',
+  'availability-request-created',
   'availability-request-reminder',
 ]);
 

@@ -1,4 +1,19 @@
-import { and, count, desc, eq, isNull, lt, or, sql } from 'drizzle-orm';
+import {
+  and,
+  count,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNull,
+  lt,
+  lte,
+  ne,
+  notExists,
+  or,
+  sql,
+  type SQL,
+} from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
@@ -16,40 +31,157 @@ import {
   notificationInputSchema,
   notificationListQuerySchema,
   type NotificationInput,
+  type NotificationType,
 } from './schema';
 
+/** 保存条件の指定。 */
+export type NotificationSaveOptions = {
+  /**
+   * 保存可否の SQL 条件。偽なら新規保存も旧通知の置き換え削除も行わない。
+   * 副作用がなく、通知テーブルに依存しない業務条件だけを渡す。
+   */
+  condition?: SQL | undefined;
+};
+
+/** 指定ユーザーを1文で削除するときの上限。D1 のバインド変数上限（100）に収める。 */
+const DELETE_USER_CHUNK_SIZE = 90;
+
 /**
- * 通知を保存する INSERT を組み立てる（サーバー専用）。ここでは実行しないため、
- * 呼び出し元が業務更新の操作と同じ `db.batch` に並べ、まとめて確定させる。
+ * 通知を保存するステートメントを通知ごとの組で組み立てる（サーバー専用）。ここでは実行しないため、
+ * 呼び出し元が各組を展開して業務更新の操作と同じ `db.batch` に並べ、まとめて確定させる。
  *
- * 同じユーザー・同じ `eventKey` の通知が保存済みなら何もせず、件名・本文・リンク・
- * 作成日時・既読日時を上書きしない。宛先が存在しないなど、重複以外の失敗は batch 全体を失敗させる。
- * この重複防止は既存の通知が保持されている間に限る。保持期間（`NOTIFICATION_RETENTION_DAYS`）を
- * 過ぎて削除された通知は、同じ `eventKey` で再び保存できる。
+ * 組は INSERT 1文で、`replaceKey` がある通知は直前に置き換え用の DELETE を加える。
+ * DELETE は同じユーザー・同じ `replaceKey` の別イベントの通知を消す。新イベントの通知が
+ * すでに存在する場合は DELETE も行わず、同じイベントの再保存で旧通知を消さない。
+ * 同じユーザー・同じ `eventKey` の通知が保存済みなら何もせず、保存済みの内容を上書きしない。
+ * この重複防止は通知が保持されている間に限る。置き換えで消えた旧イベントを再送すると
+ * 新しい通知を置き換え得るため、生成元は古いイベントを再送しない業務条件を設定すること。
+ * 宛先が存在しないなど、重複以外の失敗は batch 全体を失敗させる。
  *
  * @param db - Drizzle クライアント
  * @param inputs - 保存する通知（宛先ユーザーごとに1件）
- * @returns 通知1件につき1つの INSERT。`inputs` が空なら空配列
- * @throws {z.ZodError} 1件でも入力が不正な場合（INSERT を組み立てる前に投げる）
+ * @param options - 保存条件。条件が偽ならどの文も何も変えない
+ * @returns 通知1件につき1つの組。`inputs` が空なら空配列
+ * @throws {z.ZodError} 1件でも入力が不正な場合（ステートメントを組み立てる前に投げる）
  */
-export function buildNotificationInserts(
+export function buildNotificationStatements(
   db: Database,
   inputs: readonly NotificationInput[],
-): BatchItem<'sqlite'>[] {
+  { condition }: NotificationSaveOptions = {},
+): BatchItem<'sqlite'>[][] {
   // D1 の1文あたりの変数上限に達しないよう、複数行 INSERT にせず1通知を1文にする
   return z
     .array(notificationInputSchema)
     .parse(inputs)
-    .map((values) =>
-      db
-        .insert(notifications)
-        .values(values)
-        .onConflictDoNothing({ target: [notifications.userId, notifications.eventKey] }),
-    );
+    .map((values) => {
+      const insert =
+        condition === undefined
+          ? db
+              .insert(notifications)
+              .values(values)
+              .onConflictDoNothing({ target: [notifications.userId, notifications.eventKey] })
+          : db
+              .insert(notifications)
+              .select(
+                // 条件が真のときだけ1行を返す、値をバインドした SELECT を元に INSERT する
+                db
+                  .select({
+                    id: sql<string>`${crypto.randomUUID()}`.as('id'),
+                    userId: sql<string>`${values.userId}`.as('user_id'),
+                    title: sql<string>`${values.title}`.as('title'),
+                    body: sql<string>`${values.body}`.as('body'),
+                    actionUrl: sql<string | null>`${values.actionUrl}`.as('action_url'),
+                    eventKey: sql<string>`${values.eventKey}`.as('event_key'),
+                    createdAt: sql<Date>`unixepoch()`.as('created_at'),
+                    readAt: sql<Date | null>`NULL`.as('read_at'),
+                    type: sql<NotificationType>`${values.type}`.as('type'),
+                    replaceKey: sql<string | null>`${values.replaceKey}`.as('replace_key'),
+                    expiresAt: sql<Date | null>`${toEpochSeconds(values.expiresAt)}`.as(
+                      'expires_at',
+                    ),
+                  })
+                  // FROM 句のない SELECT は組み立てられないため、1行だけの派生表を元にする
+                  .from(sql`(SELECT 1)`)
+                  .where(condition),
+              )
+              .onConflictDoNothing({ target: [notifications.userId, notifications.eventKey] });
+      if (values.replaceKey === null) return [insert];
+
+      const newEventExists = db
+        .select({ one: sql`1` })
+        .from(notifications)
+        .where(
+          and(eq(notifications.userId, values.userId), eq(notifications.eventKey, values.eventKey)),
+        );
+      const replace = db
+        .delete(notifications)
+        .where(
+          and(
+            eq(notifications.userId, values.userId),
+            eq(notifications.replaceKey, values.replaceKey),
+            ne(notifications.eventKey, values.eventKey),
+            notExists(newEventExists),
+            condition,
+          ),
+        );
+      return [replace, insert];
+    });
+}
+
+/** 期限の日時を epoch 秒にする。期限なしは null。 */
+function toEpochSeconds(date: Date | null): number | null {
+  return date === null ? null : Math.floor(date.getTime() / 1000);
 }
 
 /**
- * 本人の未読通知をすべて既読にする（サーバー専用）。実行時点で未読の行だけを単一の UPDATE で更新し、
+ * 指定ユーザー群の、指定した置き換えキーの通知を削除するステートメントを組み立てる（サーバー専用）。
+ * 業務更新で通知が不要になったとき、呼び出し元が同じ `db.batch` に加えて確定させる。
+ * 宛先は1文につき90件に分割し、D1 のバインド変数上限内に収める。
+ *
+ * @param db - Drizzle クライアント
+ * @param userIds - 削除する通知の宛先ユーザー
+ * @param replaceKey - 削除する通知の置き換えキー
+ * @returns 削除のステートメント。宛先が空なら空配列
+ */
+export function buildNotificationDeletes(
+  db: Database,
+  userIds: readonly string[],
+  replaceKey: string,
+): BatchItem<'sqlite'>[] {
+  const deletes: BatchItem<'sqlite'>[] = [];
+  for (let index = 0; index < userIds.length; index += DELETE_USER_CHUNK_SIZE) {
+    deletes.push(
+      db
+        .delete(notifications)
+        .where(
+          and(
+            eq(notifications.replaceKey, replaceKey),
+            inArray(notifications.userId, userIds.slice(index, index + DELETE_USER_CHUNK_SIZE)),
+          ),
+        ),
+    );
+  }
+  return deletes;
+}
+
+/**
+ * 基準秒の時点で期限が切れていない通知の条件。期限なし、または期限が基準秒より後の通知だけを可視にする。
+ * 期限ちょうどの通知は切れているものとして扱う。
+ */
+function visibleAt(nowSeconds: number): SQL | undefined {
+  return or(
+    isNull(notifications.expiresAt),
+    gt(notifications.expiresAt, new Date(nowSeconds * 1000)),
+  );
+}
+
+/** 現在の基準秒（epoch 秒）。操作ごとに1回だけ決めて、その操作内の判定をそろえる。 */
+function currentEpochSeconds(): number {
+  return Math.floor(Date.now() / 1000);
+}
+
+/**
+ * 本人の未読通知をすべて既読にする（サーバー専用）。実行時点で未読かつ期限切れでない行だけを単一の UPDATE で更新し、
  * 既読済みの通知の既読日時は変えない。未読が0件でも成功する。
  *
  * @param db - Drizzle クライアント
@@ -60,7 +192,13 @@ export async function markAllNotificationsRead(db: Database, userId: string): Pr
   const result = await db
     .update(notifications)
     .set({ readAt: sql`unixepoch()` })
-    .where(and(eq(notifications.userId, userId), isNull(notifications.readAt)))
+    .where(
+      and(
+        eq(notifications.userId, userId),
+        isNull(notifications.readAt),
+        visibleAt(currentEpochSeconds()),
+      ),
+    )
     .run();
   return result.meta.changes;
 }
@@ -70,19 +208,25 @@ const DAY_SECONDS = 24 * 60 * 60;
 
 /**
  * 保持期間を過ぎた通知を、既読・未読や宛先によらず削除する（サーバー専用）。
- * 作成日時が D1 の秒精度なので、予定時刻から保持日数前の時刻より厳密に古い行だけを単一の DELETE で消す。
- * ちょうど保持日数前の通知は残す。同じ予定時刻で再実行しても結果は変わらない。
+ * 作成日時が D1 の秒精度なので、予定時刻から保持日数前の時刻より厳密に古い行か、
+ * 期限が予定時刻以下の行だけを単一の DELETE で消す。ちょうど保持日数前の通知は残す。同じ予定時刻で再実行しても結果は変わらない。
  *
  * @param db - Drizzle クライアント
  * @param now - 基準にする予定時刻
  * @returns 削除した通知の件数（D1 の変更行数）
  */
 export async function deleteExpiredNotifications(db: Database, now: Date): Promise<number> {
-  const thresholdSeconds =
-    Math.floor(now.getTime() / 1000) - NOTIFICATION_RETENTION_DAYS * DAY_SECONDS;
+  const nowSeconds = Math.floor(now.getTime() / 1000);
+  const thresholdSeconds = nowSeconds - NOTIFICATION_RETENTION_DAYS * DAY_SECONDS;
   const result = await db
     .delete(notifications)
-    .where(lt(notifications.createdAt, new Date(thresholdSeconds * 1000)))
+    .where(
+      or(
+        lt(notifications.createdAt, new Date(thresholdSeconds * 1000)),
+        // 期限なし（NULL）は比較が偽になり対象外
+        lte(notifications.expiresAt, new Date(nowSeconds * 1000)),
+      ),
+    )
     .run();
   return result.meta.changes;
 }
@@ -106,7 +250,8 @@ function buildNotificationListQueries(
   userId: string,
   { limit, unreadOnly, after }: NotificationListOptions,
 ) {
-  const owned = eq(notifications.userId, userId);
+  // 一覧・未読総数・有無で同じ基準秒を使い、期限の判定をそろえる
+  const owned = and(eq(notifications.userId, userId), visibleAt(currentEpochSeconds()));
   const unread = isNull(notifications.readAt);
   // 作成日時が同じ通知は ID の順で続きを判定し、ページの境目で欠落・重複させない
   const afterPosition =
@@ -237,6 +382,7 @@ export const notificationsRoute = new Hono<{ Bindings: Env; Variables: AuthVaria
         and(
           eq(notifications.id, c.req.param('id')),
           eq(notifications.userId, c.get('user').userId),
+          visibleAt(currentEpochSeconds()),
         ),
       )
       .returning({ id: notifications.id, readAt: notifications.readAt });

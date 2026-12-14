@@ -235,6 +235,9 @@ describe('シフト公開の通知', () => {
       actionUrl: `/shifts?date=${second}`,
       eventKey,
       readAt: null,
+      type: 'shift-publication',
+      replaceKey: null,
+      expiresAt: null,
     });
     expect(saved.find((row) => row.userId === bob.id)).toMatchObject({
       body: `${first} / スキー / 一般\n${third} / スキー / 一般`,

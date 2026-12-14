@@ -46,6 +46,7 @@ const HOUR_MS = 60 * 60 * 1000;
 const JST_MIDNIGHT = Date.parse('2026-11-11T00:23:00+09:00');
 const JOB = SCHEDULED_JOBS['weather-fetch'];
 const REMINDER_JOB = SCHEDULED_JOBS['availability-request-reminders'];
+const TOMORROW_JOB = SCHEDULED_JOBS['shift-tomorrow'];
 const RETENTION_JOB = SCHEDULED_JOBS['notification-retention'];
 
 /** cron 式の時フィールド（`a-b/s`・`a,b,c`・`*`）を時の一覧に展開する */
@@ -78,6 +79,18 @@ describe('selectDueJobs', () => {
     expect(REMINDER_JOB.sentrySchedule).toBe('23 15 * * *');
   });
 
+  it('JST 0時台（UTC 15:23）だけ翌日の勤務予定ジョブを選び、催促と同じ時刻に両方を選ぶ', () => {
+    const selected = Array.from({ length: 24 }, (_, i) => i).filter((hour) =>
+      selectDueJobs(JST_MIDNIGHT + hour * HOUR_MS).some(({ jobId }) => jobId === 'shift-tomorrow'),
+    );
+    expect(selected).toEqual([0]);
+    expect(TOMORROW_JOB.sentrySchedule).toBe('23 15 * * *');
+    expect(selectDueJobs(JST_MIDNIGHT).map((job) => job.jobId)).toEqual([
+      'availability-request-reminders',
+      'shift-tomorrow',
+    ]);
+  });
+
   it('JST 3時台（UTC 18:23）だけ通知の削除ジョブを選ぶ', () => {
     const selected = Array.from({ length: 24 }, (_, i) => i).filter((hour) =>
       selectDueJobs(JST_MIDNIGHT + hour * HOUR_MS).some(
@@ -93,9 +106,10 @@ describe('selectDueJobs', () => {
   });
 
   it('UTC の日付境界をまたいでも JST の時で判定する', () => {
-    // UTC 2026-11-10 15:23 = JST 2026-11-11 00:23。催促のみで天気は動かさない
+    // UTC 2026-11-10 15:23 = JST 2026-11-11 00:23。催促と翌日通知のみで天気は動かさない
     expect(selectDueJobs(Date.parse('2026-11-10T15:23:00Z')).map((job) => job.jobId)).toEqual([
       'availability-request-reminders',
+      'shift-tomorrow',
     ]);
     // UTC 2026-11-10 16:23 = JST 2026-11-11 01:23
     expect(selectDueJobs(Date.parse('2026-11-10T16:23:00Z')).map((job) => job.jobId)).toEqual([
@@ -115,6 +129,7 @@ describe('selectDueJobs', () => {
     const midnight = Date.parse('2026-11-10T15:23:00Z');
     expect(selectDueJobs(midnight)).toEqual([
       { jobId: 'availability-request-reminders', scheduledTime: midnight },
+      { jobId: 'shift-tomorrow', scheduledTime: midnight },
     ]);
   });
 
@@ -220,6 +235,42 @@ describe('回答依頼の催促ジョブ', () => {
       monitorSlug: 'availability-request-reminders',
       checkInId: 'check-in-id',
       status: 'ok',
+    });
+  });
+});
+
+describe('翌日の勤務予定ジョブ', () => {
+  it('予定時刻から作った Date で実行し、Sentry Crons に開始と完了を記録する', async () => {
+    const run = vi.spyOn(TOMORROW_JOB, 'run').mockResolvedValue(true);
+    const db = createDb(env.DB);
+    const scheduledTime = Date.parse('2026-11-10T15:23:00Z');
+    await runScheduledJob(db, { jobId: 'shift-tomorrow', scheduledTime });
+    expect(run).toHaveBeenCalledExactlyOnceWith(db, new Date(scheduledTime));
+    expect(captureCheckIn).toHaveBeenNthCalledWith(
+      1,
+      { monitorSlug: 'shift-tomorrow', status: 'in_progress' },
+      expect.objectContaining({ schedule: { type: 'crontab', value: '23 15 * * *' } }),
+    );
+    expect(captureCheckIn).toHaveBeenLastCalledWith({
+      monitorSlug: 'shift-tomorrow',
+      checkInId: 'check-in-id',
+      status: 'ok',
+    });
+  });
+
+  it('ジョブが例外を投げたら error として記録して送出する', async () => {
+    const error = new Error('boom');
+    vi.spyOn(TOMORROW_JOB, 'run').mockRejectedValue(error);
+    await expect(
+      runScheduledJob(createDb(env.DB), {
+        jobId: 'shift-tomorrow',
+        scheduledTime: Date.parse('2026-11-10T15:23:00Z'),
+      }),
+    ).rejects.toBe(error);
+    expect(captureCheckIn).toHaveBeenLastCalledWith({
+      monitorSlug: 'shift-tomorrow',
+      checkInId: 'check-in-id',
+      status: 'error',
     });
   });
 });

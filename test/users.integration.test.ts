@@ -6,7 +6,7 @@ import { userListSchema, userSchema } from '../src/features/users/schema';
 import app from '../src/index';
 import { signJwt } from '../src/server/auth/jwt';
 import { createDb } from '../src/server/db/client';
-import { instructors, users } from '../src/server/db/schema';
+import { instructors, notifications, users } from '../src/server/db/schema';
 import type { Env } from '../src/server/types';
 import { authHeader, seedUserToken } from './fixtures/auth';
 
@@ -590,6 +590,158 @@ describe('POST /api/users/:id/link-instructor', () => {
     );
     expect(res.status).toBe(200);
     expect(userSchema.parse(await res.json()).instructorId).toBe(instructorId);
+  });
+});
+
+// ─── Instructor 紐付けの本人通知 ──────────────────────────────────────────────
+
+describe('Instructor 紐付けの本人通知', () => {
+  async function link(token: string, userId: string, instructorId: string) {
+    return app.request(
+      `/api/users/${userId}/link-instructor`,
+      { method: 'POST', ...authJsonRequest(token, { instructorId }) },
+      envWith({}),
+    );
+  }
+
+  async function unlink(token: string, userId: string) {
+    return app.request(
+      `/api/users/${userId}/link-instructor`,
+      { method: 'DELETE', ...authHeader(token, { json: true }) },
+      envWith({}),
+    );
+  }
+
+  async function allNotifications() {
+    return await createDb(env.DB).select().from(notifications).orderBy(notifications.id);
+  }
+
+  async function notificationsOf(userId: string) {
+    return await createDb(env.DB)
+      .select()
+      .from(notifications)
+      .where(eq(notifications.userId, userId));
+  }
+
+  it('MANAGER が別人を紐付けると、対象本人にだけ設計どおりの未読通知を保存する', async () => {
+    const { token, userId: managerId } = await seedManagerToken();
+    const userId = await seedUser();
+    const instructorId = await seedInstructor('山田', '太郎');
+
+    expect((await link(token, userId, instructorId)).status).toBe(200);
+
+    const rows = await allNotifications();
+    expect(rows).toHaveLength(1);
+    const [row] = rows;
+    expect(row).toMatchObject({
+      userId,
+      type: 'instructor-link',
+      title: 'インストラクターとして登録されました',
+      body: '山田 太郎として登録されました。シフトの確認とシフト希望の入力ができるようになりました。',
+      actionUrl: '/availabilities',
+      replaceKey: `instructor-link:${userId}`,
+      expiresAt: null,
+      readAt: null,
+    });
+    expect(row?.eventKey).toMatch(/^instructor-link:v1:[0-9a-f-]{36}$/);
+    expect(await notificationsOf(managerId)).toHaveLength(0);
+  });
+
+  it('操作者が本人を紐付けると、本人に1件届く', async () => {
+    const { token, userId } = await seedManagerToken();
+    const instructorId = await seedInstructor('佐藤', '花子');
+
+    expect((await link(token, userId, instructorId)).status).toBe(200);
+
+    const rows = await notificationsOf(userId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.body).toBe(
+      '佐藤 花子として登録されました。シフトの確認とシフト希望の入力ができるようになりました。',
+    );
+  });
+
+  it('解除は通知を増減させず、再紐付けと付け替えでは新しい未読1件に置き換わる', async () => {
+    const { token } = await seedManagerToken();
+    const userId = await seedUser();
+    const first = await seedInstructor('山田', '太郎');
+    const second = await seedInstructor('鈴木', '次郎');
+
+    await link(token, userId, first);
+    const [initial] = await notificationsOf(userId);
+    await createDb(env.DB)
+      .update(notifications)
+      .set({ readAt: new Date() })
+      .where(eq(notifications.userId, userId));
+
+    expect((await unlink(token, userId)).status).toBe(200);
+    const afterUnlink = await notificationsOf(userId);
+    expect(afterUnlink).toHaveLength(1);
+    expect(afterUnlink[0]?.eventKey).toBe(initial?.eventKey);
+
+    await link(token, userId, first);
+    const [relinked] = await notificationsOf(userId);
+    expect(await notificationsOf(userId)).toHaveLength(1);
+    expect(relinked?.eventKey).not.toBe(initial?.eventKey);
+    expect(relinked?.readAt).toBeNull();
+
+    await link(token, userId, second);
+    const [switched] = await notificationsOf(userId);
+    expect(await notificationsOf(userId)).toHaveLength(1);
+    expect(switched?.eventKey).not.toBe(relinked?.eventKey);
+    expect(switched?.readAt).toBeNull();
+    expect(switched?.body).toContain('鈴木 次郎');
+  });
+
+  it('同じインストラクターの再指定では、既読状態を含めて通知を保持する', async () => {
+    const { token } = await seedManagerToken();
+    const userId = await seedUser();
+    const instructorId = await seedInstructor();
+
+    await link(token, userId, instructorId);
+    await createDb(env.DB)
+      .update(notifications)
+      .set({ readAt: new Date(1_700_000_000_000) })
+      .where(eq(notifications.userId, userId));
+    const before = await allNotifications();
+
+    expect((await link(token, userId, instructorId)).status).toBe(200);
+
+    expect(await allNotifications()).toEqual(before);
+  });
+
+  it('他ユーザーが紐付け済みの付け替えは 409 で、紐付けと置き換え前の通知を保持する', async () => {
+    const { token } = await seedManagerToken();
+    const userId = await seedUser('対象');
+    const otherId = await seedUser('他');
+    const own = await seedInstructor('山田', '太郎');
+    const taken = await seedInstructor('鈴木', '次郎');
+    await link(token, userId, own);
+    await link(token, otherId, taken);
+    const usersBefore = await snapshotUsers();
+    const notificationsBefore = await allNotifications();
+
+    expect((await link(token, userId, taken)).status).toBe(409);
+
+    expect(await snapshotUsers()).toEqual(usersBefore);
+    expect(await allNotifications()).toEqual(notificationsBefore);
+  });
+
+  it('解除後の未紐付けから競合する紐付けは 409 で、通知を増やさない', async () => {
+    const { token } = await seedManagerToken();
+    const userId = await seedUser('対象');
+    const otherId = await seedUser('他');
+    const own = await seedInstructor('山田', '太郎');
+    const taken = await seedInstructor('鈴木', '次郎');
+    await link(token, userId, own);
+    await unlink(token, userId);
+    await link(token, otherId, taken);
+    const usersBefore = await snapshotUsers();
+    const notificationsBefore = await allNotifications();
+
+    expect((await link(token, userId, taken)).status).toBe(409);
+
+    expect(await snapshotUsers()).toEqual(usersBefore);
+    expect(await allNotifications()).toEqual(notificationsBefore);
   });
 });
 

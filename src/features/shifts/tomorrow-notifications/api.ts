@@ -2,7 +2,7 @@ import { and, asc, eq } from 'drizzle-orm';
 
 import { DEPARTMENT_LABELS, departmentCodeSchema } from '@/features/departments/schema';
 import { buildNotificationStatements } from '@/features/notifications/api';
-import { addDays, JST_OFFSET_MS, parseDate } from '@/lib/date';
+import { addDays, JST_OFFSET_MS, parseDate, WEEKDAY_LABELS } from '@/lib/date';
 import { scheduleToday } from '@/lib/schedule-date-range';
 import type { Database } from '@/server/db/client';
 import {
@@ -34,6 +34,7 @@ const SORT_ORDER_FALLBACK = Number.MAX_SAFE_INTEGER;
  */
 export async function runShiftTomorrowNotifications(db: Database, now: Date): Promise<number> {
   const target = addDays(scheduleToday(now), 1);
+  const targetDate = parseDate(target);
   const rows = await db
     .select({
       userId: users.id,
@@ -54,11 +55,7 @@ export async function runShiftTomorrowNotifications(db: Database, now: Date): Pr
       ),
     )
     .where(
-      and(
-        eq(shifts.date, parseDate(target)),
-        eq(shifts.status, 'PUBLISHED'),
-        eq(users.isActive, true),
-      ),
+      and(eq(shifts.date, targetDate), eq(shifts.status, 'PUBLISHED'), eq(users.isActive, true)),
     )
     .orderBy(asc(shifts.departmentCode), asc(shifts.shiftTypeId));
 
@@ -79,12 +76,15 @@ export async function runShiftTomorrowNotifications(db: Database, now: Date): Pr
 
   // 対象日が終わる JST 0時（対象日の翌日）に一覧から外す
   const expiresAt = new Date(parseDate(addDays(target, 1)).getTime() - JST_OFFSET_MS);
+  // 対象日は JST の暦日を UTC 0時で表すため、UTC の各フィールドを使って表示する。
+  const weekday = WEEKDAY_LABELS[targetDate.getUTCDay()];
+  const title = `${targetDate.getUTCMonth() + 1}/${targetDate.getUTCDate()}（${weekday}）は勤務予定があります`;
   const groups = buildNotificationStatements(
     db,
     [...linesByUserId].map(([userId, lines]) => ({
       type: 'shift-tomorrow' as const,
       userId,
-      title: `${target} は勤務予定があります`,
+      title,
       body: lines.join('\n'),
       actionUrl: `/shifts?date=${target}`,
       eventKey: `shift-tomorrow:v1:${target}`,

@@ -139,7 +139,7 @@ describe('翌日の勤務予定の通知', () => {
     expect(saved).toMatchObject({
       userId,
       type: 'shift-tomorrow',
-      title: `${TARGET} は勤務予定があります`,
+      title: '1/2（土）は勤務予定があります',
       body: `${TARGET} / スキー / 一般`,
       actionUrl: `/shifts?date=${TARGET}`,
       eventKey: `shift-tomorrow:v1:${TARGET}`,
@@ -176,10 +176,10 @@ describe('翌日の勤務予定の通知', () => {
   });
 
   it.each([
-    ['月末', new Date('2027-01-30T15:23:00Z'), '2027-02-01'],
-    ['年末', new Date('2026-12-30T15:23:00Z'), '2027-01-01'],
-    ['うるう日', new Date('2028-02-27T15:23:00Z'), '2028-02-29'],
-  ])('JST の暦日から翌日を求める（%s）', async (_name, now, target) => {
+    ['月末', new Date('2027-01-30T15:23:00Z'), '2027-02-01', '2/1（月）'],
+    ['年末', new Date('2026-12-30T15:23:00Z'), '2027-01-01', '1/1（金）'],
+    ['うるう日', new Date('2028-02-27T15:23:00Z'), '2028-02-29', '2/29（火）'],
+  ])('JST の暦日から翌日を求める（%s）', async (_name, now, target, label) => {
     const instructorId = await createInstructor('A');
     await createUser(instructorId);
     const typeId = await createType('一般', [{ departmentCode: 'ski', sortOrder: 1 }]);
@@ -189,7 +189,7 @@ describe('翌日の勤務予定の通知', () => {
 
     expect(await savedNotifications()).toEqual([
       expect.objectContaining({
-        title: `${target} は勤務予定があります`,
+        title: `${label}は勤務予定があります`,
         actionUrl: `/shifts?date=${target}`,
         eventKey: `shift-tomorrow:v1:${target}`,
       }),

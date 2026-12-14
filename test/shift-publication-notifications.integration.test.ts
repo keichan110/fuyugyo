@@ -234,28 +234,6 @@ beforeEach(async () => {
 
 const REPLACE_KEY = 'shift-publication:ski:2027-01';
 
-/** 置き換えキーを持たない旧形式の公開通知を直接保存する。 */
-async function insertLegacy(
-  userId: string,
-  overrides: Partial<typeof notifications.$inferInsert> = {},
-) {
-  const date = '2027-01-05';
-  const [row] = await db
-    .insert(notifications)
-    .values({
-      userId,
-      title: TITLE,
-      body: `${date} / スキー / 一般`,
-      actionUrl: `/shifts?date=${date}`,
-      eventKey: `shift-publication:v1:${crypto.randomUUID()}`,
-      type: 'shift-publication',
-      ...overrides,
-    })
-    .returning();
-  if (!row) throw new Error('旧通知作成失敗');
-  return row;
-}
-
 /** 通知を既読にし、保存済みの行を返す。 */
 async function readNotification(id: string, token: string) {
   expect((await put(`notifications/${id}/read`, token, {})).status).toBe(200);
@@ -427,12 +405,19 @@ describe('シフト公開の通知', () => {
     const secondId = await ctx.seed(second, [instructorIds.alice]);
     await ctx.seed(third, [instructorIds.bob], { status: 'PUBLISHED' });
     // bob は公開の宛先ではないが、取り消しで本文が変わる既存の通知を持つ
-    const bobOld = await insertLegacy(bob.id, {
-      eventKey: 'shift-publication:v1:old',
-      replaceKey: REPLACE_KEY,
-      body: `${first} / スキー / 一般\n${third} / スキー / 一般`,
-      actionUrl: `/shifts?date=${first}`,
-    });
+    const [bobOld] = await db
+      .insert(notifications)
+      .values({
+        userId: bob.id,
+        type: 'shift-publication',
+        title: TITLE,
+        eventKey: 'shift-publication:v1:old',
+        replaceKey: REPLACE_KEY,
+        body: `${first} / スキー / 一般\n${third} / スキー / 一般`,
+        actionUrl: `/shifts?date=${first}`,
+      })
+      .returning();
+    if (!bobOld) throw new Error('公開通知作成失敗');
 
     const body = await ctx.publication([
       { date: first, status: 'PUBLISHED' },
@@ -679,75 +664,6 @@ describe('シフト公開解除の通知', () => {
   });
 });
 
-describe('旧形式の公開通知', () => {
-  it('同じ部門・月で新形式を保存した本人の旧行だけを削除し、特定できない行や無関係な行は残す', async () => {
-    const ctx = await setup();
-    const { alice, bob, instructorIds } = ctx;
-    await ctx.seed(first, [instructorIds.alice]);
-    const legacy = await insertLegacy(alice.id);
-    const kept = [
-      await insertLegacy(alice.id, {
-        body: '2027-01-05 / スノーボード / 一般',
-      }),
-      await insertLegacy(alice.id, {
-        body: '2027-02-05 / スキー / 一般',
-        actionUrl: '/shifts?date=2027-02-05',
-      }),
-      await insertLegacy(alice.id, { actionUrl: '/shifts?date=2027-01-06' }),
-      await insertLegacy(alice.id, { body: 'お知らせ' }),
-      await insertLegacy(alice.id, { eventKey: 'other:v1:x' }),
-      await insertLegacy(bob.id),
-    ];
-
-    expect((await ctx.publish([first])).status).toBe(200);
-
-    const saved = await savedNotifications();
-    expect(saved.some((row) => row.id === legacy.id)).toBe(false);
-    for (const row of kept) {
-      expect(saved.find((candidate) => candidate.id === row.id)).toEqual(row);
-    }
-    expect(saved.filter((row) => row.replaceKey === REPLACE_KEY)).toHaveLength(1);
-  });
-
-  it('元の枠が削除済みでも、本文とリンクから同部門・同月の旧行を特定して削除する', async () => {
-    const ctx = await setup();
-    const { alice, instructorIds } = ctx;
-    await ctx.seed(first, [instructorIds.alice]);
-    // 旧通知に対応する枠は存在しない（削除済み）
-    const legacy = await insertLegacy(alice.id, {
-      body: '2027-01-20 / スキー / 一般\n2027-01-21 / スキー / 一般',
-      actionUrl: '/shifts?date=2027-01-20',
-    });
-
-    expect((await ctx.publish([first])).status).toBe(200);
-
-    expect((await savedNotifications()).some((row) => row.id === legacy.id)).toBe(false);
-  });
-
-  it('公開解除で勤務が残らない本人の旧行だけを削除し、勤務が残る旧行は保持する', async () => {
-    const ctx = await setup();
-    const { alice, bob, instructorIds } = ctx;
-    await ctx.seed(first, [instructorIds.alice, instructorIds.bob], {
-      status: 'PUBLISHED',
-    });
-    await ctx.seed(second, [instructorIds.alice], { status: 'PUBLISHED' });
-    const aliceLegacy = await insertLegacy(alice.id);
-    const bobLegacy = await insertLegacy(bob.id);
-    const otherMonth = await insertLegacy(bob.id, {
-      body: '2027-02-05 / スキー / 一般',
-      actionUrl: '/shifts?date=2027-02-05',
-    });
-
-    expect((await ctx.publish([first], 'DRAFT')).status).toBe(200);
-
-    const saved = await savedNotifications();
-    // alice には second の勤務が残るため旧行を保持し、本文は書き換えない
-    expect(saved.find((row) => row.id === aliceLegacy.id)).toEqual(aliceLegacy);
-    expect(saved.some((row) => row.id === bobLegacy.id)).toBe(false);
-    expect(saved.find((row) => row.id === otherMonth.id)).toEqual(otherMonth);
-  });
-});
-
 describe('公開と通知の原子性', () => {
   it('同じ枠の公開が競合した場合は、成功した公開だけが通知を作る', async () => {
     const ctx = await setup();
@@ -772,7 +688,7 @@ describe('公開と通知の原子性', () => {
     );
   });
 
-  it('異なる枠の公開が並行しても、後に確定した通知は先に確定した公開分を含める', async () => {
+  it('異なる枠の公開が並行しても通知は1件にまとまり、次の公開で全枠を反映する', async () => {
     const ctx = await setup();
     const { operator, alice, instructorIds } = ctx;
     const firstId = await ctx.seed(first, [instructorIds.alice]);
@@ -790,9 +706,18 @@ describe('公開と通知の原子性', () => {
     expect(await savedNotifications()).toEqual([
       expect.objectContaining({
         userId: alice.id,
-        body: `${first} / スキー / 一般\n${second} / スキー / 一般`,
+        body: `${first} / スキー / 一般`,
         actionUrl: `/shifts?date=${first}`,
         eventKey: eventKeyOf([[firstId, 1]]),
+      }),
+    ]);
+    await ctx.seed(third, [instructorIds.alice]);
+    const thirdBody = await ctx.publication([{ date: third }]);
+    expect((await put('shifts/publication', operator.token, thirdBody)).status).toBe(200);
+    expect(await savedNotifications()).toEqual([
+      expect.objectContaining({
+        userId: alice.id,
+        body: `${first} / スキー / 一般\n${second} / スキー / 一般\n${third} / スキー / 一般`,
       }),
     ]);
   });

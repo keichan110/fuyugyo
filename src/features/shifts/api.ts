@@ -1729,7 +1729,7 @@ export const shiftsRoute = new Hono<{
       const publishing: PublishingShift[] = [];
       const replacesStatuses = input.dates.some((item) => item.status !== undefined);
       let changedCount = 0;
-      let unpublishing = false;
+      const unpublishing: string[] = [];
       for (const item of input.dates) {
         const saved = savedByDate.get(item.date);
         checkShiftRevision(saved, item.expectedRevision, item.expectedShiftId);
@@ -1759,7 +1759,9 @@ export const shiftsRoute = new Hono<{
           publishing.push({ id: saved.id, revision: saved.revision + 1 });
         }
         // 公開済みから下書きへの実変更があれば、既存の公開通知を最終状態に揃える
-        if (saved?.status === 'PUBLISHED' && status === 'DRAFT') unpublishing = true;
+        if (saved?.status === 'PUBLISHED' && status === 'DRAFT') {
+          unpublishing.push(saved.id);
+        }
         if (status === 'DRAFT') {
           // 公開解除後に何も残らない枠だけ削除する。必要人数0は明示した計画なので残す。
           operations.push(

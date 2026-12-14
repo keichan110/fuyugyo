@@ -1,14 +1,16 @@
 import { env } from 'cloudflare:test';
-import { eq } from 'drizzle-orm';
+import { eq, exists, sql } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
 import {
-  buildNotificationInserts,
+  buildNotificationDeletes,
+  buildNotificationStatements,
   deleteExpiredNotifications,
 } from '../src/features/notifications/api';
 import {
+  notificationInputSchema,
   notificationListQuerySchema,
   notificationListResponseSchema,
   notificationReadAllResponseSchema,
@@ -18,7 +20,7 @@ import {
 import app from '../src/index';
 import { signJwt } from '../src/server/auth/jwt';
 import { createDb } from '../src/server/db/client';
-import { notifications, shiftTypes, users } from '../src/server/db/schema';
+import { availabilityRequests, notifications, shiftTypes, users } from '../src/server/db/schema';
 
 async function seedUser(): Promise<string> {
   const [user] = await createDb(env.DB)
@@ -34,6 +36,7 @@ function notificationFor(
   overrides: Partial<NotificationInput> = {},
 ): NotificationInput {
   return {
+    type: 'shift-publication',
     userId,
     title: '件名',
     body: '本文',
@@ -50,7 +53,7 @@ async function runBatch(operations: BatchItem<'sqlite'>[]): Promise<void> {
 }
 
 async function save(...inputs: NotificationInput[]): Promise<void> {
-  await runBatch(buildNotificationInserts(createDb(env.DB), inputs));
+  await runBatch(buildNotificationStatements(createDb(env.DB), inputs).flat());
 }
 
 function selectNotifications() {
@@ -196,7 +199,7 @@ describe('通知の保存', () => {
   });
 
   it('通知がなければ INSERT を組み立てない', () => {
-    expect(buildNotificationInserts(createDb(env.DB), [])).toEqual([]);
+    expect(buildNotificationStatements(createDb(env.DB), [])).toEqual([]);
   });
 });
 
@@ -207,7 +210,7 @@ describe('業務更新と同じ batch', () => {
 
     await runBatch([
       db.insert(shiftTypes).values({ name: '業務更新' }),
-      ...buildNotificationInserts(db, [notificationFor(userId)]),
+      ...buildNotificationStatements(db, [notificationFor(userId)]).flat(),
     ]);
 
     expect(await selectShiftTypeNames()).toEqual([{ name: '業務更新' }]);
@@ -220,7 +223,7 @@ describe('業務更新と同じ batch', () => {
     await expect(
       runBatch([
         db.insert(shiftTypes).values({ name: '業務更新' }),
-        ...buildNotificationInserts(db, [notificationFor(crypto.randomUUID())]),
+        ...buildNotificationStatements(db, [notificationFor(crypto.randomUUID())]).flat(),
       ]),
     ).rejects.toThrow('FOREIGN KEY constraint failed');
 
@@ -235,7 +238,7 @@ describe('業務更新と同じ batch', () => {
 
     await expect(
       runBatch([
-        ...buildNotificationInserts(db, [notificationFor(userId)]),
+        ...buildNotificationStatements(db, [notificationFor(userId)]).flat(),
         db.insert(shiftTypes).values({ id: 'existing', name: '主キー重複' }),
       ]),
     ).rejects.toThrow('UNIQUE constraint failed');
@@ -250,7 +253,7 @@ describe('業務更新と同じ batch', () => {
     await save(notificationFor(userId));
 
     await runBatch([
-      ...buildNotificationInserts(db, [notificationFor(userId)]),
+      ...buildNotificationStatements(db, [notificationFor(userId)]).flat(),
       db.insert(shiftTypes).values({ name: '業務更新' }),
     ]);
 
@@ -305,7 +308,7 @@ describe('通知の入力', () => {
     const userId = await seedUser();
 
     expect(() =>
-      buildNotificationInserts(createDb(env.DB), [notificationFor(userId, { actionUrl })]),
+      buildNotificationStatements(createDb(env.DB), [notificationFor(userId, { actionUrl })]),
     ).toThrow(z.ZodError);
     expect(await selectNotifications()).toEqual([]);
   });
@@ -313,14 +316,16 @@ describe('通知の入力', () => {
   describe.each(['title', 'body', 'eventKey'] as const)('%s', (field) => {
     it.each(['', ' ', '\t\n', ' 　'])(`A5: ${field} が %j なら保存前に例外にする`, (value) => {
       expect(() =>
-        buildNotificationInserts(createDb(env.DB), [notificationFor('user', { [field]: value })]),
+        buildNotificationStatements(createDb(env.DB), [
+          notificationFor('user', { [field]: value }),
+        ]),
       ).toThrow(z.ZodError);
     });
   });
 
   it('A5: 1件でも不正なら、他の通知の INSERT も組み立てない', () => {
     expect(() =>
-      buildNotificationInserts(createDb(env.DB), [
+      buildNotificationStatements(createDb(env.DB), [
         notificationFor('user'),
         notificationFor('user', { eventKey: ' ' }),
       ]),
@@ -722,5 +727,217 @@ describe('deleteExpiredNotifications', () => {
     await save(notificationFor(userId, { eventKey: 'event-1' }));
 
     expect(await selectNotifications()).toHaveLength(1);
+  });
+});
+
+describe('置き換えと保存条件', () => {
+  const replacing = (
+    userId: string,
+    eventKey: string,
+    overrides: Partial<NotificationInput> = {},
+  ) => notificationFor(userId, { eventKey, replaceKey: 'topic', ...overrides });
+
+  const keysOf = async () =>
+    (await selectNotifications()).map((row) => `${row.userId}:${row.eventKey}`).sort();
+
+  it('AC-3: 別イベントの通知は同じユーザー・同じ置き換えキーの旧通知を置き換える', async () => {
+    const userId = await seedUser();
+    const other = await seedUser();
+    await save(
+      replacing(userId, 'old'),
+      replacing(other, 'old'),
+      replacing(userId, 'other-key', { replaceKey: 'another' }),
+    );
+
+    await save(replacing(userId, 'new', { title: '新しい件名' }));
+
+    expect(await keysOf()).toEqual([`${userId}:new`, `${userId}:other-key`, `${other}:old`].sort());
+    expect((await selectNotifications()).find((row) => row.eventKey === 'new')).toMatchObject({
+      title: '新しい件名',
+      replaceKey: 'topic',
+      type: 'shift-publication',
+    });
+  });
+
+  it('AC-3: 同じイベントの再保存は保存済みの通知を変えない', async () => {
+    const userId = await seedUser();
+    await save(replacing(userId, 'old'));
+    await save(replacing(userId, 'new'));
+    const saved = await selectNotifications();
+
+    await save(replacing(userId, 'new', { title: '別の件名' }));
+
+    expect(await selectNotifications()).toEqual(saved);
+  });
+
+  it('AC-3: 新イベントが保存済みなら、旧イベントの置き換え削除も行わない', async () => {
+    const userId = await seedUser();
+    await save(replacing(userId, 'old'), notificationFor(userId, { eventKey: 'new' }));
+
+    await save(replacing(userId, 'new'));
+
+    expect(await keysOf()).toEqual([`${userId}:new`, `${userId}:old`].sort());
+  });
+
+  it('AC-3: 指定した宛先の置き換えキーの通知だけを明示削除し、空の宛先は空配列を返す', async () => {
+    const db = createDb(env.DB);
+    const a = await seedUser();
+    const b = await seedUser();
+    const c = await seedUser();
+    await save(
+      replacing(a, 'e'),
+      replacing(b, 'e'),
+      replacing(c, 'e'),
+      replacing(a, 'x', { replaceKey: 'z' }),
+    );
+
+    await runBatch(buildNotificationDeletes(db, [a, b], 'topic'));
+
+    expect(await keysOf()).toEqual([`${a}:x`, `${c}:e`].sort());
+    expect(buildNotificationDeletes(db, [], 'topic')).toEqual([]);
+  });
+
+  it('AC-3: 宛先は90件ずつに分けて削除し、実 D1 の変数上限内で実行できる', async () => {
+    const db = createDb(env.DB);
+    const ids = Array.from({ length: 181 }, (_, i) => `user-${i}`);
+
+    expect(buildNotificationDeletes(db, ids, 'topic')).toHaveLength(3);
+    await runBatch(buildNotificationDeletes(db, ids, 'topic'));
+  });
+
+  it('AC-4: 保存条件が偽なら新規保存も旧通知の削除も行わない', async () => {
+    const db = createDb(env.DB);
+    const userId = await seedUser();
+    await save(replacing(userId, 'old'));
+    const saved = await selectNotifications();
+    const requestExists = exists(
+      db
+        .select({ one: sql`1` })
+        .from(availabilityRequests)
+        .where(eq(availabilityRequests.id, 'missing')),
+    );
+
+    await runBatch(
+      buildNotificationStatements(db, [replacing(userId, 'new')], {
+        condition: requestExists,
+      }).flat(),
+    );
+
+    expect(await selectNotifications()).toEqual(saved);
+  });
+
+  it('AC-4: 保存条件が真なら置き換えて保存し、種類・置き換えキー・期限を保存する', async () => {
+    const db = createDb(env.DB);
+    const userId = await seedUser();
+    await save(replacing(userId, 'old'));
+
+    await runBatch(
+      buildNotificationStatements(
+        db,
+        [replacing(userId, 'new', { expiresAt: new Date('2030-01-01T00:00:00Z') })],
+        { condition: sql`1 = 1` },
+      ).flat(),
+    );
+
+    expect(await selectNotifications()).toMatchObject([
+      {
+        eventKey: 'new',
+        type: 'shift-publication',
+        replaceKey: 'topic',
+        expiresAt: new Date('2030-01-01T00:00:00Z'),
+        readAt: null,
+      },
+    ]);
+  });
+
+  it('AC-4: batch が失敗すると、置き換えの削除も業務更新もロールバックする', async () => {
+    const db = createDb(env.DB);
+    const userId = await seedUser();
+    await save(replacing(userId, 'old'));
+    await env.DB.prepare(
+      `CREATE TRIGGER test_fail_replace BEFORE INSERT ON notifications
+       WHEN NEW.event_key = 'new'
+       BEGIN SELECT RAISE(ABORT, 'test_replace_failure'); END`,
+    ).run();
+    try {
+      await expect(
+        runBatch([
+          db.insert(shiftTypes).values({ name: '業務更新' }),
+          ...buildNotificationStatements(db, [replacing(userId, 'new')]).flat(),
+        ]),
+      ).rejects.toThrow('test_replace_failure');
+    } finally {
+      await env.DB.prepare('DROP TRIGGER test_fail_replace').run();
+    }
+
+    expect((await selectNotifications()).map((row) => row.eventKey)).toEqual(['old']);
+    expect(await selectShiftTypeNames()).toEqual([]);
+  });
+
+  it('新規保存できない種類（legacy）と空白の置き換えキーは保存前に例外にする', () => {
+    const db = createDb(env.DB);
+
+    expect(
+      notificationInputSchema.safeParse({ ...notificationFor('u'), type: 'legacy' }).success,
+    ).toBe(false);
+    expect(() =>
+      buildNotificationStatements(db, [notificationFor('u', { replaceKey: ' ' })]),
+    ).toThrow(z.ZodError);
+  });
+});
+
+describe('通知の期限', () => {
+  const NOW = new Date('2026-12-01T00:00:00Z');
+  const nowSeconds = NOW.getTime() / 1000;
+  const at = (offset: number) => new Date((nowSeconds + offset) * 1000);
+
+  beforeEach(() => {
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** 期限なし・1秒前・ちょうど・1秒後の通知を入れる（連番 1〜4）。 */
+  async function seedExpiries(userId: string) {
+    await insertNotification(userId, 1, { expiresAt: null });
+    await insertNotification(userId, 2, { expiresAt: at(-1) });
+    await insertNotification(userId, 3, { expiresAt: at(0) });
+    await insertNotification(userId, 4, { expiresAt: at(1) });
+  }
+
+  it('AC-5: 一覧と未読数は期限なしと期限が基準秒より後の通知だけを対象にする', async () => {
+    const userId = await seedUser();
+    await seedExpiries(userId);
+
+    const page = await listAs(userId);
+
+    expect(page.ids).toEqual([4, 1].map(notificationId));
+    expect(page.unreadCount).toBe(2);
+  });
+
+  it('AC-5: 期限切れの通知は個別既読で 404、一括既読の対象外になる', async () => {
+    const userId = await seedUser();
+    await seedExpiries(userId);
+
+    expect((await markReadAs(userId, notificationId(3))).status).toBe(404);
+    expect((await markReadAs(userId, notificationId(2))).status).toBe(404);
+    const readAll = await requestAs(userId, '/api/notifications/me/read-all', 'PUT');
+
+    expect(await readAll.json()).toEqual({ updatedCount: 2 });
+    const unread = (await selectNotifications()).filter((row) => row.readAt === null);
+    expect(unread.map((row) => row.id).sort()).toEqual([2, 3].map(notificationId));
+  });
+
+  it('AC-5: 保持ジョブは期限が予定時刻以下の通知を、作成日時によらず削除する', async () => {
+    const userId = await seedUser();
+    await seedExpiries(userId);
+
+    const deleted = await deleteExpiredNotifications(createDb(env.DB), NOW);
+
+    expect(deleted).toBe(2);
+    expect((await selectNotifications()).map((row) => row.id).sort()).toEqual(
+      [1, 4].map(notificationId),
+    );
   });
 });

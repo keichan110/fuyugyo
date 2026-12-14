@@ -11,6 +11,7 @@ import {
   type AnySQLiteColumn,
 } from 'drizzle-orm/sqlite-core';
 
+import { NOTIFICATION_TYPES } from '../../features/notifications/schema';
 import { CONDITIONS } from '../../features/weather/daily';
 
 /**
@@ -296,9 +297,16 @@ export const notifications = sqliteTable(
       .default(sql`(unixepoch())`),
     /** 初めて既読にした日時。未読は null */
     readAt: integer('read_at', { mode: 'timestamp' }),
+    /** 通知の種類。DB に CHECK は置かず、既定値は種類を持たない旧形式の `legacy` */
+    type: text('type', { enum: NOTIFICATION_TYPES }).notNull().default('legacy'),
+    /** 置き換えの単位。同じユーザー・同じ値の別イベントの通知を新しい通知で置き換える。置き換えない通知は null */
+    replaceKey: text('replace_key'),
+    /** 一覧などから外れる時刻（秒精度）。期限のない通知は null */
+    expiresAt: integer('expires_at', { mode: 'timestamp' }),
   },
   (t) => [
     uniqueIndex('idx_notifications_user_event').on(t.userId, t.eventKey),
+    index('idx_notifications_user_replace_key').on(t.userId, t.replaceKey),
     index('idx_notifications_user_created').on(t.userId, t.createdAt, t.id),
     index('idx_notifications_user_read').on(t.userId, t.readAt),
   ],

@@ -242,6 +242,15 @@ describe('LINE のお知らせの返信', () => {
     expect(await requestAnnouncements()).toEqual({ type: 'text', text: NO_UNREAD_TEXT });
   });
 
+  it('AC-5: 期限切れの通知は未読にも通知の有無にも数えない', async () => {
+    const past = new Date('2020-01-01T00:00:00Z');
+    await insertNotification(SELF.id, 1, { expiresAt: past });
+    expect(await requestAnnouncements()).toEqual({ type: 'text', text: NO_NOTIFICATION_TEXT });
+
+    await insertNotification(SELF.id, 2, { expiresAt: new Date('2099-01-01T00:00:00Z') });
+    expect(await requestTitles()).toEqual({ altText: 'お知らせ（未読1件）', titles: ['件名2'] });
+  });
+
   it('本人の通知がなければ、他人の通知があっても0件と返す', async () => {
     await insertNotification(OTHER.id, 1);
 

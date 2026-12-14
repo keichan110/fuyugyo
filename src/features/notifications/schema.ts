@@ -19,11 +19,36 @@ function isAppPath(value: string): boolean {
 }
 
 /**
+ * 通知の種類。`legacy` は種類を持たなかった時期の通知と、既知の種類に分類できない通知で、
+ * 新規保存では指定できない。DB には CHECK 制約を置かず、この列挙で整合性を担保する。
+ */
+export const NOTIFICATION_TYPES = [
+  'shift-publication',
+  'availability-request-reminder',
+  'legacy',
+] as const;
+
+/** 保存済みの通知が持ち得る種類。 */
+export const notificationTypeSchema = z.enum(NOTIFICATION_TYPES);
+
+/** 通知の種類。 */
+export type NotificationType = z.infer<typeof notificationTypeSchema>;
+
+/** 新規保存で指定できる種類（`legacy` を除く）。 */
+export const savableNotificationTypeSchema = z.enum([
+  'shift-publication',
+  'availability-request-reminder',
+]);
+
+/**
  * 保存する通知1件の入力。件名・本文・リンクは生成元が確定した値をそのまま保存する。
  * `actionUrl` はアプリ内パスだけを受け付け、省略時は null になる。
  * `eventKey` は出来事の識別子で、表示文言からは作らず生成元が指定する。
+ * `replaceKey` を指定すると、同じユーザー・同じ `replaceKey` の別イベントの通知を新しい通知で置き換える。
+ * `expiresAt` を指定すると、その時刻（秒精度）以降は一覧・未読数・既読操作の対象から外れる。
  */
 export const notificationInputSchema = z.object({
+  type: savableNotificationTypeSchema,
   userId: nonBlankStringSchema,
   title: nonBlankStringSchema,
   body: nonBlankStringSchema,
@@ -33,6 +58,8 @@ export const notificationInputSchema = z.object({
     .nullable()
     .default(null),
   eventKey: nonBlankStringSchema,
+  replaceKey: nonBlankStringSchema.nullable().default(null),
+  expiresAt: z.date().nullable().default(null),
 });
 
 /** 通知の保存を依頼する側が渡す値。 */

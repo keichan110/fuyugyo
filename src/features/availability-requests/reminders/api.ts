@@ -1,18 +1,19 @@
-import { eq, sql } from 'drizzle-orm';
+import { eq, exists, sql } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 
 import { loadUnansweredSummary } from '@/features/availabilities/answer-status/api';
 import { DEPARTMENT_LABELS, departmentCodeSchema } from '@/features/departments/schema';
-import { notificationInputSchema, type NotificationInput } from '@/features/notifications/schema';
+import { buildNotificationStatements } from '@/features/notifications/api';
+import type { NotificationInput } from '@/features/notifications/schema';
 import { formatDate, parseDate } from '@/lib/date';
 import { scheduleToday } from '@/lib/schedule-date-range';
 import type { Database } from '@/server/db/client';
-import { availabilityRequests, notifications } from '@/server/db/schema';
+import { availabilityRequests } from '@/server/db/schema';
 
 /** 催促の段階。締切の3日前（2日前まで補完）と前日の2段階。 */
 export type ReminderStage = 'd3' | 'd1';
 
-/** 1回の batch に載せる INSERT の上限。 */
+/** 1回の batch に載せる通知の上限。 */
 const BATCH_SIZE = 50;
 
 /** 今日が締切の何日前かを返す。 */
@@ -45,7 +46,7 @@ export type ReminderRunResult = {
 };
 
 /**
- * 催促通知を保存する INSERT を組み立てる（サーバー専用）。依頼 ID を指定した依頼が
+ * 催促通知を保存するステートメントを通知ごとの組で組み立てる（サーバー専用）。依頼 ID を指定した依頼が
  * 実行時点でまだ存在する場合にだけ保存する。催促の判定から保存までの間に依頼が
  * 取り下げ・上書きされても、過去の依頼への通知を新たに作らないための条件付き INSERT。
  * 同じユーザー・同じ `eventKey` の通知が保存済みなら何もしない。
@@ -53,35 +54,21 @@ export type ReminderRunResult = {
  * @param db - Drizzle クライアント
  * @param requestId - 通知の元になった回答依頼の ID
  * @param inputs - 保存する通知（宛先ユーザーごとに1件）
- * @returns 通知1件につき1つの INSERT
+ * @returns 通知1件につき1つの組
  * @throws {z.ZodError} 入力が不正な場合
  */
 export function buildReminderInserts(
   db: Database,
   requestId: string,
   inputs: readonly NotificationInput[],
-): BatchItem<'sqlite'>[] {
-  return inputs.map((input) => {
-    const values = notificationInputSchema.parse(input);
-    // 依頼が存在するときだけ1行を返す SELECT を元に INSERT する
-    return db
-      .insert(notifications)
-      .select(
-        db
-          .select({
-            id: sql<string>`${crypto.randomUUID()}`.as('id'),
-            userId: sql<string>`${values.userId}`.as('user_id'),
-            title: sql<string>`${values.title}`.as('title'),
-            body: sql<string>`${values.body}`.as('body'),
-            actionUrl: sql<string | null>`${values.actionUrl}`.as('action_url'),
-            eventKey: sql<string>`${values.eventKey}`.as('event_key'),
-            createdAt: sql<Date>`unixepoch()`.as('created_at'),
-            readAt: sql<Date | null>`NULL`.as('read_at'),
-          })
-          .from(availabilityRequests)
-          .where(eq(availabilityRequests.id, requestId)),
-      )
-      .onConflictDoNothing({ target: [notifications.userId, notifications.eventKey] });
+): BatchItem<'sqlite'>[][] {
+  return buildNotificationStatements(db, inputs, {
+    condition: exists(
+      db
+        .select({ one: sql`1` })
+        .from(availabilityRequests)
+        .where(eq(availabilityRequests.id, requestId)),
+    ),
   });
 }
 
@@ -124,7 +111,7 @@ export async function runAvailabilityReminders(
 
       const eventKey = `availability-request:v1:${request.id}:${stage}`;
       const period = `${formatDisplayDate(startDate)}〜${formatDisplayDate(endDate)}`;
-      const inserts = buildReminderInserts(
+      const groups = buildReminderInserts(
         db,
         request.id,
         targets.map(({ userId, firstUnansweredDate }) => ({
@@ -137,12 +124,14 @@ export async function runAvailabilityReminders(
           ].join('\n'),
           actionUrl: `/availabilities?month=${firstUnansweredDate.slice(0, 7)}`,
           eventKey,
+          type: 'availability-request-reminder' as const,
         })),
       );
       // 部門内では D1 への書き込みが集中しないよう、各バッチを順に実行する。
       let pending = Promise.resolve();
-      for (let index = 0; index < inserts.length; index += BATCH_SIZE) {
-        const [first, ...rest] = inserts.slice(index, index + BATCH_SIZE);
+      for (let index = 0; index < groups.length; index += BATCH_SIZE) {
+        // 通知ごとの組を50通知ずつ展開して1回の batch にする
+        const [first, ...rest] = groups.slice(index, index + BATCH_SIZE).flat();
         if (first) {
           pending = pending.then(async () => {
             await db.batch([first, ...rest]);

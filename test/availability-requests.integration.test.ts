@@ -272,8 +272,8 @@ async function setRequest(department: DepartmentCode = 'ski') {
 }
 
 /** 組み立てた INSERT を1つの batch で実行する。 */
-async function runInserts(inserts: ReturnType<typeof buildReminderInserts>) {
-  const [first, ...rest] = inserts;
+async function runInserts(groups: ReturnType<typeof buildReminderInserts>) {
+  const [first, ...rest] = groups.flat();
   if (first) await db.batch([first, ...rest]);
 }
 
@@ -310,6 +310,9 @@ describe('runAvailabilityReminders', () => {
       userId: member.userId,
       title: 'シフト希望の回答をお願いします',
       actionUrl: '/availabilities?month=2027-01',
+      type: 'availability-request-reminder',
+      replaceKey: null,
+      expiresAt: null,
     });
     expect(row?.body).toContain('スキー');
     expect(row?.body).toContain('2027/01/10〜2027/01/12');
@@ -361,6 +364,7 @@ describe('runAvailabilityReminders', () => {
     const member = await seedMember({});
     const stale = await getRequest(token, 'ski');
     const input = {
+      type: 'availability-request-reminder' as const,
       userId: member.userId ?? '',
       title: '催促',
       body: '本文',

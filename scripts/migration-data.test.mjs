@@ -9,7 +9,7 @@ import { getPlatformProxy, unstable_splitSqlQuery } from 'wrangler';
 
 /**
  * 既存データを持つ本番相当の DB へ、データを変換・移送するマイグレーション
- * （0001・0002・0003・0006・0007・0008・0010・0012）を順に適用して結果を検証する。
+ * （0001・0002・0003・0006・0007・0008・0010・0012・0015）を順に適用して結果を検証する。
  *
  * 実際の `drizzle/*.sql` を書き換えずに、Wrangler のローカル D1（Miniflare）を
  * 専用の永続化ディレクトリで1つ起動し、`wrangler d1 execute --local` と同じ
@@ -732,6 +732,72 @@ test('既存データの移行で ID・値・日時・配置・資格が保た�
       assert.deepEqual(await db.rows(`SELECT id, invited_by FROM users ORDER BY id`), [
         { id: 'u-2', invited_by: null },
       ]);
+      assert.equal(await db.foreignKeyViolations(), 0);
+    },
+  );
+  await t.test(
+    '0015: 既存通知を接頭辞で分類し、未知・大文字違いは legacy にして他の列を保つ',
+    async () => {
+      const rows = [
+        ['n-shift', 'shift-publication:v1:[["s1",2]]'],
+        ['n-remind', 'availability-request:v1:req-1:d3'],
+        ['n-unknown', 'other-event:1'],
+        ['n-upper', 'Shift-publication:v1:x'],
+        ['n-v2', 'shift-publication:v2:x'],
+      ];
+      await db.migrate('0013');
+      await db.migrate('0014');
+      await db.exec(
+        rows
+          .map(
+            ([id, key], i) =>
+              `INSERT INTO notifications (id, user_id, title, body, action_url, event_key, created_at, read_at)
+                 VALUES ('${id}', 'u-2', '件名${i}', '本文${i}', '/shifts', '${key}', ${D_NEW + i}, ${i % 2 === 0 ? 'NULL' : D_NEW});`,
+          )
+          .join('\n'),
+      );
+      const before = await db.rows(
+        `SELECT id, user_id, title, body, action_url, event_key, created_at, read_at FROM notifications ORDER BY id`,
+      );
+
+      await db.migrate('0015');
+
+      assert.deepEqual(
+        await db.rows(
+          `SELECT id, user_id, title, body, action_url, event_key, created_at, read_at FROM notifications ORDER BY id`,
+        ),
+        before,
+      );
+      assert.deepEqual(
+        await db.rows(`SELECT id, type, replace_key, expires_at FROM notifications ORDER BY id`),
+        [
+          {
+            id: 'n-remind',
+            type: 'availability-request-reminder',
+            replace_key: null,
+            expires_at: null,
+          },
+          { id: 'n-shift', type: 'shift-publication', replace_key: null, expires_at: null },
+          { id: 'n-unknown', type: 'legacy', replace_key: null, expires_at: null },
+          { id: 'n-upper', type: 'legacy', replace_key: null, expires_at: null },
+          { id: 'n-v2', type: 'legacy', replace_key: null, expires_at: null },
+        ],
+      );
+
+      // 旧形式の VALUES と SELECT の挿入（列を指定しない）も受け付け、種類は legacy になる
+      await db.exec(`
+        INSERT INTO notifications (id, user_id, title, body, event_key)
+          VALUES ('n-old-values', 'u-2', 't', 'b', 'old-values');
+        INSERT INTO notifications (id, user_id, title, body, action_url, event_key, created_at, read_at)
+          SELECT 'n-old-select', 'u-2', 't', 'b', NULL, 'old-select', unixepoch(), NULL;
+      `);
+      assert.deepEqual(
+        await db.rows(`SELECT id, type FROM notifications WHERE id LIKE 'n-old-%' ORDER BY id`),
+        [
+          { id: 'n-old-select', type: 'legacy' },
+          { id: 'n-old-values', type: 'legacy' },
+        ],
+      );
       assert.equal(await db.foreignKeyViolations(), 0);
     },
   );

@@ -2,7 +2,7 @@ import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 
 import { DEPARTMENT_LABELS, type DepartmentCode } from '@/features/departments/schema';
-import { buildNotificationInserts } from '@/features/notifications/api';
+import { buildNotificationStatements } from '@/features/notifications/api';
 import { formatDate } from '@/lib/date';
 import type { Database } from '@/server/db/client';
 import { shiftAssignments, shifts, shiftTypes, users } from '@/server/db/schema';
@@ -72,14 +72,15 @@ export async function buildShiftPublicationNotificationInserts(
   }
 
   const eventKey = buildEventKey(publishing);
-  return buildNotificationInserts(
+  return buildNotificationStatements(
     db,
     [...targetsByUserId].map(([userId, { firstDate, lines }]) => ({
+      type: 'shift-publication' as const,
       userId,
       title: 'シフトが公開されました',
       body: lines.join('\n'),
       actionUrl: `/shifts?date=${firstDate}`,
       eventKey,
     })),
-  );
+  ).flat();
 }

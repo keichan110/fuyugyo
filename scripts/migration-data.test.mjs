@@ -742,8 +742,10 @@ test('既存データの移行で ID・値・日時・配置・資格が保た�
         ['n-shift', 'shift-publication:v1:[["s1",2]]'],
         ['n-remind', 'availability-request:v1:req-1:d3'],
         ['n-unknown', 'other-event:1'],
-        ['n-upper', 'Shift-publication:v1:x'],
-        ['n-v2', 'shift-publication:v2:x'],
+        ['n-upper-remind', 'Availability-request:v1:x'],
+        ['n-upper-shift', 'Shift-publication:v1:x'],
+        ['n-v2-remind', 'availability-request:v2:x'],
+        ['n-v2-shift', 'shift-publication:v2:x'],
       ];
       await db.migrate('0013');
       await db.migrate('0014');
@@ -779,8 +781,15 @@ test('既存データの移行で ID・値・日時・配置・資格が保た�
           },
           { id: 'n-shift', type: 'shift-publication', replace_key: null, expires_at: null },
           { id: 'n-unknown', type: 'legacy', replace_key: null, expires_at: null },
-          { id: 'n-upper', type: 'legacy', replace_key: null, expires_at: null },
-          { id: 'n-v2', type: 'legacy', replace_key: null, expires_at: null },
+          { id: 'n-upper-remind', type: 'legacy', replace_key: null, expires_at: null },
+          { id: 'n-upper-shift', type: 'legacy', replace_key: null, expires_at: null },
+          {
+            id: 'n-v2-remind',
+            type: 'availability-request-reminder',
+            replace_key: null,
+            expires_at: null,
+          },
+          { id: 'n-v2-shift', type: 'shift-publication', replace_key: null, expires_at: null },
         ],
       );
 

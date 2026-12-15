@@ -1,7 +1,8 @@
-import { and, eq, isNotNull, isNull } from 'drizzle-orm';
+import { and, eq, exists, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 
+import { buildNotificationStatements } from '@/features/notifications/api';
 import { type UserRole } from '@/server/auth/jwt';
 import { toUserRole } from '@/server/auth/user';
 import { createDb } from '@/server/db/client';
@@ -173,7 +174,11 @@ export const usersRoute = new Hono<{
       }
 
       const [instructor] = await db
-        .select({ id: instructors.id })
+        .select({
+          id: instructors.id,
+          lastName: instructors.lastName,
+          firstName: instructors.firstName,
+        })
         .from(instructors)
         .where(eq(instructors.id, input.instructorId))
         .limit(1);
@@ -184,8 +189,44 @@ export const usersRoute = new Hono<{
 
       try {
         const change = { instructorId: input.instructorId };
+        // 紐付け先が変わるときだけ本人へ通知する。同じインストラクターの再指定では通知を保持する
+        const [notificationPair] = buildNotificationStatements(
+          db,
+          [
+            {
+              type: 'instructor-link',
+              userId: id,
+              title: 'インストラクターとして登録されました',
+              body: `${instructor.lastName} ${instructor.firstName}として登録されました。シフトの確認とシフト希望の入力ができるようになりました。`,
+              actionUrl: '/availabilities',
+              eventKey: `instructor-link:v1:${crypto.randomUUID()}`,
+              replaceKey: `instructor-link:${id}`,
+              expiresAt: null,
+            },
+          ],
+          {
+            condition: exists(
+              db
+                .select({ one: sql`1` })
+                .from(users)
+                .where(
+                  and(
+                    eq(users.id, id),
+                    or(isNull(users.instructorId), ne(users.instructorId, input.instructorId)),
+                  ),
+                ),
+            ),
+          },
+        );
+        const [replaceNotification, insertNotification] = notificationPair ?? [];
+        if (!replaceNotification || !insertNotification) {
+          throw new HTTPException(500, { message: 'Failed to build notification' });
+        }
+        // 通知は先頭に置き、紐付けの更新と同じ batch で確定する。失敗時は通知もロールバックされる。
         // 未紐付けからの遷移かは、並行した操作が割り込めないよう同じ batch の条件付き更新で確定する
-        const [newlyLinked, [updated]] = await db.batch([
+        const [, , newlyLinked, [updated]] = await db.batch([
+          replaceNotification,
+          insertNotification,
           db
             .update(users)
             .set(change)

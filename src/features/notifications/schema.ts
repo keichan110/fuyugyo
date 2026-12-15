@@ -26,6 +26,7 @@ export const NOTIFICATION_TYPES = [
   'shift-publication',
   'shift-tomorrow',
   'availability-request-reminder',
+  'instructor-link',
   'legacy',
 ] as const;
 
@@ -40,6 +41,7 @@ export const savableNotificationTypeSchema = z.enum([
   'shift-publication',
   'shift-tomorrow',
   'availability-request-reminder',
+  'instructor-link',
 ]);
 
 /**

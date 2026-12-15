@@ -285,7 +285,10 @@ export const notifications = sqliteTable(
     userId: text('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
-    /** 件名と本文は生成時の写し。後から書き換えない */
+    /**
+     * 件名と本文は生成時の写し。後から書き換えない。
+     * ただしシフト公開の通知は、公開解除で担当枠が減ったとき本文とリンクだけを再計算して更新する
+     */
     title: text('title').notNull(),
     body: text('body').notNull(),
     /** アプリ内パス。遷移先がない通知は null */

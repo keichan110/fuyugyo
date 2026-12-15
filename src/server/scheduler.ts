@@ -7,6 +7,7 @@ import { captureCheckIn } from '@sentry/cloudflare';
 
 import { runAvailabilityReminders } from '@/features/availability-requests/reminders/api';
 import { deleteExpiredNotifications } from '@/features/notifications/api';
+import { runShiftTomorrowNotifications } from '@/features/shifts/tomorrow-notifications/api';
 import { JST_OFFSET_MS } from '@/lib/date';
 
 import type { Database } from './db/client';
@@ -15,6 +16,7 @@ import { runWeatherFetch } from './weather-fetcher';
 const JOB_IDS = [
   'weather-fetch',
   'availability-request-reminders',
+  'shift-tomorrow',
   'notification-retention',
 ] as const;
 
@@ -44,6 +46,15 @@ export const SCHEDULED_JOBS: Record<JobId, ScheduledJob> = {
     sentrySchedule: '23 15 * * *',
     run: async (db, now) => {
       await runAvailabilityReminders(db, now);
+      return true;
+    },
+  },
+  'shift-tomorrow': {
+    // 日付が変わった直後（JST 0時台）に、予定時刻の翌日の勤務予定を知らせる
+    jstHours: [0],
+    sentrySchedule: '23 15 * * *',
+    run: async (db, now) => {
+      await runShiftTomorrowNotifications(db, now);
       return true;
     },
   },

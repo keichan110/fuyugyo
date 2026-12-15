@@ -2,6 +2,7 @@ import { env } from 'cloudflare:test';
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { loadDailySummaries } from '../src/features/weather/api';
 import { jstDateString, jstMidnightToUtc } from '../src/features/weather/daily';
 import {
   WEATHER_POINT_ID,
@@ -542,6 +543,51 @@ describe('GET /api/weather/daily', () => {
     expect(body.days[1]).toMatchObject({ morning: 'rain', tempMaxC: -1 });
     // 失敗ログは最終更新時刻に使わない
     expect(body.lastFetchedAt).toEqual(new Date('2026-11-11T01:00:00Z'));
+  });
+});
+
+describe('loadDailySummaries', () => {
+  it('地点が未登録なら null', async () => {
+    await expect(loadDailySummaries(createDb(env.DB), { from: '2026-11-28' })).resolves.toBeNull();
+  });
+
+  it('終了日を指定したときは、その日の終わり（JST 24時）までを日付順に集計する', async () => {
+    const point = await seedPoint();
+    const db = createDb(env.DB);
+    const hour = 3600_000;
+    const stepAt = (date: string, hours: number, temperatureC: number) => ({
+      pointId: point.id,
+      source: SOURCE,
+      time: new Date(jstMidnightToUtc(date).getTime() + hours * hour),
+      stepHours: 1,
+      temperatureC,
+      precipitationMm: null,
+      windSpeedMs: null,
+      windDirectionDeg: null,
+      cloudCoverPct: null,
+      condition: null,
+      rawSymbol: null,
+      updatedAt: new Date(),
+    });
+    await db.insert(weatherSteps).values([
+      stepAt('2026-11-27', 23, 9),
+      stepAt('2026-11-29', 23, 3),
+      stepAt('2026-11-28', 0, 1),
+      stepAt('2026-11-30', 0, 9),
+      // 別のデータ源は集計に含めない
+      { ...stepAt('2026-11-28', 1, 99), source: 'other' },
+    ]);
+
+    const range = await loadDailySummaries(db, { from: '2026-11-28', to: '2026-11-29' });
+    expect(range?.pointId).toBe(point.id);
+    expect(range?.days.map((day) => [day.date, day.tempMaxC])).toEqual([
+      ['2026-11-28', 1],
+      ['2026-11-29', 3],
+    ]);
+
+    // 終了日を省くと、開始日以降のすべてを読む
+    const open = await loadDailySummaries(db, { from: '2026-11-29' });
+    expect(open?.days.map((day) => day.date)).toEqual(['2026-11-29', '2026-11-30']);
   });
 });
 

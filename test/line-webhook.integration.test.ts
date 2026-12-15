@@ -1253,13 +1253,12 @@ describe('勤務予定カードの天気フッター', () => {
     return prepare.mock.calls.filter(([sql]) => String(sql).includes('"weather_steps"')).length;
   }
 
-  it('全体の勤務予定は勤務のある日にだけ集計済みの天気フッターを付け、天気は1回の読み取りでまとめて取る', async () => {
+  it('全体の勤務予定は勤務のない日にも集計済みの天気フッターを付け、天気は1回の読み取りでまとめて取る', async () => {
     await seedShift('2026-11-28', 'ski', 't-general', ['i-self']);
     await seedShift('2026-12-01', 'ski', 't-general', ['i-a']);
     await seedShift('2026-12-02', 'ski', 't-general', ['i-a']);
     const saturday = await seedWeather('2026-11-28');
-    // 勤務のない日の天気は使わない
-    await seedWeather('2026-11-29');
+    const sunday = await seedWeather('2026-11-29');
     // 全項目が欠けた日と、予報のない日（12/2）にはフッターを付けない
     await seedWeather('2026-12-01', false);
     const prepare = vi.spyOn(env.DB, 'prepare');
@@ -1271,7 +1270,7 @@ describe('勤務予定カードの天気フッター', () => {
     const expected = buildWeatherFooter(summarizeDay('2026-11-28', saturday), SHIFTS_URL);
     expect(footers).toEqual([
       expected,
-      undefined,
+      buildWeatherFooter(summarizeDay('2026-11-29', sunday), SHIFTS_URL),
       undefined,
       undefined,
       undefined,
@@ -1322,14 +1321,22 @@ describe('勤務予定カードの天気フッター', () => {
     expect(footersOf()).toEqual([undefined]);
   });
 
-  it.each([
-    ['全体の勤務予定', scheduleEvent],
-    ['直近の勤務予定', myScheduleEvent],
-  ])('%s は勤務日がなければ天気を読まない', async (_, createEvent) => {
+  it('全体の勤務予定は全日勤務なしでも予報があればカードを返す', async () => {
+    const weather = await seedWeather('2026-11-28');
+
+    await deliver([scheduleEvent('a', 'U-self')], { appUrl: APP_URL });
+
+    expect(footersOf()).toHaveLength(7);
+    expect(footersOf()[0]).toEqual(
+      buildWeatherFooter(summarizeDay('2026-11-28', weather), SHIFTS_URL),
+    );
+  });
+
+  it('直近の勤務予定は勤務日がなければ天気を読まない', async () => {
     await seedWeather('2026-11-28');
     const prepare = vi.spyOn(env.DB, 'prepare');
 
-    await deliver([createEvent('a', 'U-self')]);
+    await deliver([myScheduleEvent('a', 'U-self')]);
 
     expect(weatherReads(prepare)).toBe(0);
     expect(sentReplies()).toHaveLength(1);

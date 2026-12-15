@@ -48,7 +48,6 @@ export async function buildMyScheduleMessage(
   const weather = await loadScheduleWeather(db, {
     replyType: 'my-schedule',
     dates,
-    shifts,
     appUrl,
   });
   return renderScheduleMessage({ label: '直近の勤務予定', dates, shifts, instructorId, weather });

@@ -524,7 +524,7 @@ describe('天気フッター付きの勤務日カード', () => {
     expect(JSON.stringify(message)).not.toMatch(/MET|CC BY/);
   });
 
-  it('勤務のない日・予報のない日・全項目が欠けた日はフッターを付けない', () => {
+  it('勤務のない日も予報があればフッターを付け、予報なしと全項目欠損は省く', () => {
     const message = renderWithWeather(
       [slot(members(1), { date: '2027-01-09' }), slot(members(1), { date: '2027-01-12' })],
       [
@@ -541,15 +541,9 @@ describe('天気フッター付きの勤務日カード', () => {
       ['2027-01-09', '2027-01-10', '2027-01-11', '2027-01-12'],
     );
 
-    // 1/9 は予報なし、1/10 と 1/11 は勤務なし、1/12 は全項目が欠損
-    expect(bubblesOf(message).map((bubble) => bubble.footer)).toEqual([
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-    ]);
-    // 勤務のない日の予報は使われない
-    expect(JSON.stringify(message)).not.toContain('降水量');
+    const bubbles = bubblesOf(message);
+    expect(bubbles.map((bubble) => Boolean(bubble.footer))).toEqual([false, true, false, false]);
+    expect(JSON.stringify(bubbles[1]?.body)).toContain('この日の勤務予定はありません。');
   });
 
   it('天気を渡さなければフッターを付けない', () => {

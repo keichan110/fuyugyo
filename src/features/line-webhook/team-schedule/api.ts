@@ -41,7 +41,6 @@ export async function buildTeamScheduleMessage(
   const weather = await loadScheduleWeather(db, {
     replyType: 'team-schedule',
     dates,
-    shifts,
     appUrl,
   });
 

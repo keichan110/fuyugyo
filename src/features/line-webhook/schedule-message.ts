@@ -56,11 +56,11 @@ export type ScheduleMessageInput = {
   shifts: PublishedShift[];
   /** 太字で強調する本人のインストラクター ID。未紐付けは null */
   instructorId: string | null;
-  /** 勤務日のカードに付ける天気。省略するとフッターを付けない */
+  /** 日付カードに付ける天気。省略するとフッターを付けない */
   weather?: ScheduleWeather | undefined;
 };
 
-/** 勤務日カードのフッターに表示する天気 */
+/** 日付カードのフッターに表示する天気 */
 export type ScheduleWeather = {
   /** 日別サマリー。対象日のものがなければその日はフッターを付けない */
   days: readonly DaySummary[];
@@ -254,7 +254,7 @@ function buildDayBubble(
   footer: FlexBox | null,
 ): FlexBubble {
   if (shifts.length === 0) {
-    return buildBubble(label, date, [bodyText('この日の勤務予定はありません。')], null);
+    return buildBubble(label, date, [bodyText('この日の勤務予定はありません。')], footer);
   }
 
   const slots: FlexBox[] = [];
@@ -285,9 +285,9 @@ function buildDayBubble(
 
 /**
  * 指定日の勤務予定を返信メッセージにする。
- * 勤務のある日が1日でもあれば指定した全日を日付順のカードにし、全日とも勤務がなければテキストにする。
+ * 勤務または表示できる天気が1日でもあれば全日を日付順のカードにし、どちらもなければテキストにする。
  *
- * @param input - 返信ラベル、対象日、勤務枠、本人のインストラクター ID、勤務日に付ける天気
+ * @param input - 返信ラベル、対象日、勤務枠、本人のインストラクター ID、対象日の天気
  * @returns カルーセルの Flex Message、または勤務予定がないことを知らせるテキスト
  */
 export function renderScheduleMessage({
@@ -297,17 +297,21 @@ export function renderScheduleMessage({
   instructorId,
   weather,
 }: ScheduleMessageInput): LineMessage {
-  const days = [...new Set(dates)].sort().map((date) => ({
-    date,
-    // 担当者のいない枠は空のテキストになり LINE に拒否されるため除く
-    shifts: shifts.filter((shift) => shift.date === date && shift.assignedInstructors.length > 0),
-  }));
+  const days = [...new Set(dates)].sort().map((date) => {
+    const summary = weather?.days.find((item) => item.date === date);
+    return {
+      date,
+      // 担当者のいない枠は空のテキストになり LINE に拒否されるため除く
+      shifts: shifts.filter((shift) => shift.date === date && shift.assignedInstructors.length > 0),
+      footer: summary && weather ? buildWeatherFooter(summary, weather.linkUri) : null,
+    };
+  });
   const start = dates.reduce((earliest, date) => (date < earliest ? date : earliest));
   const end = dates.reduce((latest, date) => (date > latest ? date : latest));
   const period = `${formatDate(start)}〜${formatDate(end)}`;
   const workingDayCount = days.filter((day) => day.shifts.length > 0).length;
 
-  if (workingDayCount === 0) {
+  if (workingDayCount === 0 && days.every((day) => day.footer === null)) {
     return { type: 'text', text: `${label}（${period}）\nこの期間の勤務予定はありません。` };
   }
   return {
@@ -315,11 +319,9 @@ export function renderScheduleMessage({
     altText: `${label}（${period}）勤務予定のある日：${workingDayCount}日`,
     contents: {
       type: 'carousel',
-      contents: days.map((day) => {
-        const summary = weather?.days.find((item) => item.date === day.date);
-        const footer = summary && weather ? buildWeatherFooter(summary, weather.linkUri) : null;
-        return buildDayBubble(label, day.date, day.shifts, instructorId, footer);
-      }),
+      contents: days.map((day) =>
+        buildDayBubble(label, day.date, day.shifts, instructorId, day.footer),
+      ),
     },
   };
 }

@@ -165,12 +165,14 @@ function toEpochSeconds(date: Date | null): number | null {
  * @param db - Drizzle クライアント
  * @param userIds - 削除する通知の宛先ユーザー
  * @param replaceKey - 削除する通知の置き換えキー
+ * @param options - 削除時に評価する追加条件
  * @returns 削除のステートメント。宛先が空なら空配列
  */
 export function buildNotificationDeletes(
   db: Database,
   userIds: readonly string[],
   replaceKey: string,
+  { condition }: Pick<NotificationSaveOptions, 'condition'> = {},
 ): BatchItem<'sqlite'>[] {
   const deletes: BatchItem<'sqlite'>[] = [];
   for (let index = 0; index < userIds.length; index += DELETE_USER_CHUNK_SIZE) {
@@ -181,11 +183,29 @@ export function buildNotificationDeletes(
           and(
             eq(notifications.replaceKey, replaceKey),
             inArray(notifications.userId, userIds.slice(index, index + DELETE_USER_CHUNK_SIZE)),
+            condition,
           ),
         ),
     );
   }
   return deletes;
+}
+
+/**
+ * 保存済み通知の本文とリンクだけを更新するステートメントを組み立てる。既読日時は保持する。
+ * 読み込み後に新しい通知へ置き換わっていた場合は、その新しい通知には触れない。
+ *
+ * @param db - Drizzle クライアント
+ * @param id - 読み込んだ通知の ID
+ * @param content - 更新する本文とアプリ内リンク
+ * @returns 業務更新と同じ batch で実行する更新ステートメント
+ */
+export function buildNotificationContentUpdate(
+  db: Database,
+  id: string,
+  content: Pick<NotificationInput, 'body' | 'actionUrl'>,
+): BatchItem<'sqlite'> {
+  return db.update(notifications).set(content).where(eq(notifications.id, id));
 }
 
 /**

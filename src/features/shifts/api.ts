@@ -54,7 +54,7 @@ import { jsonBody, parseDepartmentCode } from '@/server/validate';
 
 import { groupShiftsByWorkingDay, summarizeShifts } from './aggregators';
 import {
-  buildShiftPublicationNotificationInserts,
+  buildShiftPublicationNotificationStatements,
   type PublishingShift,
 } from './publication-notifications/api';
 import {
@@ -1729,6 +1729,7 @@ export const shiftsRoute = new Hono<{
       const publishing: PublishingShift[] = [];
       const replacesStatuses = input.dates.some((item) => item.status !== undefined);
       let changedCount = 0;
+      const unpublishing: string[] = [];
       for (const item of input.dates) {
         const saved = savedByDate.get(item.date);
         checkShiftRevision(saved, item.expectedRevision, item.expectedShiftId);
@@ -1757,6 +1758,10 @@ export const shiftsRoute = new Hono<{
           // 上の guard が成功した枠の更新世代は、確認した世代の次になる
           publishing.push({ id: saved.id, revision: saved.revision + 1 });
         }
+        // 公開済みから下書きへの実変更があれば、既存の公開通知を最終状態に揃える
+        if (saved?.status === 'PUBLISHED' && status === 'DRAFT') {
+          unpublishing.push(saved.id);
+        }
         if (status === 'DRAFT') {
           // 公開解除後に何も残らない枠だけ削除する。必要人数0は明示した計画なので残す。
           operations.push(
@@ -1773,9 +1778,14 @@ export const shiftsRoute = new Hono<{
           );
         }
       }
-      // 公開と通知の保存を同じ batch で確定し、片方だけが残らないようにする
+      // 公開・公開解除と通知の更新を同じ batch で確定し、片方だけが残らないようにする
       operations.push(
-        ...(await buildShiftPublicationNotificationInserts(db, input.departmentCode, publishing)),
+        ...(await buildShiftPublicationNotificationStatements(db, {
+          departmentCode: input.departmentCode,
+          month: input.month,
+          publishing,
+          unpublishing,
+        })),
       );
       try {
         await runBatch(db, operations);

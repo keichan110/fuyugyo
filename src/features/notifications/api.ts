@@ -41,6 +41,11 @@ export type NotificationSaveOptions = {
    * 副作用がなく、通知テーブルに依存しない業務条件だけを渡す。
    */
   condition?: SQL | undefined;
+  /**
+   * 古い出来事による上書きを防ぐ、より新しい出来事の `eventKey`。通知ごとに同じユーザーで
+   * このキーの通知が存在する場合、置き換え削除も新規保存も行わない。`condition` の有無によらず適用する。
+   */
+  supersededByEventKey?: string | undefined;
 };
 
 /** 指定ユーザーを1文で削除するときの上限。D1 のバインド変数上限（100）に収める。 */
@@ -56,6 +61,7 @@ const DELETE_USER_CHUNK_SIZE = 90;
  * 同じユーザー・同じ `eventKey` の通知が保存済みなら何もせず、保存済みの内容を上書きしない。
  * この重複防止は通知が保持されている間に限る。置き換えで消えた旧イベントを再送すると
  * 新しい通知を置き換え得るため、生成元は古いイベントを再送しない業務条件を設定すること。
+ * `supersededByEventKey` を指定すると、同じユーザーにそのキーの通知が存在する場合は削除も保存も行わない。
  * 宛先が存在しないなど、重複以外の失敗は batch 全体を失敗させる。
  *
  * @param db - Drizzle クライアント
@@ -67,13 +73,31 @@ const DELETE_USER_CHUNK_SIZE = 90;
 export function buildNotificationStatements(
   db: Database,
   inputs: readonly NotificationInput[],
-  { condition }: NotificationSaveOptions = {},
+  { condition: businessCondition, supersededByEventKey }: NotificationSaveOptions = {},
 ): BatchItem<'sqlite'>[][] {
   // D1 の1文あたりの変数上限に達しないよう、複数行 INSERT にせず1通知を1文にする
   return z
     .array(notificationInputSchema)
     .parse(inputs)
     .map((values) => {
+      // 業務条件に、通知ごとの「より新しい出来事がまだない」条件を合わせて保存可否とする
+      const condition =
+        supersededByEventKey === undefined
+          ? businessCondition
+          : and(
+              businessCondition,
+              notExists(
+                db
+                  .select({ one: sql`1` })
+                  .from(notifications)
+                  .where(
+                    and(
+                      eq(notifications.userId, values.userId),
+                      eq(notifications.eventKey, supersededByEventKey),
+                    ),
+                  ),
+              ),
+            );
       const insert =
         condition === undefined
           ? db

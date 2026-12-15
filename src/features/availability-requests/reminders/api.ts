@@ -2,13 +2,18 @@ import { eq, exists, sql } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 
 import { loadUnansweredSummary } from '@/features/availabilities/answer-status/api';
-import { DEPARTMENT_LABELS, departmentCodeSchema } from '@/features/departments/schema';
+import { departmentCodeSchema } from '@/features/departments/schema';
 import { buildNotificationStatements } from '@/features/notifications/api';
 import type { NotificationInput } from '@/features/notifications/schema';
 import { formatDate, parseDate } from '@/lib/date';
 import { scheduleToday } from '@/lib/schedule-date-range';
 import type { Database } from '@/server/db/client';
 import { availabilityRequests } from '@/server/db/schema';
+
+import {
+  availabilityRequestEventKey,
+  buildAvailabilityRequestNotification,
+} from '../notifications';
 
 /** 催促の段階。締切の3日前（2日前まで補完）と前日の2段階。 */
 export type ReminderStage = 'd3' | 'd1';
@@ -32,11 +37,6 @@ export function resolveReminderStage(deadline: string, today: string): ReminderS
   return null;
 }
 
-/** YYYY-MM-DD を表示用の YYYY/MM/DD にする。 */
-function formatDisplayDate(date: string): string {
-  return date.replaceAll('-', '/');
-}
-
 /** 催促を実行した依頼ごとの結果。 */
 export type ReminderRunResult = {
   requestId: string;
@@ -50,10 +50,13 @@ export type ReminderRunResult = {
  * 実行時点でまだ存在する場合にだけ保存する。催促の判定から保存までの間に依頼が
  * 取り下げ・上書きされても、過去の依頼への通知を新たに作らないための条件付き INSERT。
  * 同じユーザー・同じ `eventKey` の通知が保存済みなら何もしない。
+ * `supersededByEventKey` を渡すと、同じユーザーにそのキーの通知がある場合は置き換えも保存も行わない
+ * （遅れて実行された d3 が d1 を置き換えないための指定）。
  *
  * @param db - Drizzle クライアント
  * @param requestId - 通知の元になった回答依頼の ID
  * @param inputs - 保存する通知（宛先ユーザーごとに1件）
+ * @param supersededByEventKey - より新しい出来事の `eventKey`
  * @returns 通知1件につき1つの組
  * @throws {z.ZodError} 入力が不正な場合
  */
@@ -61,8 +64,10 @@ export function buildReminderInserts(
   db: Database,
   requestId: string,
   inputs: readonly NotificationInput[],
+  supersededByEventKey?: string,
 ): BatchItem<'sqlite'>[][] {
   return buildNotificationStatements(db, inputs, {
+    supersededByEventKey,
     condition: exists(
       db
         .select({ one: sql`1` })
@@ -79,6 +84,7 @@ export function buildReminderInserts(
  * 宛先は在籍中・依頼部門の資格保有・有効なユーザーに紐づくインストラクターのうち、
  * 日本時間の今日と開始日の遅い方から終了日までに未入力が残る人。
  * 依頼 ID と段階を eventKey にするため、同じ段階の再実行では二重に通知しない。
+ * 同じユーザー・部門の作成通知や前の段階の通知は置き換え、回答済みで対象外のユーザーの通知は期限まで残す。
  *
  * @param db - Drizzle クライアント
  * @param now - 実行日時
@@ -109,23 +115,21 @@ export async function runAvailabilityReminders(
           : [],
       );
 
-      const eventKey = `availability-request:v1:${request.id}:${stage}`;
-      const period = `${formatDisplayDate(startDate)}〜${formatDisplayDate(endDate)}`;
+      const source = {
+        requestId: request.id,
+        departmentCode,
+        startDate,
+        endDate,
+        deadlineDate: deadline,
+      };
       const groups = buildReminderInserts(
         db,
         request.id,
-        targets.map(({ userId, firstUnansweredDate }) => ({
-          userId,
-          title: stage === 'd1' ? 'シフト希望の締切は明日です' : 'シフト希望の回答をお願いします',
-          body: [
-            `部門: ${DEPARTMENT_LABELS[departmentCode]}`,
-            `対象期間: ${period}`,
-            `締切: ${formatDisplayDate(deadline)}`,
-          ].join('\n'),
-          actionUrl: `/availabilities?month=${firstUnansweredDate.slice(0, 7)}`,
-          eventKey,
-          type: 'availability-request-reminder' as const,
-        })),
+        targets.map(({ userId, firstUnansweredDate }) =>
+          buildAvailabilityRequestNotification(source, stage, userId, firstUnansweredDate),
+        ),
+        // 遅れて実行された d3 が、同じ依頼・同じユーザーの d1 を置き換えないようにする
+        stage === 'd3' ? availabilityRequestEventKey(request.id, 'd1') : undefined,
       );
       // 部門内では D1 への書き込みが集中しないよう、各バッチを順に実行する。
       let pending = Promise.resolve();

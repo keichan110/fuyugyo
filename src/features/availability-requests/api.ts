@@ -4,19 +4,25 @@ import { HTTPException } from 'hono/http-exception';
 import { validator } from 'hono/validator';
 
 import { activeDepartmentMember } from '@/features/availabilities/answer-status/api';
-import { departmentCodeSchema } from '@/features/departments/schema';
+import { departmentCodeSchema, type DepartmentCode } from '@/features/departments/schema';
+import { buildNotificationStatements } from '@/features/notifications/api';
 import { formatDate, parseDate } from '@/lib/date';
-import { createDb } from '@/server/db/client';
+import { createDb, type Database } from '@/server/db/client';
 import {
   availabilityRequests,
   certifications,
   instructorCertifications,
   instructors,
+  notifications,
   users,
 } from '@/server/db/schema';
 import { requireAuth, requireRole, type AuthVariables } from '@/server/middleware/auth';
 import type { Env } from '@/server/types';
 
+import {
+  availabilityRequestReplaceKey,
+  buildAvailabilityRequestNotification,
+} from './notifications';
 import {
   availabilityRequestQuerySchema,
   saveAvailabilityRequestSchema,
@@ -32,6 +38,24 @@ function toResponse(row: typeof availabilityRequests.$inferSelect): Availability
     endDate: formatDate(row.endDate),
     deadlineDate: formatDate(row.deadlineDate),
   };
+}
+
+/**
+ * 部門の回答依頼の通知先ユーザーを返す。在籍中で部門の資格を持ち、有効なユーザーに紐づく
+ * インストラクターが対象で、回答済みかどうかは問わない。複数資格でも1ユーザー1件にまとめる。
+ */
+async function loadNotificationRecipients(
+  db: Database,
+  departmentCode: DepartmentCode,
+): Promise<string[]> {
+  const rows = await db
+    .selectDistinct({ userId: users.id })
+    .from(users)
+    .innerJoin(instructors, eq(instructors.id, users.instructorId))
+    .innerJoin(instructorCertifications, eq(instructorCertifications.instructorId, instructors.id))
+    .innerJoin(certifications, eq(certifications.id, instructorCertifications.certificationId))
+    .where(and(eq(users.isActive, true), activeDepartmentMember(departmentCode)));
+  return rows.map((row) => row.userId);
 }
 
 /**
@@ -115,15 +139,42 @@ export const availabilityRequestsRoute = new Hono<{ Bindings: Env; Variables: Au
         endDate: parseDate(input.endDate),
         deadlineDate: parseDate(input.deadlineDate),
       };
-      // 再依頼は別の出来事として催促を判定するため、更新でも ID を採番し直す
-      const [saved] = await db
-        .insert(availabilityRequests)
-        .values({ departmentCode: input.departmentCode, ...values })
-        .onConflictDoUpdate({
-          target: availabilityRequests.departmentCode,
-          set: { id: crypto.randomUUID(), ...values, updatedAt: new Date() },
-        })
-        .returning();
+      // 再依頼は別の出来事として催促を判定するため、更新でも ID を採番し直す。
+      // 作成通知のイベントキーにも同じ ID を使う
+      const requestId = crypto.randomUUID();
+      const recipients = await loadNotificationRecipients(db, input.departmentCode);
+      // 依頼の保存・旧通知の削除・新しい作成通知の保存を1回の batch で確定させ、通知の失敗時は依頼も残さない
+      const [upsert, deleteOld, ...notificationStatements] = [
+        db
+          .insert(availabilityRequests)
+          .values({ id: requestId, departmentCode: input.departmentCode, ...values })
+          .onConflictDoUpdate({
+            target: availabilityRequests.departmentCode,
+            set: { id: requestId, ...values, updatedAt: new Date() },
+          })
+          .returning(),
+        // 資格や在籍の変更で宛先から外れた旧宛先の通知も含め、部門の通知を全ユーザー分消す
+        db
+          .delete(notifications)
+          .where(eq(notifications.replaceKey, availabilityRequestReplaceKey(input.departmentCode))),
+        ...buildNotificationStatements(
+          db,
+          recipients.map((userId) =>
+            buildAvailabilityRequestNotification(
+              {
+                requestId,
+                departmentCode: input.departmentCode,
+                startDate: input.startDate,
+                endDate: input.endDate,
+                deadlineDate: input.deadlineDate,
+              },
+              'created',
+              userId,
+            ),
+          ),
+        ).flat(),
+      ];
+      const [saved] = (await db.batch([upsert, deleteOld, ...notificationStatements]))[0];
       if (!saved) throw new HTTPException(500, { message: '回答依頼の保存に失敗しました' });
       return c.json({ request: toResponse(saved) });
     },
@@ -137,9 +188,18 @@ export const availabilityRequestsRoute = new Hono<{ Bindings: Env; Variables: Au
       throw new HTTPException(400, { message: 'departmentCode を正しく指定してください' });
     }
     const db = createDb(c.env.DB);
-    const deleted = await db
-      .delete(availabilityRequests)
-      .where(eq(availabilityRequests.departmentCode, query.data.departmentCode))
-      .returning({ id: availabilityRequests.id });
+    // 依頼の取り下げと、部門の全ユーザー分の通知の削除を同時に確定させる。
+    // 宛先は事前に取得せず、置き換えキーだけで対象を決める（再試行でも消えた状態を保つ）
+    const [deleted] = await db.batch([
+      db
+        .delete(availabilityRequests)
+        .where(eq(availabilityRequests.departmentCode, query.data.departmentCode))
+        .returning({ id: availabilityRequests.id }),
+      db
+        .delete(notifications)
+        .where(
+          eq(notifications.replaceKey, availabilityRequestReplaceKey(query.data.departmentCode)),
+        ),
+    ]);
     return c.json({ deleted: deleted.length > 0 });
   });

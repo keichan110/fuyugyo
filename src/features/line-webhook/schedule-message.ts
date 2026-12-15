@@ -4,6 +4,8 @@
 
 import { DEPARTMENT_LABELS, type DepartmentCode } from '@/features/departments/schema';
 import type { PublishedShift } from '@/features/shifts/api';
+import { isJapaneseHoliday } from '@/features/shifts/view-utils';
+import type { DaySummary } from '@/features/weather/daily';
 import { parseDate, WEEKDAY_LABELS } from '@/lib/date';
 import type {
   FlexBox,
@@ -14,6 +16,8 @@ import type {
   LineMessage,
 } from '@/server/line/message';
 
+import { buildWeatherFooter } from './weather-footer';
+
 /** 日付カード1枚の JSON の上限（UTF-8 バイト数）。7枚でもカルーセル全体の上限に収まる */
 const MAX_BUBBLE_BYTES = 7000;
 /** 勤務種別名・担当者名の上限（UTF-8 バイト数）。最低1枠1名がカードに必ず収まる長さにする */
@@ -21,10 +25,22 @@ const MAX_NAME_BYTES = 150;
 const ELLIPSIS = '…';
 const MEMBER_SEPARATOR = '、';
 const BODY_TEXT_COLOR = '#425567';
+/** 濃いヘッダーの上で読める、土曜と日曜・祝日の曜日の色 */
+const SATURDAY_COLOR = '#ABDDFF';
+const HOLIDAY_COLOR = '#FFBFC4';
 
 const DEPARTMENT_COLORS: Record<DepartmentCode, { background: string; text: string }> = {
   ski: { background: '#E7F5FF', text: '#1864AB' },
   snowboard: { background: '#FFF4E6', text: '#9C360B' },
+};
+
+/** 見出しの日付の共通の書式 */
+const HEADING_STYLE: FlexText = {
+  type: 'text',
+  size: 'xl',
+  wrap: true,
+  weight: 'bold',
+  color: '#FFFFFF',
 };
 
 const encoder = new TextEncoder();
@@ -40,6 +56,16 @@ export type ScheduleMessageInput = {
   shifts: PublishedShift[];
   /** 太字で強調する本人のインストラクター ID。未紐付けは null */
   instructorId: string | null;
+  /** 勤務日のカードに付ける天気。省略するとフッターを付けない */
+  weather?: ScheduleWeather | undefined;
+};
+
+/** 勤務日カードのフッターに表示する天気 */
+export type ScheduleWeather = {
+  /** 日別サマリー。対象日のものがなければその日はフッターを付けない */
+  days: readonly DaySummary[];
+  /** フッターをタップしたときに開く URL */
+  linkUri: string;
 };
 
 /** 文字列の UTF-8 バイト数を返す。 */
@@ -63,6 +89,34 @@ function truncateName(name: string): string {
 function formatDate(date: string): string {
   const day = parseDate(date);
   return `${day.getUTCMonth() + 1}/${day.getUTCDate()}（${WEEKDAY_LABELS[day.getUTCDay()]}）`;
+}
+
+/**
+ * カード見出しの日付を作る。曜日の文字だけ色を付け、祝日（振替休日を含む）は「月・祝」の形にする。
+ * 祝日は土曜より優先する。平日は白一色の単一テキストにする。
+ */
+function buildDateHeading(date: string): FlexText {
+  const day = parseDate(date);
+  const weekdayIndex = day.getUTCDay();
+  const holiday = isJapaneseHoliday(date);
+  const weekday: string = WEEKDAY_LABELS[weekdayIndex] ?? '';
+
+  // 祝日を土曜より先に判定する
+  let weekdayColor: string | null = null;
+  if (holiday || weekdayIndex === 0) weekdayColor = HOLIDAY_COLOR;
+  else if (weekdayIndex === 6) weekdayColor = SATURDAY_COLOR;
+  if (weekdayColor === null) {
+    return { ...HEADING_STYLE, text: formatDate(date) };
+  }
+
+  return {
+    ...HEADING_STYLE,
+    contents: [
+      { type: 'span', text: `${day.getUTCMonth() + 1}/${day.getUTCDate()}（` },
+      { type: 'span', text: holiday ? `${weekday}・祝` : weekday, color: weekdayColor },
+      { type: 'span', text: '）' },
+    ],
+  };
 }
 
 /** 本文の通常のテキストを作る。 */
@@ -163,7 +217,12 @@ function buildSlotList(slots: FlexBox[], omittedCount: number): FlexComponent[] 
 }
 
 /** 日付を見出しにしたカードを作る。 */
-function buildBubble(label: string, date: string, contents: FlexComponent[]): FlexBubble {
+function buildBubble(
+  label: string,
+  date: string,
+  contents: FlexComponent[],
+  footer: FlexBox | null,
+): FlexBubble {
   return {
     type: 'bubble',
     size: 'mega',
@@ -172,46 +231,46 @@ function buildBubble(label: string, date: string, contents: FlexComponent[]): Fl
       layout: 'vertical',
       contents: [
         { type: 'text', text: label, size: 'xs', color: '#CDE9F0', weight: 'bold', wrap: true },
-        {
-          type: 'text',
-          text: formatDate(date),
-          size: 'xl',
-          color: '#FFFFFF',
-          wrap: true,
-          weight: 'bold',
-        },
+        buildDateHeading(date),
       ],
       backgroundColor: '#17455C',
       paddingAll: '16px',
       spacing: 'xs',
     },
     body: { type: 'box', layout: 'vertical', contents, paddingAll: '16px', spacing: 'md' },
+    ...(footer ? { footer } : {}),
   };
 }
 
 /**
  * 1日分のカードを作る。勤務枠と担当者を順に入れ、サイズ上限を超える分は件数で示す。
- * サイズは省略表示を含む完成形のカードで判定する。
+ * サイズは省略表示と天気フッターを含む完成形のカードで判定する。
  */
 function buildDayBubble(
   label: string,
   date: string,
   shifts: PublishedShift[],
   instructorId: string | null,
+  footer: FlexBox | null,
 ): FlexBubble {
   if (shifts.length === 0) {
-    return buildBubble(label, date, [bodyText('この日の勤務予定はありません。')]);
+    return buildBubble(label, date, [bodyText('この日の勤務予定はありません。')], null);
   }
 
   const slots: FlexBox[] = [];
-  let bubble = buildBubble(label, date, buildSlotList(slots, shifts.length));
+  let bubble = buildBubble(label, date, buildSlotList(slots, shifts.length), footer);
   for (const shift of shifts) {
     const omittedCount = shifts.length - slots.length - 1;
     // 全員を表示すると「ほかN名」が消えてサイズが縮む場合があるため、多い人数から順に試す
     let shownCount = shift.assignedInstructors.length;
     for (; shownCount > 0; shownCount--) {
       const slot = buildSlot(shift, shownCount, instructorId);
-      const candidate = buildBubble(label, date, buildSlotList([...slots, slot], omittedCount));
+      const candidate = buildBubble(
+        label,
+        date,
+        buildSlotList([...slots, slot], omittedCount),
+        footer,
+      );
       if (byteLength(JSON.stringify(candidate)) <= MAX_BUBBLE_BYTES) {
         slots.push(slot);
         bubble = candidate;
@@ -228,7 +287,7 @@ function buildDayBubble(
  * 指定日の勤務予定を返信メッセージにする。
  * 勤務のある日が1日でもあれば指定した全日を日付順のカードにし、全日とも勤務がなければテキストにする。
  *
- * @param input - 返信ラベル、対象日、勤務枠、本人のインストラクター ID
+ * @param input - 返信ラベル、対象日、勤務枠、本人のインストラクター ID、勤務日に付ける天気
  * @returns カルーセルの Flex Message、または勤務予定がないことを知らせるテキスト
  */
 export function renderScheduleMessage({
@@ -236,6 +295,7 @@ export function renderScheduleMessage({
   dates,
   shifts,
   instructorId,
+  weather,
 }: ScheduleMessageInput): LineMessage {
   const days = [...new Set(dates)].sort().map((date) => ({
     date,
@@ -255,7 +315,11 @@ export function renderScheduleMessage({
     altText: `${label}（${period}）勤務予定のある日：${workingDayCount}日`,
     contents: {
       type: 'carousel',
-      contents: days.map((day) => buildDayBubble(label, day.date, day.shifts, instructorId)),
+      contents: days.map((day) => {
+        const summary = weather?.days.find((item) => item.date === day.date);
+        const footer = summary && weather ? buildWeatherFooter(summary, weather.linkUri) : null;
+        return buildDayBubble(label, day.date, day.shifts, instructorId, footer);
+      }),
     },
   };
 }

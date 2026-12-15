@@ -34,7 +34,7 @@ import { buildTeamScheduleMessage } from './team-schedule/api';
 /** メニュー文言ごとの返信内容。文言を追加すると定義漏れが型エラーになる */
 const REPLY_BUILDERS: Record<
   InstructorMenuText,
-  (db: Database, user: LineReplyUser) => Promise<LineMessage>
+  (db: Database, user: LineReplyUser, appUrl: string) => Promise<LineMessage>
 > = {
   [INSTRUCTOR_MENU_TEXTS.teamSchedule]: buildTeamScheduleMessage,
   [INSTRUCTOR_MENU_TEXTS.mySchedule]: buildMyScheduleMessage,
@@ -137,7 +137,7 @@ async function respond(env: Env, accessToken: string, event: ReplyTarget): Promi
       await sendLineReply(accessToken, event.replyToken, [{ type: 'text', text: GUIDANCE_TEXT }]);
       return;
     }
-    const message = await REPLY_BUILDERS[event.message.text](db, user);
+    const message = await REPLY_BUILDERS[event.message.text](db, user, env.APP_URL);
     await sendLineReply(accessToken, event.replyToken, [message]);
   } catch {
     console.error('[line-webhook] reply failed', { kind: 'processing_error' });

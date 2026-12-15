@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { DepartmentCode } from '../src/features/departments/schema';
 import { renderScheduleMessage } from '../src/features/line-webhook/schedule-message';
 import type { PublishedShift } from '../src/features/shifts/api';
+import type { DaySummary } from '../src/features/weather/daily';
 import type { FlexBox, FlexBubble, FlexComponent, LineMessage } from '../src/server/line/message';
 
 const BUBBLE_LIMIT = 7000;
@@ -165,7 +166,11 @@ describe('勤務日カードの構造', () => {
               },
               {
                 type: 'text',
-                text: '11/28（土）',
+                contents: [
+                  { type: 'span', text: '11/28（' },
+                  { type: 'span', text: '土', color: '#ABDDFF' },
+                  { type: 'span', text: '）' },
+                ],
                 size: 'xl',
                 color: '#FFFFFF',
                 wrap: true,
@@ -375,5 +380,219 @@ describe('勤務日カードのサイズ上限', () => {
     }
     // 範囲内に、全員が入る人数と省略する人数の両方が含まれることを確かめる
     expect(truncated).toEqual(new Set([false, true]));
+  });
+});
+
+/** 見出し（2行目）の日付テキスト要素を取り出す。 */
+function dateHeading(bubble: FlexBubble) {
+  const heading = boxOf(bubble.header).contents[1];
+  if (heading?.type !== 'text') throw new Error('日付の見出しがありません');
+  return heading;
+}
+
+describe('見出しの日付の曜日の色', () => {
+  const headingOf = (date: string) =>
+    dateHeading(firstBubble(render([slot(members(1), { date })], { dates: [date] })));
+  const base = { type: 'text', size: 'xl', color: '#FFFFFF', wrap: true, weight: 'bold' };
+
+  it.each([
+    ['2027-01-09', '1/9（', '土', '#ABDDFF'],
+    ['2026-11-29', '11/29（', '日', '#FFBFC4'],
+    // 祝日は曜日に「・祝」を付ける。土曜・日曜と重なっても赤にする
+    ['2027-01-11', '1/11（', '月・祝', '#FFBFC4'],
+    ['2026-05-03', '5/3（', '日・祝', '#FFBFC4'],
+    ['2028-01-01', '1/1（', '土・祝', '#FFBFC4'],
+    // 振替休日と、年末から年始へまたぐ祝日
+    ['2026-05-06', '5/6（', '水・祝', '#FFBFC4'],
+    ['2027-01-01', '1/1（', '金・祝', '#FFBFC4'],
+  ])('%s は曜日の文字だけに色を付ける', (date, prefix, weekday, color) => {
+    expect(headingOf(date)).toEqual({
+      ...base,
+      contents: [
+        { type: 'span', text: prefix },
+        { type: 'span', text: weekday, color },
+        { type: 'span', text: '）' },
+      ],
+    });
+  });
+
+  it.each([
+    ['2027-01-12', '1/12（火）'],
+    ['2026-12-31', '12/31（木）'],
+  ])('%s の平日は白の単一テキストにする', (date, text) => {
+    expect(headingOf(date)).toEqual({ ...base, text });
+  });
+
+  it('代替テキストと勤務なしの期間表記は、色を付けない従来の表記にする', () => {
+    const message = render([slot(members(1), { date: '2027-01-11' })], {
+      dates: ['2027-01-09', '2027-01-11'],
+    });
+    expect(message.type === 'flex' ? message.altText : '').toBe(
+      '全体の勤務予定（1/9（土）〜1/11（月））勤務予定のある日：1日',
+    );
+    expect(render([], { dates: ['2027-01-09', '2027-01-11'] })).toEqual({
+      type: 'text',
+      text: '全体の勤務予定（1/9（土）〜1/11（月））\nこの期間の勤務予定はありません。',
+    });
+  });
+});
+
+const LINK_URI = 'https://app.example.com/shifts';
+
+function summary(date: string, overrides: Partial<DaySummary> = {}): DaySummary {
+  return {
+    date,
+    morning: 'snow',
+    afternoon: 'cloudy',
+    tempMaxC: -2,
+    tempMinC: -8,
+    precipitationMm: 4,
+    windMaxMs: 7,
+    ...overrides,
+  };
+}
+
+function renderWithWeather(
+  shifts: PublishedShift[],
+  days: DaySummary[],
+  dates: [string, ...string[]] = ['2027-01-09'],
+): LineMessage {
+  return renderScheduleMessage({
+    label: '全体の勤務予定',
+    dates,
+    shifts,
+    instructorId: null,
+    weather: { days, linkUri: LINK_URI },
+  });
+}
+
+describe('天気フッター付きの勤務日カード', () => {
+  it('参照 JSON と同じ構造のフッターを本文の下に付け、タップでシフト表を開く', () => {
+    const message = renderWithWeather(
+      [slot(members(2), { date: '2027-01-09' })],
+      [summary('2027-01-09')],
+    );
+
+    expect(firstBubble(message).footer).toEqual({
+      type: 'box',
+      layout: 'vertical',
+      spacing: 'xs',
+      paddingAll: '12px',
+      paddingStart: '16px',
+      backgroundColor: '#F4F7FA',
+      action: { type: 'uri', uri: LINK_URI },
+      contents: [
+        {
+          type: 'box',
+          layout: 'horizontal',
+          spacing: 'md',
+          alignItems: 'center',
+          contents: [
+            { type: 'text', text: '❄️→☁️', size: 'lg', flex: 0, wrap: false },
+            {
+              type: 'text',
+              size: 'md',
+              flex: 0,
+              wrap: false,
+              contents: [
+                { type: 'span', text: '-2°', color: '#C92A2A', weight: 'bold' },
+                { type: 'span', text: ' / ', color: '#8A99A8' },
+                { type: 'span', text: '-8°', color: '#1864AB', weight: 'bold' },
+              ],
+            },
+          ],
+        },
+        {
+          type: 'box',
+          layout: 'horizontal',
+          spacing: 'lg',
+          contents: [
+            {
+              type: 'text',
+              text: '降水量 4.0mm',
+              size: 'xs',
+              color: '#6B7C8C',
+              flex: 0,
+              wrap: false,
+            },
+            { type: 'text', text: '風速 7m/s', size: 'xs', color: '#6B7C8C', flex: 0, wrap: false },
+          ],
+        },
+      ],
+    });
+    // 出典文は LINE カードに入れない
+    expect(JSON.stringify(message)).not.toMatch(/MET|CC BY/);
+  });
+
+  it('勤務のない日・予報のない日・全項目が欠けた日はフッターを付けない', () => {
+    const message = renderWithWeather(
+      [slot(members(1), { date: '2027-01-09' }), slot(members(1), { date: '2027-01-12' })],
+      [
+        summary('2027-01-10'),
+        summary('2027-01-12', {
+          morning: null,
+          afternoon: null,
+          tempMaxC: null,
+          tempMinC: null,
+          precipitationMm: null,
+          windMaxMs: null,
+        }),
+      ],
+      ['2027-01-09', '2027-01-10', '2027-01-11', '2027-01-12'],
+    );
+
+    // 1/9 は予報なし、1/10 と 1/11 は勤務なし、1/12 は全項目が欠損
+    expect(bubblesOf(message).map((bubble) => bubble.footer)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    // 勤務のない日の予報は使われない
+    expect(JSON.stringify(message)).not.toContain('降水量');
+  });
+
+  it('天気を渡さなければフッターを付けない', () => {
+    expect(firstBubble(render([slot(members(1))])).footer).toBeUndefined();
+  });
+});
+
+describe('天気フッター付きカードのサイズ上限', () => {
+  const days = WEEK.map((date) => summary(date));
+  const crowded = WEEK.flatMap((date) =>
+    Array.from({ length: 80 }, (_, index) =>
+      slot(
+        members(20, (member) => `長い名前の講師${index}-${member}`),
+        { date, name: `種別${index}` },
+      ),
+    ),
+  );
+
+  it('フッターを含めたカードを上限以下にし、フッターの分だけ省略を増やす', () => {
+    const withWeather = bubblesOf(renderWithWeather(crowded, days, WEEK));
+    const without = bubblesOf(render(crowded, { dates: WEEK }));
+
+    for (const bubble of withWeather) {
+      expect(bubble.footer).toBeDefined();
+      expect(bytes(bubble)).toBeLessThanOrEqual(BUBBLE_LIMIT);
+    }
+    const omittedSlots = (bubble: FlexBubble) =>
+      omitted(boxOf(bubble.body).contents.flatMap(textsOf), '勤務枠');
+    expect(omittedSlots(withWeather[0] as FlexBubble)).toBeGreaterThanOrEqual(
+      omittedSlots(without[0] as FlexBubble),
+    );
+  });
+
+  it('天気付きの7枚でもカルーセル全体の上限に収まり、最長の名称でも1枠は表示する', () => {
+    const longName = (index: number) => `あ`.repeat(400) + index;
+    const shifts = WEEK.map((date) => slot(members(1, longName), { date, name: 'い'.repeat(400) }));
+    const message = renderWithWeather(shifts, days, WEEK);
+
+    expect(bytes(message)).toBeLessThanOrEqual(CAROUSEL_LIMIT);
+    for (const bubble of bubblesOf(message)) {
+      expect(bytes(bubble)).toBeLessThanOrEqual(BUBBLE_LIMIT);
+      expect(boxOf(bubble.body).contents.length).toBeGreaterThan(0);
+    }
+    expect(bytes(renderWithWeather(crowded, days, WEEK))).toBeLessThanOrEqual(CAROUSEL_LIMIT);
   });
 });

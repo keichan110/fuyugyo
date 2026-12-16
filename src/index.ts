@@ -94,9 +94,13 @@ function scheduled(
   ctx: ExecutionContext,
 ): Promise<void> {
   const db = createDb(env.DB);
+  const context = {
+    lineAccessToken: env.LINE_MESSAGING_CHANNEL_ACCESS_TOKEN,
+    liffUrl: env.LINE_LIFF_URL,
+  };
   const task = Promise.allSettled(
     selectDueJobs(controller.scheduledTime).map((payload) =>
-      runScheduledJob(db, payload).catch((error: unknown) => {
+      runScheduledJob(db, payload, context).catch((error: unknown) => {
         console.error(`[scheduler] job failed: ${payload.jobId}`, error);
         captureException(error, { tags: { jobId: payload.jobId } });
       }),

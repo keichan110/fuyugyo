@@ -324,6 +324,19 @@ describe('勤務日カードの構造', () => {
 
     expect(reply).toEqual([emptyGuide('11/28（土）〜12/4（金）')]);
   });
+
+  it('全日勤務なしなら天気があっても案内1件にする', () => {
+    const reply = renderScheduleMessage({
+      label: '全体の勤務予定',
+      dates: WEEK,
+      shifts: [],
+      instructorId: null,
+      weather: [summary('2026-11-28')],
+      guide: GUIDE,
+    });
+
+    expect(reply).toEqual([emptyGuide('11/28（土）〜12/4（金）')]);
+  });
 });
 
 describe('勤務日カードのサイズ上限', () => {

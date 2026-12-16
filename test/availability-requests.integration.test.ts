@@ -73,6 +73,7 @@ async function getRequest(token: string, departmentCode: DepartmentCode) {
 }
 
 beforeEach(async () => {
+  fixDate('2027-01-01T10:00:00+09:00');
   await db.delete(notifications);
   await db.delete(availabilityRequests);
   await db.delete(instructorAvailabilities);
@@ -85,6 +86,10 @@ beforeEach(async () => {
   await db.delete(instructors);
 });
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 /** 依頼の終了判定が実行日に左右されないよう、Date だけを指定の日時に固定する。 */
 function fixDate(iso: string) {
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -92,14 +97,6 @@ function fixDate(iso: string) {
 }
 
 describe('/api/availability-requests', () => {
-  beforeEach(() => {
-    fixDate('2027-01-01T10:00:00+09:00');
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
   it('未認証は401、MEMBER は参照・保存・取り下げのいずれも403', async () => {
     const member = await seedToken('MEMBER');
     const path = '/api/availability-requests?departmentCode=ski';
@@ -595,10 +592,6 @@ async function listAs(userId: string) {
 }
 
 describe('回答依頼の作成通知', () => {
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
   it('AC-1: 回答済みを含む対象ユーザーへ未読の作成通知を1件ずつ送り、対象外には送らない', async () => {
     const token = await seedToken('MANAGER');
     const answered = await seedMember({});
@@ -972,14 +965,6 @@ describe('GET /api/availability-requests/me', () => {
     expect(response.status).toBe(200);
     return myAvailabilityRequestsResponseSchema.parse(await response.json());
   }
-
-  beforeEach(() => {
-    fixDate('2027-01-01T10:00:00+09:00');
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-  });
 
   async function seedRequests() {
     const manager = await seedToken('MANAGER');

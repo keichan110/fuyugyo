@@ -51,7 +51,7 @@ Sentry 管理画面での設定が必要。Sentry プロジェクトで以下を
 
 ## 天気取得の定期実行監視（Cron Monitor）
 
-Cron Trigger は毎時23分の1本だけで、`scheduled` が予定時刻の JST の時から実行するジョブを選ぶ（`src/server/scheduler.ts`）。ジョブごとに `captureCheckIn` で開始時に `in_progress`、完了時に `ok` または `error` を送る。同じチェックイン ID で開始と完了を紐付ける。監視は最初のチェックインで作成され、以後もコードから設定を更新する。
+Cron Trigger は毎時23分の1本だけで、`scheduled` が予定時刻の JST の曜日と時から実行するジョブを選ぶ（`src/server/scheduler.ts`）。ジョブごとに `captureCheckIn` で開始時に `in_progress`、完了時に `ok` または `error` を送る。同じチェックイン ID で開始と完了を紐付ける。監視は最初のチェックインで作成され、以後もコードから設定を更新する。
 
 ### スケジュール
 
@@ -63,6 +63,8 @@ Worker と Sentry のスケジュールは別々に持つ。Sentry はジョブ�
 | `weather-fetch` の実行時刻                  | JST 1・4・7・10・13・16・19・22時 | 予定時刻の JST の時で選ぶ。JST 0時は対象外                           |
 | `availability-request-reminders` の実行時刻 | JST 0時台                         | 回答依頼の催促。日付が変わった直後に判定する                         |
 | `notification-retention` の実行時刻         | JST 3時台                         | 作成から90日を過ぎた通知の削除。毎日1回                              |
+| `weekly-line-schedule` の実行時刻           | JST 木曜19時台                    | 週末からの勤務予定の LINE 配信                                       |
+| Sentry の `weekly-line-schedule`            | `23 10 * * 4`（UTC）              | 上の JST 木曜19時を UTC に直した値（UTC 木曜10時）                   |
 | Sentry の `availability-request-reminders`  | `23 15 * * *`（UTC）              | 上の JST 0時を UTC に直した値（UTC 15時）                            |
 | Sentry の `notification-retention`          | `23 18 * * *`（UTC）              | 上の JST 3時を UTC に直した値（UTC 18時）                            |
 | Sentry の `weather-fetch`                   | `23 1-23/3 * * *`（UTC）          | 上の JST 8時刻を UTC に直した値（UTC 16・19・22・1・4・7・10・13時） |

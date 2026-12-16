@@ -46,7 +46,63 @@ function render(
   shifts: PublishedShift[],
   { dates = ['2026-11-28'], instructorId = null }: Partial<RenderOptions> = {},
 ): LineMessage {
-  return renderScheduleMessage({ label: '全体の勤務予定', dates, shifts, instructorId });
+  return renderScheduleMessage({
+    label: '全体の勤務予定',
+    dates,
+    shifts,
+    instructorId,
+    guide: GUIDE,
+  })[0];
+}
+
+/** 案内の入力。12/24（木）19:30（日本時間）に生成した返信 */
+const GUIDE = {
+  generatedAt: new Date('2026-12-24T10:30:00.000Z'),
+  liffUrl: 'https://liff.line.me/1234567890-AbcdEfgh',
+  date: '2026-12-24',
+};
+
+/** 日付カードがない場合の、期待する案内の吹き出し */
+function emptyGuide(period: string) {
+  const text = { type: 'text', size: 'sm', color: '#425567', wrap: true };
+  return {
+    type: 'flex',
+    altText: '12/24（木）19:30時点の予定です',
+    contents: {
+      type: 'bubble',
+      size: 'mega',
+      body: {
+        type: 'box',
+        layout: 'vertical',
+        paddingAll: '16px',
+        spacing: 'md',
+        contents: [
+          {
+            type: 'text',
+            text: '全体の勤務予定',
+            size: 'md',
+            weight: 'bold',
+            color: '#17354A',
+            wrap: true,
+          },
+          { ...text, text: period },
+          { ...text, text: 'この期間の勤務予定はありません。' },
+          { ...text, text: '12/24（木）19:30時点の予定です。' },
+          {
+            type: 'button',
+            style: 'primary',
+            color: '#17455C',
+            height: 'sm',
+            action: {
+              type: 'uri',
+              label: '最新の予定を見る',
+              uri: 'https://liff.line.me/1234567890-AbcdEfgh/shifts?date=2026-12-24',
+            },
+          },
+        ],
+      },
+    },
+  };
 }
 
 type RenderOptions = { dates: [string, ...string[]]; instructorId: string | null };
@@ -243,11 +299,12 @@ describe('勤務日カードの構造', () => {
   });
 
   it('返信ラベルを差し替えられる', () => {
-    const message = renderScheduleMessage({
+    const [message] = renderScheduleMessage({
       label: '直近の勤務予定',
       dates: ['2026-11-28'],
       shifts: [slot(members(1))],
       instructorId: null,
+      guide: GUIDE,
     });
 
     expect(message).toMatchObject({
@@ -256,11 +313,16 @@ describe('勤務日カードの構造', () => {
     expect(textsOf(boxOf(firstBubble(message).header))).toEqual(['直近の勤務予定', '11/28（土）']);
   });
 
-  it('全日とも勤務がなければテキスト1件にする', () => {
-    expect(render([], { dates: WEEK })).toEqual({
-      type: 'text',
-      text: '全体の勤務予定（11/28（土）〜12/4（金））\nこの期間の勤務予定はありません。',
+  it('全日とも勤務がなければ、見出し・期間・文言・時点・ボタンの案内1件にする', () => {
+    const reply = renderScheduleMessage({
+      label: '全体の勤務予定',
+      dates: WEEK,
+      shifts: [],
+      instructorId: null,
+      guide: GUIDE,
     });
+
+    expect(reply).toEqual([emptyGuide('11/28（土）〜12/4（金）')]);
   });
 });
 
@@ -430,14 +492,11 @@ describe('見出しの日付の曜日の色', () => {
     expect(message.type === 'flex' ? message.altText : '').toBe(
       '全体の勤務予定（1/9（土）〜1/11（月））勤務予定のある日：1日',
     );
-    expect(render([], { dates: ['2027-01-09', '2027-01-11'] })).toEqual({
-      type: 'text',
-      text: '全体の勤務予定（1/9（土）〜1/11（月））\nこの期間の勤務予定はありません。',
-    });
+    expect(render([], { dates: ['2027-01-09', '2027-01-11'] })).toEqual(
+      emptyGuide('1/9（土）〜1/11（月）'),
+    );
   });
 });
-
-const LINK_URI = 'https://app.example.com/shifts';
 
 function summary(date: string, overrides: Partial<DaySummary> = {}): DaySummary {
   return {
@@ -462,12 +521,13 @@ function renderWithWeather(
     dates,
     shifts,
     instructorId: null,
-    weather: { days, linkUri: LINK_URI },
-  });
+    weather: days,
+    guide: GUIDE,
+  })[0];
 }
 
 describe('天気フッター付きの勤務日カード', () => {
-  it('参照 JSON と同じ構造のフッターを本文の下に付け、タップでシフト表を開く', () => {
+  it('参照 JSON と同じ構造の、タップ動作のないフッターを本文の下に付ける', () => {
     const message = renderWithWeather(
       [slot(members(2), { date: '2027-01-09' })],
       [summary('2027-01-09')],
@@ -480,7 +540,6 @@ describe('天気フッター付きの勤務日カード', () => {
       paddingAll: '12px',
       paddingStart: '16px',
       backgroundColor: '#F4F7FA',
-      action: { type: 'uri', uri: LINK_URI },
       contents: [
         {
           type: 'box',

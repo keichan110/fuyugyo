@@ -35,20 +35,25 @@ Webhook のデプロイとリッチメニューの公開（GitHub Actions の `P
 
 #### 共通
 
-- 対象は公開済みで担当者がいる勤務枠。範囲はロールを問わず Web の MEMBER と同じ。備考・連絡先・Web へのリンクは含めない。
+- 対象は公開済みで担当者がいる勤務枠。範囲はロールを問わず Web の MEMBER と同じ。備考・連絡先は含めない。Web へのリンクは、下記の案内のボタン 1 つだけを置く。
+- 返信は、日付カードのカルーセルと、その直後の案内の吹き出し（Flex Message）の 2 件。1 回の Reply API で送る。
+- 案内は「12/24（木）19:30時点の予定です。」（返信を作った日本時間）と、ボタン「最新の予定を見る」。代替テキストは「12/24（木）19:30時点の予定です」。
+- ボタンは LIFF URL でアプリの `/shifts?date=<日付>` を LINE 内で開く（[LIFF の設定](#liff-の設定)）。`LINE_LIFF_URL` が未設定か不正な環境では時点までを返信し、`[line-webhook] schedule link unavailable` と `liff_url` だけを記録する。
 - 1日1枚のカードを日付順に送る。カードの小ラベルは返信の種類を示し、トーク一覧の代替テキストには返信の種類・期間・勤務予定のある日数を表示する。
 - 勤務枠は、スキー・スノーボードの順、部門内の種別表示順、種別名の順。担当者は資格順・かな順で、本人の名前だけを太字にする。
 - カード1枚の JSON は UTF-8 で 7,000 バイト以内（LINE のカルーセルの上限 50 KB に収める）。入りきらない場合は、表示順に「ほかN名」「ほかN勤務枠」で省略する。本人が省略される側にいる場合は表示されない。極端に長い名称は「…」で短縮する。
 
 #### 全体の勤務予定
 
-- 日本時間の今日を含む7日間の勤務枠を、7枚のカードにする。勤務がない日のカードには「この日の勤務予定はありません。」と表示する。7日間すべてに勤務がなければ、テキスト1件で知らせる。
+- 日本時間の今日を含む7日間の勤務枠を、7枚のカードにする。勤務がない日のカードには「この日の勤務予定はありません。」と表示する。7日間すべてに勤務も天気もなければ、見出し・期間・「この期間の勤務予定はありません。」・時点・ボタンをまとめた案内 1 件を返す。
+- ボタンの日付は期間の開始日。
 
 #### 直近の勤務予定
 
 - 日本時間の今日以降で本人が担当する公開済みの勤務枠を、日付と表示順に3枠まで選び、その日付だけをカードにする（最大3枚）。同じ日に複数の枠があれば3枚より少なくなる。今日の枠は終了時刻を過ぎていても含み、未来側の期限はない。
 - 選んだ日のカードには、他の担当者だけの枠を含むその日のすべての勤務枠を表示する（上記のサイズ上限は適用する）。
-- 対象の勤務がなければ「今後の勤務予定はありません」、インストラクターに未紐付けなら「インストラクター情報が紐付いていないため、勤務予定を確認できません。」のテキスト1件を返す。
+- 対象の勤務がなければ「今後の勤務予定はありません」、インストラクターに未紐付けなら「インストラクター情報が紐付いていないため、勤務予定を確認できません。」の文言に時点とボタンを添えた案内 1 件を返す。
+- ボタンの日付は、直近の勤務日ではなく返信を作った日（日本時間）。
 
 ### お知らせの返信内容
 
@@ -78,6 +83,17 @@ Webhook のデプロイとリッチメニューの公開（GitHub Actions の `P
 | `LINE_MESSAGING_CHANNEL_SECRET`       | Secret   | Messaging API チャネルの「チャネル基本設定」のシークレット      |
 | `LINE_MESSAGING_CHANNEL_ACCESS_TOKEN` | Secret   | Messaging API チャネルの「Messaging API設定」のアクセストークン |
 
+勤務予定のボタンには、Worker の Variable `LINE_LIFF_URL`（`https://liff.line.me/{LIFF ID}`）も使う。本番は Release ワークフローが GitHub の `LINE_LIFF_URL` を形式検証して渡す。値は[リッチメニュー](line-rich-menu.md#事前準備)と同じにする。
+
+## LIFF の設定
+
+LINE Developers コンソールの対象の LIFF アプリが、次の構成であることを前提にする。
+
+- エンドポイント URL はアプリのルート（`APP_URL` の `/`）。
+- LIFF URL に付けたパスとクエリは、エンドポイント URL に連結する（`liff.getContext().permanentLinkPattern` が `concat`）。
+
+LIFF URL から開いた画面は、ルーターを起動する前に `@line/liff` で初期化して指定のパスと日付を復元し、その後は通常の LINE Login を使う。初期化に失敗した場合は、エラーと再読み込みの案内を表示する。LIFF ID は公開設定 API（`/api/liff/config`）が返す。
+
 Messaging API チャネルと LINE Login チャネルは、同じプロバイダーに別々のチャネルとして作る。LINE ユーザー ID はプロバイダーごとに異なるため、別のプロバイダーでは送信者をユーザーと照合できない。
 
 LINE Login の `LINE_CHANNEL_ID`・`LINE_CHANNEL_SECRET` と、Messaging API の認証情報は流用しない。LINE Login の値を使うと署名検証に失敗する。秘密情報は `wrangler.toml` やリポジトリのファイルに書かない。
@@ -91,7 +107,7 @@ LINE Login の `LINE_CHANNEL_ID`・`LINE_CHANNEL_SECRET` と、Messaging API の
 ```ts
 import { renderScheduleMessage } from './src/features/line-webhook/schedule-message';
 
-const message = renderScheduleMessage({
+const messages = renderScheduleMessage({
   label: '全体の勤務予定',
   dates: ['2026-11-28', '2026-11-29'],
   shifts: [
@@ -106,8 +122,13 @@ const message = renderScheduleMessage({
     },
   ],
   instructorId: 'b',
+  guide: {
+    generatedAt: new Date(),
+    liffUrl: 'https://liff.line.me/<LIFF ID>',
+    date: '2026-11-28',
+  },
 });
-console.log(JSON.stringify({ messages: [message] }, null, 2));
+console.log(JSON.stringify({ messages }, null, 2));
 ```
 
 ```bash
@@ -123,7 +144,7 @@ curl -i -X POST https://api.line.me/v2/bot/message/validate/reply \
   --data @line-message-sample.json
 ```
 
-`line-message-sample.json` の `messages[0].contents` を [Flex Message Simulator](https://developers.line.biz/flex-simulator/) に貼り付け、小ラベル、日付の見出し、部門ラベルの配色、区切り線、本人の太字を確認する。直近の勤務予定は `label` を `直近の勤務予定`、`dates` を本人の勤務がある日だけにする。長い名前や多人数の表示は、サンプルの値を変えて確認する。確認後は 2 つの一時ファイルを削除する。
+`line-message-sample.json` の `messages[0].contents`（カード）と `messages[1].contents`（案内）を [Flex Message Simulator](https://developers.line.biz/flex-simulator/) に貼り付け、小ラベル、日付の見出し、部門ラベルの配色、区切り線、本人の太字を確認する。直近の勤務予定は `label` を `直近の勤務予定`、`dates` を本人の勤務がある日だけにする。長い名前や多人数の表示は、サンプルの値を変えて確認する。確認後は 2 つの一時ファイルを削除する。
 
 ### お知らせの返信を確認する
 
@@ -183,6 +204,9 @@ migrations_dir = "drizzle"
 
 [observability]
 enabled = true
+
+[vars]
+LINE_LIFF_URL = "<検証用の LIFF URL>"
 ```
 
 この Worker は Webhook の確認専用で、画面やログインは動作しない。以降のコマンドには必ず `--config wrangler.line-verify.toml` を付ける。
@@ -239,20 +263,20 @@ pnpm exec wrangler d1 execute fuyugyo-line-verify --remote --file line-verify-se
 
 ## 4. 個人トークで実機確認する
 
-1. リッチメニュー下段の左を押す。トークに発言が表示されず、7枚のカードが 1 回だけ届くことを確認する。
+1. リッチメニュー下段の左を押す。トークに発言が表示されず、7枚のカードと案内の吹き出しが 1 回だけ届くことを確認する。
 2. 今日のカードで本人の名前だけが太字になり、下書きの日は勤務予定なし、6日後はスノーボードの勤務が表示されることを確認する。
 3. 長い名前が折り返されること、カードを横にスワイプできること、トーク一覧に返信の種類と期間が表示されることを確認する。
-4. リッチメニュー下段の中央を押す。トークに送信テキストが表示されず、小ラベルが「直近の勤務予定」のカードが 1 回だけ届くことを確認する。
+4. リッチメニュー下段の中央を押す。トークに送信テキストが表示されず、小ラベルが「直近の勤務予定」のカードと案内の吹き出しが 1 回だけ届くことを確認する。
 5. カードは今日と10日後の日付の2枚で、下書きの日と本人の勤務がない6日後は含まれないことを確認する。今日のカードには同僚も表示され、本人の名前だけが太字になること、トーク一覧に返信の種類・期間・勤務予定のある日数が表示されることを確認する。
 6. テキストやスタンプを送り、返信がないことを確認する。上段のタップでは、引き続き LIFF が開くことを確認する。
-7. 勤務がない状態を確認する。次のコマンドで下書きに戻して左と中央を押し、それぞれテキストが 1 件届くことを確認する。
+7. 勤務がない状態を確認する。次のコマンドで下書きに戻して左と中央を押し、それぞれ案内の吹き出しが 1 件届くことを確認する（天気は登録しないため、全体もカードなしになる）。
 
    ```bash
    pnpm exec wrangler d1 execute fuyugyo-line-verify --remote --config wrangler.line-verify.toml \
      --command "UPDATE shifts SET status = 'DRAFT'"
    ```
 
-8. 未紐付けの状態を確認する。次のコマンドで紐付けを外して中央を押し、紐付けがないことを知らせるテキストが届くことを確認する（SQL での変更ではリッチメニューは切り替わらない）。
+8. 未紐付けの状態を確認する。次のコマンドで紐付けを外して中央を押し、紐付けがないことを知らせる案内が届くことを確認する（SQL での変更ではリッチメニューは切り替わらない）。
 
    ```bash
    pnpm exec wrangler d1 execute fuyugyo-line-verify --remote --config wrangler.line-verify.toml \
@@ -311,3 +335,13 @@ pnpm exec wrangler d1 execute fuyugyo-line-verify --remote --file line-verify-se
 2. `wrangler.line-verify.toml`、`line-verify-seed.sql`、`line-verify-notifications.sql` を削除する。
 
 参考: [Webhook の署名を検証する](https://developers.line.biz/ja/docs/messaging-api/verify-webhook-signature/)、[応答メッセージを送る](https://developers.line.biz/ja/reference/messaging-api/#send-reply-message)、[応答メッセージの検証](https://developers.line.biz/ja/reference/messaging-api/#validate-message-objects-of-reply-message)、[Webhook の受信と再配信](https://developers.line.biz/en/docs/messaging-api/receiving-messages/)。
+
+## 5. 案内のボタンを実機確認する
+
+LINE Login と画面が動く環境（`APP_URL` と LIFF を設定した Worker）で確認する。上の検証用 Worker は画面を持たないため対象外。
+
+1. 全体の勤務予定のボタンは開始日、直近の勤務予定のボタンは返信した日のシフト表が LINE 内で開くことを確認する。
+2. ログイン済みと未ログインの両方で、同じ日付が開くことを確認する。
+3. トークに残った返信を別の日に押し、同じ日付の最新の内容が表示されることを確認する。
+4. PC で開いて手動でログインした場合も、同じ日付が開くことを確認する。
+5. カードの天気欄をタップしても何も起きないことを確認する。

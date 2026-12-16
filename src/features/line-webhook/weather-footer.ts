@@ -70,10 +70,9 @@ function buildDetailText(text: string): FlexComponent {
  * 1行目は天気の絵文字と気温、2行目は降水量と最大風速で、値のない項目と空の行は省く。
  *
  * @param day - 日別サマリー
- * @param linkUri - フッターをタップしたときに開く URL（アプリのシフト表）
  * @returns フッター。表示できる値が1つもなければ null
  */
-export function buildWeatherFooter(day: DaySummary, linkUri: string): FlexBox | null {
+export function buildWeatherFooter(day: DaySummary): FlexBox | null {
   const summaryItems = [buildConditionText(day), buildTemperatureText(day)].filter(
     (item) => item !== null,
   );
@@ -106,7 +105,6 @@ export function buildWeatherFooter(day: DaySummary, linkUri: string): FlexBox | 
     paddingAll: '12px',
     paddingStart: '16px',
     backgroundColor: FOOTER_BACKGROUND_COLOR,
-    action: { type: 'uri', uri: linkUri },
     contents: rows,
   };
 }

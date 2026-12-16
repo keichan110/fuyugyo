@@ -13,7 +13,7 @@ import { useBlocker } from '@tanstack/react-router';
 
 import 'dayjs/locale/ja';
 
-import { ErrorAlert, WarningAlert } from '@/components/AppAlert';
+import { ErrorAlert } from '@/components/AppAlert';
 import { AppButton } from '@/components/AppButton';
 import { UnsavedChangesBar } from '@/components/UnsavedChangesBar';
 import { MyAvailabilityRequests } from '@/features/availability-requests/components/MyAvailabilityRequests';
@@ -25,7 +25,6 @@ import {
   applyBulkAvailability,
   buildAvailabilityChanges,
   getDateEditability,
-  listUnfilledDates,
   stageAvailability,
   type StagedAvailability,
 } from '../editor';
@@ -88,11 +87,6 @@ export function AvailabilityCalendar({ initialMonth }: { initialMonth?: string }
   const getValue = useCallback(
     (date: string): StagedAvailability | undefined => staged.get(date) ?? saved.get(date),
     [staged, saved],
-  );
-  // 入力可能（過去日・公開済みシフト日・入力期間外を除く）なのに申告がない日。未保存の編集も申告済みとして扱う。
-  const unfilledDates = useMemo(
-    () => listUnfilledDates({ month, today: scheduleToday(), lockedDates, getCurrent: getValue }),
-    [month, lockedDates, getValue],
   );
   const fillAvailable = (dates: readonly string[]) =>
     setStaged((current) => applyBulkAvailability(current, dates, 'AVAILABLE', getValue));
@@ -173,21 +167,6 @@ export function AvailabilityCalendar({ initialMonth }: { initialMonth?: string }
             onEditDate={setEditingDate}
             onOpenBulk={() => setBulkOpened(true)}
           />
-        )}
-        {/* 表示月の依頼があるときは依頼カードで案内するため、月全体の警告は依頼がない月だけに出す */}
-        {requests && monthRequests.length === 0 && progressReady && unfilledDates.length > 0 && (
-          <WarningAlert>
-            <Stack gap="xs" align="flex-start">
-              <Text size="sm">
-                入力できる日のうち {unfilledDates.length}
-                日が未入力です。未入力の日も自動配置の対象になります。
-              </Text>
-              <Text size="sm">予定が決まっていない日は要調整にしてください。</Text>
-              <AppButton intent="secondary" size="xs" onClick={() => fillAvailable(unfilledDates)}>
-                未入力の日を勤務可にする
-              </AppButton>
-            </Stack>
-          </WarningAlert>
         )}
       </Stack>
 

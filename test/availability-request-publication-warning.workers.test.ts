@@ -16,16 +16,16 @@ const request: AvailabilityRequest = {
 const jst = (date: string) => new Date(`${date}T10:00:00+09:00`);
 
 describe('findPublicationConflict', () => {
-  it('対象期間に重なる新規公開日があり締切日より前なら依頼を返す', () => {
+  it('対象期間に重なる新規公開日があり締切日以前なら依頼を返す', () => {
     expect(findPublicationConflict(request, ['2027-01-20'], jst('2027-01-04'))).toBe(request);
     expect(findPublicationConflict(request, ['2027-01-10'], jst('2027-01-01'))).toBe(request);
+    expect(findPublicationConflict(request, ['2027-01-12'], jst('2027-01-05'))).toBe(request);
   });
 
   it.each([
     ['期間と重ならない', ['2027-01-09', '2027-01-21'], '2027-01-04'],
     ['新規公開日がない（公開取り消しのみ）', [], '2027-01-04'],
-    ['締切当日', ['2027-01-12'], '2027-01-05'],
-    ['締切後', ['2027-01-12'], '2027-01-06'],
+    ['締切翌日', ['2027-01-12'], '2027-01-06'],
   ])('警告しない: %s', (_name, dates, today) => {
     expect(findPublicationConflict(request, dates, jst(today))).toBeNull();
   });
@@ -36,9 +36,9 @@ describe('findPublicationConflict', () => {
   });
 
   it('日本時間で今日を判定する', () => {
-    // UTC では 2027-01-04 だが日本時間は締切当日の 2027-01-05 になる
+    // UTC では 2027-01-05 だが日本時間は締切翌日の 2027-01-06 になる
     expect(
-      findPublicationConflict(request, ['2027-01-12'], new Date('2027-01-04T16:00:00Z')),
+      findPublicationConflict(request, ['2027-01-12'], new Date('2027-01-05T16:00:00Z')),
     ).toBeNull();
   });
 });

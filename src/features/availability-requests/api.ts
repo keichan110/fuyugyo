@@ -7,6 +7,7 @@ import { activeDepartmentMember } from '@/features/availabilities/answer-status/
 import { departmentCodeSchema, type DepartmentCode } from '@/features/departments/schema';
 import { buildNotificationStatements } from '@/features/notifications/api';
 import { formatDate, parseDate } from '@/lib/date';
+import { scheduleToday } from '@/lib/schedule-date-range';
 import { createDb, type Database } from '@/server/db/client';
 import {
   availabilityRequests,
@@ -23,6 +24,7 @@ import {
   availabilityRequestReplaceKey,
   buildAvailabilityRequestNotification,
 } from './notifications';
+import { isRequestEnded } from './request-dates';
 import {
   availabilityRequestQuerySchema,
   saveAvailabilityRequestSchema,
@@ -65,6 +67,7 @@ async function loadNotificationRecipients(
 export const availabilityRequestsRoute = new Hono<{ Bindings: Env; Variables: AuthVariables }>()
   /**
    * 本人が対象の部門の回答依頼を部門コード順に返す（ロール不問）。
+   * 日本時間で対象終了日の翌日以降の依頼は含めない。
    * 認証済み userId から、有効なユーザー・連携中の ACTIVE インストラクター・部門資格をたどる。
    * 未連携・対象外なら空配列。対象を指定するクエリは解釈しない。
    */
@@ -97,16 +100,19 @@ export const availabilityRequestsRoute = new Hono<{ Bindings: Env; Variables: Au
         ),
       )
       .orderBy(asc(availabilityRequests.departmentCode));
+    const today = scheduleToday();
     return c.json(
-      rows.map((row) => ({
-        departmentCode: departmentCodeSchema.parse(row.departmentCode),
-        startDate: formatDate(row.startDate),
-        endDate: formatDate(row.endDate),
-        deadlineDate: formatDate(row.deadlineDate),
-      })),
+      rows
+        .map((row) => ({
+          departmentCode: departmentCodeSchema.parse(row.departmentCode),
+          startDate: formatDate(row.startDate),
+          endDate: formatDate(row.endDate),
+          deadlineDate: formatDate(row.deadlineDate),
+        }))
+        .filter((request) => !isRequestEnded(request.endDate, today)),
     );
   })
-  /** 部門の回答依頼を返す。未設定なら null。 */
+  /** 部門の回答依頼を返す。未設定、または日本時間で対象終了日を過ぎていれば null。 */
   .get('/', requireAuth, requireRole('MANAGER'), async (c) => {
     const query = availabilityRequestQuerySchema.safeParse({
       departmentCode: c.req.query('departmentCode'),
@@ -119,7 +125,10 @@ export const availabilityRequestsRoute = new Hono<{ Bindings: Env; Variables: Au
       .select()
       .from(availabilityRequests)
       .where(eq(availabilityRequests.departmentCode, query.data.departmentCode));
-    return c.json({ request: row ? toResponse(row) : null });
+    const request = row ? toResponse(row) : null;
+    return c.json({
+      request: request && !isRequestEnded(request.endDate, scheduleToday()) ? request : null,
+    });
   })
   /** 部門の回答依頼を設定する。既存があれば新しい ID で原子的に上書きする。 */
   .put(

@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import {
   buildDayAriaLabel,
   getRequestedJoins,
-  isDeadlinePassed,
   listRequestedDates,
 } from '../src/features/availabilities/request-period';
 
@@ -62,13 +61,6 @@ describe('getRequestedJoins', () => {
       left: false,
       right: false,
     });
-  });
-});
-
-describe('isDeadlinePassed', () => {
-  it('締切当日は受付中、翌日から締切済み', () => {
-    expect(isDeadlinePassed('2026-01-15', '2026-01-15')).toBe(false);
-    expect(isDeadlinePassed('2026-01-15', '2026-01-16')).toBe(true);
   });
 });
 

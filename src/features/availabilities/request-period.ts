@@ -47,15 +47,6 @@ export function getRequestedJoins(
 }
 
 /**
- * 日本時間で締切日の翌日以降かを返す。締切当日は受付中として扱う。
- * @param deadlineDate - 回答締切日（YYYY-MM-DD）
- * @param today - 日本時間の今日（YYYY-MM-DD）
- */
-export function isDeadlinePassed(deadlineDate: string, today: string): boolean {
-  return today > deadlineDate;
-}
-
-/**
  * 日付ボタンのアクセシブルな名前を、日付・編集不可の理由・対象日の順に組み立てる。
  * @param dateLabel - 日付ラベル
  * @param lockReason - 既存の編集不可理由（なければ空文字）

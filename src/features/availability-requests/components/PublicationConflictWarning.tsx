@@ -8,7 +8,7 @@ import { useAvailabilityRequest } from '../queries';
 import { formatRequestDate } from './format';
 
 /**
- * 公開確認で、回答依頼の締切前に対象期間の日を公開しようとしていることを警告する。
+ * 公開確認で、回答依頼の締切日まで（当日を含む）に対象期間の日を公開しようとしていることを警告する。
  * 公開の操作自体は妨げない。
  *
  * @param props - 部門と新たに公開する日

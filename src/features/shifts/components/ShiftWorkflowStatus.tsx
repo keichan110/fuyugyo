@@ -17,6 +17,7 @@ import { AvailabilityStatusControl } from '@/features/availabilities/components/
 import { useAvailabilityStatus } from '@/features/availabilities/queries';
 import { AvailabilityRequestDialog } from '@/features/availability-requests/components/AvailabilityRequestDialog';
 import { useAvailabilityRequest } from '@/features/availability-requests/queries';
+import { isDeadlinePassed } from '@/features/availability-requests/request-dates';
 import { scheduleToday } from '@/lib/schedule-date-range';
 
 import { monthLastDate } from './shift-manager-utils';
@@ -133,17 +134,17 @@ export function ShiftWorkflowStatus({ controller, publicationProps }: Props) {
   );
 }
 
-/** 部門の回答依頼と、募集中の期間に対する回答状況を集計する。 */
+/** 部門の回答依頼と、依頼期間に対する回答状況を集計する。 */
 function useCollectProgress(departmentCode: Controller['departmentCode']) {
   const request = useAvailabilityRequest(departmentCode);
   const requestData = request.data?.request ?? null;
-  const expired = requestData !== null && scheduleToday() > requestData.deadlineDate;
-  // 募集中の依頼があるときだけ、依頼期間の回答状況を数える（空の期間ではクエリを実行しない）
-  const counting = requestData !== null && !expired;
+  const expired =
+    requestData !== null && isDeadlinePassed(requestData.deadlineDate, scheduleToday());
+  // 締切後も催促に使うため、依頼がある間は依頼期間の回答状況を数える（空の期間ではクエリを実行しない）
   const answerStatus = useAvailabilityStatus(
     departmentCode,
-    counting ? requestData.startDate : '',
-    counting ? requestData.endDate : '',
+    requestData?.startDate ?? '',
+    requestData?.endDate ?? '',
   );
 
   const answeredCount = answerStatus.data
@@ -166,7 +167,7 @@ function useCollectProgress(departmentCode: Controller['departmentCode']) {
     request,
     requestData,
     expired,
-    answerFailed: counting && answerStatus.isError,
+    answerFailed: requestData !== null && answerStatus.isError,
     unansweredCount,
     collect,
   };
@@ -349,19 +350,19 @@ function CollectStep({
     ? `${formatMonthDay(request.startDate)}〜${formatMonthDay(request.endDate)}`
     : `${Number(controller.month.slice(0, 4))}年${Number(controller.month.slice(5, 7))}月`;
 
+  const answered = answerFailed
+    ? '未回答の人数を取得できませんでした'
+    : unansweredCount === null
+      ? '未回答の人数を確認中'
+      : `未回答 ${unansweredCount}名`;
+
   let status: string;
   if (requestFailed) status = '回答依頼を取得できませんでした';
   else if (!requestLoaded) status = '読み込み中…';
   else if (!request) status = '募集していません';
-  else if (expired) status = `${periodLabel}・締切済み`;
-  else {
-    const answered = answerFailed
-      ? '未回答の人数を取得できませんでした'
-      : unansweredCount === null
-        ? '未回答の人数を確認中'
-        : `未回答 ${unansweredCount}名`;
+  else if (expired) status = `${periodLabel}・締切済み・${answered}`;
+  else
     status = `${periodLabel} を募集中・締切 ${formatMonthDay(request.deadlineDate)}・${answered}`;
-  }
 
   return (
     <Step

@@ -1,16 +1,16 @@
 import { Group, SimpleGrid, Stack, Text } from '@mantine/core';
 
 import { AppBadge } from '@/components/AppBadge';
-import { isDeadlinePassed } from '@/features/availabilities/request-period';
 import { DEPARTMENT_LABELS } from '@/features/departments/schema';
 
+import { isDeadlinePassed } from '../request-dates';
 import type { MyAvailabilityRequest } from '../schema';
 import { formatRequestDate } from './format';
 
 /**
  * シフト希望の入力画面に出す、本人が対象の部門別の回答依頼の一覧。
  * 部門ごとに対象期間と回答締切を示し、日本時間で締切日の翌日からは「締切済み」を付ける。
- * 設定が取り下げられるか上書きされるまで、対象期間の終了後も表示する。
+ * 対象期間の終了後の依頼は API が返さないため表示されない。
  *
  * @param props - 部門コード順の依頼と、日本時間の今日
  */

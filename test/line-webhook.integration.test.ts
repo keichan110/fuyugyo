@@ -3,6 +3,9 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
+import { buildWeatherFooter } from '../src/features/line-webhook/weather-footer';
+import { jstMidnightToUtc, summarizeDay, type StepRow } from '../src/features/weather/daily';
+import { WEATHER_POINT_ID, WEATHER_SOURCE } from '../src/features/weather/schema';
 import app from '../src/index';
 import { createDb } from '../src/server/db/client';
 import {
@@ -15,6 +18,8 @@ import {
   shifts,
   shiftTypes,
   users,
+  weatherPoints,
+  weatherSteps,
 } from '../src/server/db/schema';
 
 const SECRET = 'test-messaging-channel-secret';
@@ -66,6 +71,8 @@ beforeEach(async () => {
   await db.delete(users);
   await db.delete(instructors);
   await db.delete(shiftTypes);
+  // 予報地点を消すと時間別ステップも連鎖して消える
+  await db.delete(weatherPoints);
   await db.insert(users).values({ lineUserId: 'U-private', displayName: '返信対象' });
   vi.setSystemTime(NOW);
   fetchMock.mockImplementation(async () => Response.json({}));
@@ -752,6 +759,11 @@ function summarizeSlot(component: unknown): string {
   return `${label} / ${textSchema.parse(shiftType).text} / ${names}`;
 }
 
+/** 見出しの日付の文字列を取り出す。曜日に色を付けた日付は span をつなげる。 */
+function dateTextOf(heading: z.infer<typeof textSchema>): string {
+  return heading.text ?? heading.contents?.map((span) => span.text).join('') ?? '';
+}
+
 /** 返信されたカードを、日付と本文の要約にする。 */
 async function deliverSchedule(userId: string, createEvent = scheduleEvent) {
   await deliver([createEvent('a', userId)]);
@@ -764,7 +776,7 @@ async function deliverSchedule(userId: string, createEvent = scheduleEvent) {
       if (text.success) return [text.data.text];
       return boxSchema.safeParse(component).success ? [summarizeSlot(component)] : [];
     });
-    return [header.contents[1].text, ...lines];
+    return [dateTextOf(header.contents[1]), ...lines];
   });
   const labels = message.contents.contents.map(
     (bubble) => bubbleSchema.parse(bubble).header.contents[0].text,
@@ -905,7 +917,10 @@ describe('全体の勤務予定の内容', () => {
 
       expect(days[1]).toEqual(['11/29（日）', EMPTY_DAY]);
       expect(days[6]).toEqual(['12/4（金）', 'スノーボード / 一般レッスン / 本人 花子']);
-      expect(JSON.stringify(sentReplies())).not.toContain('"span"');
+      // 日付の曜日の色分け以外に、太字の span（本人の強調）がない
+      expect(JSON.stringify(sentReplies())).not.toMatch(
+        /"type":"span","text":"[^"]*","weight":"bold"/,
+      );
     },
   );
 
@@ -1142,6 +1157,226 @@ describe('直近の勤務予定の内容', () => {
     expect(sent[1]).toContain('reply-token-team');
     expect(sent[1]).toContain('全体の勤務予定');
   });
+});
+
+/** 勤務予定カードの天気フッター */
+describe('勤務予定カードの天気フッター', () => {
+  const APP_URL = 'https://app.example.com';
+  const SHIFTS_URL = `${APP_URL}/shifts`;
+
+  beforeEach(async () => {
+    const db = createDb(env.DB);
+    await db.insert(instructors).values([
+      {
+        id: 'i-self',
+        lastName: '本人',
+        firstName: '花子',
+        lastNameKana: 'ん',
+        firstNameKana: 'ん',
+      },
+      {
+        id: 'i-a',
+        lastName: '青木',
+        firstName: '一',
+        lastNameKana: 'あおき',
+        firstNameKana: 'はじめ',
+      },
+    ]);
+    await db.insert(shiftTypes).values({ id: 't-general', name: '一般レッスン' });
+    await db
+      .insert(departmentShiftTypes)
+      .values({ departmentCode: 'ski', shiftTypeId: 't-general', sortOrder: 1 });
+    await db
+      .insert(users)
+      .values({ lineUserId: 'U-self', displayName: '本人', instructorId: 'i-self' });
+    await db.insert(weatherPoints).values({
+      id: WEATHER_POINT_ID,
+      name: '中腹',
+      latitude: 36.1,
+      longitude: 137.5,
+      elevationM: 1500,
+    });
+  });
+
+  /** 集計に必要な時刻だけのステップ。D1 の変数の上限に収めるため、すべての時刻は入れない。 */
+  const SEED_HOURS = [3, 9, 10, 14, 15];
+
+  /**
+   * JST の指定日にステップを入れ、集計対象の行を返す。
+   * 値あり: 午前は雪・午後はくもり、気温は -8〜-2、降水量は4ステップで 4.0、最大風速は 7。
+   * 値なし（null）は全項目が欠けた日。
+   */
+  async function seedWeather(date: string, withValues = true): Promise<StepRow[]> {
+    const midnight = jstMidnightToUtc(date).getTime();
+    const rows: StepRow[] = SEED_HOURS.map((hour) => ({
+      time: new Date(midnight + hour * 3600_000),
+      stepHours: 1,
+      condition: withValues ? (hour < 8 ? 'clear' : hour < 13 ? 'snow' : 'cloudy') : null,
+      temperatureC: withValues ? (hour === 3 ? -8 : -2) : null,
+      precipitationMm: withValues && hour >= 8 ? 1 : null,
+      windSpeedMs: withValues ? (hour === 9 ? 7 : 3) : null,
+    }));
+    await createDb(env.DB)
+      .insert(weatherSteps)
+      .values(
+        rows.map((row) => ({
+          ...row,
+          pointId: WEATHER_POINT_ID,
+          source: WEATHER_SOURCE,
+          windDirectionDeg: null,
+          cloudCoverPct: null,
+          rawSymbol: null,
+          updatedAt: NOW,
+        })),
+      );
+    return rows;
+  }
+
+  /** 返信された各カードのフッター（なければ undefined）を日付順に返す。 */
+  function footersOf() {
+    const reply = z
+      .object({
+        messages: z.tuple([
+          z.object({
+            contents: z.object({
+              contents: z.array(z.object({ footer: z.unknown().optional() })),
+            }),
+          }),
+        ]),
+      })
+      .parse(sentReplies()[0]);
+    return reply.messages[0].contents.contents.map((bubble) => bubble.footer);
+  }
+
+  /** D1 に発行された天気の時間別ステップの読み取り回数を返す。 */
+  function weatherReads(prepare: { mock: { calls: unknown[][] } }): number {
+    return prepare.mock.calls.filter(([sql]) => String(sql).includes('"weather_steps"')).length;
+  }
+
+  it('全体の勤務予定は勤務のない日にも集計済みの天気フッターを付け、天気は1回の読み取りでまとめて取る', async () => {
+    await seedShift('2026-11-28', 'ski', 't-general', ['i-self']);
+    await seedShift('2026-12-01', 'ski', 't-general', ['i-a']);
+    await seedShift('2026-12-02', 'ski', 't-general', ['i-a']);
+    const saturday = await seedWeather('2026-11-28');
+    const sunday = await seedWeather('2026-11-29');
+    // 全項目が欠けた日と、予報のない日（12/2）にはフッターを付けない
+    await seedWeather('2026-12-01', false);
+    const prepare = vi.spyOn(env.DB, 'prepare');
+
+    await deliver([scheduleEvent('a', 'U-self')], { appUrl: APP_URL });
+
+    const footers = footersOf();
+    // 同じ予報に対して summarizeDay で集計した値と同じフッターになる
+    const expected = buildWeatherFooter(summarizeDay('2026-11-28', saturday), SHIFTS_URL);
+    expect(footers).toEqual([
+      expected,
+      buildWeatherFooter(summarizeDay('2026-11-29', sunday), SHIFTS_URL),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    expect(JSON.stringify(footers[0])).toContain('"text":"❄️→☁️"');
+    expect(JSON.stringify(footers[0])).toContain('"text":"降水量 4.0mm"');
+    expect(JSON.stringify(footers[0])).toContain('"text":"風速 7m/s"');
+    expect(JSON.stringify(footers[0])).toContain(`"action":{"type":"uri","uri":"${SHIFTS_URL}"}`);
+    expect(weatherReads(prepare)).toBe(1);
+    expect(errorLog).not.toHaveBeenCalled();
+  });
+
+  it('直近の勤務予定も勤務日の天気フッターを付け、フッターからシフト表を開く', async () => {
+    await seedShift('2026-11-28', 'ski', 't-general', ['i-self']);
+    await seedShift('2026-12-03', 'ski', 't-general', ['i-self']);
+    const saturday = await seedWeather('2026-11-28');
+    const thursday = await seedWeather('2026-12-03');
+    const prepare = vi.spyOn(env.DB, 'prepare');
+
+    await deliver([myScheduleEvent('a', 'U-self')], { appUrl: APP_URL });
+
+    expect(footersOf()).toEqual([
+      buildWeatherFooter(summarizeDay('2026-11-28', saturday), SHIFTS_URL),
+      buildWeatherFooter(summarizeDay('2026-12-03', thursday), SHIFTS_URL),
+    ]);
+    expect(weatherReads(prepare)).toBe(1);
+  });
+
+  it('APP_URL に基づく絶対 URL でシフト表を開く', async () => {
+    await seedShift('2026-11-28', 'ski', 't-general', ['i-self']);
+    await seedWeather('2026-11-28');
+
+    await deliver([myScheduleEvent('a', 'U-self')]);
+
+    expect(JSON.stringify(footersOf()[0])).toContain(
+      `"action":{"type":"uri","uri":"${DEFAULT_APP_URL}/shifts"}`,
+    );
+  });
+
+  it('予報地点が未登録なら、フッターなしで返す', async () => {
+    await seedShift('2026-11-28', 'ski', 't-general', ['i-self']);
+    await createDb(env.DB).delete(weatherPoints);
+
+    await deliver([myScheduleEvent('a', 'U-self')]);
+
+    expect(footersOf()).toEqual([undefined]);
+  });
+
+  it('全体の勤務予定は全日勤務なしでも予報があればカードを返す', async () => {
+    const weather = await seedWeather('2026-11-28');
+
+    await deliver([scheduleEvent('a', 'U-self')], { appUrl: APP_URL });
+
+    expect(footersOf()).toHaveLength(7);
+    expect(footersOf()[0]).toEqual(
+      buildWeatherFooter(summarizeDay('2026-11-28', weather), SHIFTS_URL),
+    );
+  });
+
+  it('直近の勤務予定は勤務日がなければ天気を読まない', async () => {
+    await seedWeather('2026-11-28');
+    const prepare = vi.spyOn(env.DB, 'prepare');
+
+    await deliver([myScheduleEvent('a', 'U-self')]);
+
+    expect(weatherReads(prepare)).toBe(0);
+    expect(sentReplies()).toHaveLength(1);
+  });
+
+  it.each([
+    ['全体の勤務予定', scheduleEvent, 'team-schedule'],
+    ['直近の勤務予定', myScheduleEvent, 'my-schedule'],
+  ])(
+    '%s は天気の読み取りに失敗しても、フッターなしの勤務予定を返し、警告を1件だけ残す',
+    async (_, createEvent, replyType) => {
+      await seedShift('2026-11-28', 'ski', 't-general', ['i-self']);
+      await seedWeather('2026-11-28');
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const prepare = env.DB.prepare.bind(env.DB);
+      vi.spyOn(env.DB, 'prepare').mockImplementation((sql) => {
+        if (sql.includes('"weather_steps"')) throw new Error('private-d1-error U-self');
+        return prepare(sql);
+      });
+
+      await deliver([createEvent('a', 'U-self')]);
+      const failed = JSON.stringify(sentReplies());
+
+      // 天気のデータがない通常の予報なしと同じカードになる
+      vi.restoreAllMocks();
+      vi.spyOn(console, 'error').mockImplementation(errorLog);
+      fetchMock.mockClear();
+      await createDb(env.DB).delete(weatherPoints);
+      await deliver([createEvent('b', 'U-self')]);
+      const normal = JSON.stringify(sentReplies()[0]).replace('reply-token-b', 'reply-token-a');
+
+      expect(failed).toBe(`[${normal}]`);
+      expect(warn.mock.calls).toEqual([
+        ['[line-webhook] weather unavailable', { kind: 'weather_error', replyType }],
+      ]);
+      expect(JSON.stringify(warn.mock.calls)).not.toMatch(/U-self|private-d1-error/);
+      expect(errorLog).not.toHaveBeenCalled();
+      expect(captureException).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('初回の友だち追加での使い方ガイドの返信', () => {

@@ -1,7 +1,8 @@
 import { and, desc, eq, gte, lt } from 'drizzle-orm';
 import { Hono } from 'hono';
 
-import { createDb } from '@/server/db/client';
+import { addDays } from '@/lib/date';
+import { createDb, type Database } from '@/server/db/client';
 import {
   weatherFetchLogs,
   weatherFetchState,
@@ -12,13 +13,73 @@ import { requireAuth, requireRole, type AuthVariables } from '@/server/middlewar
 import type { Env } from '@/server/types';
 import { jsonBody, queryParams } from '@/server/validate';
 
-import { jstDateString, jstMidnightToUtc, summarizeDay, type StepRow } from './daily';
+import {
+  jstDateString,
+  jstMidnightToUtc,
+  summarizeDay,
+  type DaySummary,
+  type StepRow,
+} from './daily';
 import {
   updateWeatherPointSchema,
   WEATHER_POINT_ID,
   WEATHER_SOURCE,
   weatherStepsQuerySchema,
 } from './schema';
+
+/** 日別サマリーの取得結果 */
+export type DailySummaries = {
+  /** 予報地点の ID */
+  pointId: string;
+  /** データのある日だけの日別サマリー（日付順） */
+  days: DaySummary[];
+};
+
+/**
+ * 予報地点の時間別ステップを読み、JST の日付ごとに集計する。
+ *
+ * @param db - Drizzle の DB クライアント
+ * @param range - 取得範囲（JST の日付）。`from` 以降を読み、`to` を指定したときはその日の終わりまで
+ * @returns 地点と日別サマリー。地点が未登録なら null
+ */
+export async function loadDailySummaries(
+  db: Database,
+  range: { from: string; to?: string },
+): Promise<DailySummaries | null> {
+  const [point] = await db
+    .select()
+    .from(weatherPoints)
+    .where(eq(weatherPoints.id, WEATHER_POINT_ID))
+    .limit(1);
+  if (!point) return null;
+
+  const rows = await db
+    .select()
+    .from(weatherSteps)
+    .where(
+      and(
+        eq(weatherSteps.pointId, point.id),
+        eq(weatherSteps.source, WEATHER_SOURCE),
+        gte(weatherSteps.time, jstMidnightToUtc(range.from)),
+        // 終了日の翌日 0:00（JST）を排他的な上限にする
+        range.to === undefined
+          ? undefined
+          : lt(weatherSteps.time, jstMidnightToUtc(addDays(range.to, 1))),
+      ),
+    )
+    .orderBy(weatherSteps.time);
+
+  // JST の日付ごとにまとめ、データのある日だけを集計する（rows は時刻順なので日付順になる）
+  const stepsByDate = new Map<string, StepRow[]>();
+  for (const row of rows) {
+    const date = jstDateString(row.time);
+    const steps = stepsByDate.get(date) ?? [];
+    steps.push(row);
+    stepsByDate.set(date, steps);
+  }
+  const days = [...stepsByDate.entries()].map(([date, steps]) => summarizeDay(date, steps));
+  return { pointId: point.id, days };
+}
 
 /**
  * 天気（予報地点・日別サマリー）の Hono ルート。
@@ -92,37 +153,11 @@ export const weatherRoute = new Hono<{
    */
   .get('/daily', requireAuth, async (c) => {
     const db = createDb(c.env.DB);
-    const [point] = await db
-      .select()
-      .from(weatherPoints)
-      .where(eq(weatherPoints.id, WEATHER_POINT_ID))
-      .limit(1);
-    if (!point) return c.json({ days: [], lastFetchedAt: null });
-
-    const todayStart = jstMidnightToUtc(jstDateString(new Date()));
-    const rows = await db
-      .select()
-      .from(weatherSteps)
-      .where(
-        and(
-          eq(weatherSteps.pointId, point.id),
-          eq(weatherSteps.source, WEATHER_SOURCE),
-          gte(weatherSteps.time, todayStart),
-        ),
-      )
-      .orderBy(weatherSteps.time);
-
-    // JST の日付ごとにまとめ、データのある日だけを集計する（rows は時刻順なので日付順になる）
-    const stepsByDate = new Map<string, StepRow[]>();
-    for (const row of rows) {
-      const date = jstDateString(row.time);
-      const steps = stepsByDate.get(date) ?? [];
-      steps.push(row);
-      stepsByDate.set(date, steps);
+    const summaries = await loadDailySummaries(db, { from: jstDateString(new Date()) });
+    if (!summaries || summaries.days.length === 0) {
+      return c.json({ days: [], lastFetchedAt: null });
     }
-    const days = [...stepsByDate.entries()].map(([date, steps]) => summarizeDay(date, steps));
-
-    if (days.length === 0) return c.json({ days: [], lastFetchedAt: null });
+    const { pointId, days } = summaries;
 
     // 最終取得時刻の2クエリは互いに独立なので並列に実行する
     const [[lastOk], [state]] = await Promise.all([
@@ -131,7 +166,7 @@ export const weatherRoute = new Hono<{
         .from(weatherFetchLogs)
         .where(
           and(
-            eq(weatherFetchLogs.pointId, point.id),
+            eq(weatherFetchLogs.pointId, pointId),
             eq(weatherFetchLogs.source, WEATHER_SOURCE),
             eq(weatherFetchLogs.ok, true),
           ),
@@ -142,10 +177,7 @@ export const weatherRoute = new Hono<{
         .select({ lastFetchedAt: weatherFetchState.lastFetchedAt })
         .from(weatherFetchState)
         .where(
-          and(
-            eq(weatherFetchState.pointId, point.id),
-            eq(weatherFetchState.source, WEATHER_SOURCE),
-          ),
+          and(eq(weatherFetchState.pointId, pointId), eq(weatherFetchState.source, WEATHER_SOURCE)),
         )
         .limit(1),
     ]);

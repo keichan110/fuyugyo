@@ -9,6 +9,7 @@ import type { LineMessage } from '@/server/line/message';
 import type { LineReplyUser } from '@/server/line/reply-user';
 
 import { renderScheduleMessage } from '../schedule-message';
+import { loadScheduleWeather } from '../schedule-weather/api';
 
 const UNLINKED_TEXT = 'インストラクター情報が紐付いていないため、勤務予定を確認できません。';
 const NO_UPCOMING_TEXT = '今後の勤務予定はありません';
@@ -18,12 +19,14 @@ const NO_UPCOMING_TEXT = '今後の勤務予定はありません';
  *
  * @param db - Drizzle の DB クライアント
  * @param user - 返信を許可されたユーザー。対象日の選定と本人の強調に使う
+ * @param appUrl - アプリのベース URL（`APP_URL`）。天気フッターのリンク先に使う
  * @param now - 当日の判定に使う現在日時
  * @returns 勤務日ごとのカード、または未紐付けか今後の勤務予定がないことを知らせるテキスト
  */
 export async function buildMyScheduleMessage(
   db: Database,
   user: LineReplyUser,
+  appUrl: string,
   now = new Date(),
 ): Promise<LineMessage> {
   const { instructorId } = user;
@@ -41,10 +44,11 @@ export async function buildMyScheduleMessage(
   );
   if (!first) return { type: 'text', text: NO_UPCOMING_TEXT };
 
-  return renderScheduleMessage({
-    label: '直近の勤務予定',
-    dates: [first, ...rest],
-    shifts,
-    instructorId,
+  const dates: [string, ...string[]] = [first, ...rest];
+  const weather = await loadScheduleWeather(db, {
+    replyType: 'my-schedule',
+    dates,
+    appUrl,
   });
+  return renderScheduleMessage({ label: '直近の勤務予定', dates, shifts, instructorId, weather });
 }

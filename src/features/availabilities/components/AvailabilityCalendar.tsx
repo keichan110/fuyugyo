@@ -31,6 +31,7 @@ import {
 } from '../editor';
 import { useMyAvailabilities, useUpdateMyAvailabilities } from '../queries';
 import { buildDayAriaLabel, getRequestedJoins, listRequestedDates } from '../request-period';
+import { getRequestProgress, listMonthRequests } from '../request-progress';
 import type { Availability } from '../schema';
 import { AvailabilityBulkModal } from './AvailabilityBulkModal';
 import classes from './AvailabilityCalendar.module.css';
@@ -64,6 +65,9 @@ export function AvailabilityCalendar({ initialMonth }: { initialMonth?: string }
     [availabilityQuery.data],
   );
   const requests = requestsQuery.isError ? undefined : requestsQuery.data;
+  const monthRequests = useMemo(() => listMonthRequests(requests ?? [], month), [requests, month]);
+  // 取得中・取得失敗の回答は古いか欠けているため、回答状況を確定して表示しない
+  const progressReady = availabilityQuery.isSuccess && !availabilityQuery.isFetching;
   const requestedDates = useMemo(
     () => listRequestedDates(requests ?? [], month),
     [requests, month],
@@ -90,6 +94,8 @@ export function AvailabilityCalendar({ initialMonth }: { initialMonth?: string }
     () => listUnfilledDates({ month, today: scheduleToday(), lockedDates, getCurrent: getValue }),
     [month, lockedDates, getValue],
   );
+  const fillAvailable = (dates: readonly string[]) =>
+    setStaged((current) => applyBulkAvailability(current, dates, 'AVAILABLE', getValue));
   const save = async () => {
     if (!hasChanges) return;
     await updateMutation.mutateAsync({ changes });
@@ -126,9 +132,26 @@ export function AvailabilityCalendar({ initialMonth }: { initialMonth?: string }
         </Stack>
         {availabilityQuery.isError && <ErrorAlert>{availabilityQuery.error.message}</ErrorAlert>}
         {requestsQuery.isError && <ErrorAlert>回答依頼の取得に失敗しました</ErrorAlert>}
-        {requests && requests.length > 0 && (
+        {monthRequests.length > 0 && (
           <Stack gap="xs">
-            <MyAvailabilityRequests requests={requests} today={scheduleToday()} />
+            <MyAvailabilityRequests
+              requests={monthRequests}
+              today={scheduleToday()}
+              month={month}
+              getProgress={(request) =>
+                progressReady
+                  ? getRequestProgress({
+                      request,
+                      month,
+                      today: scheduleToday(),
+                      lockedDates,
+                      saved,
+                      getCurrent: getValue,
+                    })
+                  : null
+              }
+              onFill={fillAvailable}
+            />
             <Group gap={6} wrap="nowrap">
               <span className={classes.legendSwatch} aria-hidden />
               <Text size="sm">回答依頼の対象日</Text>
@@ -151,7 +174,8 @@ export function AvailabilityCalendar({ initialMonth }: { initialMonth?: string }
             onOpenBulk={() => setBulkOpened(true)}
           />
         )}
-        {availabilityQuery.isSuccess && unfilledDates.length > 0 && (
+        {/* 表示月の依頼があるときは依頼カードで案内するため、月全体の警告は依頼がない月だけに出す */}
+        {requests && monthRequests.length === 0 && progressReady && unfilledDates.length > 0 && (
           <WarningAlert>
             <Stack gap="xs" align="flex-start">
               <Text size="sm">
@@ -159,15 +183,7 @@ export function AvailabilityCalendar({ initialMonth }: { initialMonth?: string }
                 日が未入力です。未入力の日も自動配置の対象になります。
               </Text>
               <Text size="sm">予定が決まっていない日は要調整にしてください。</Text>
-              <AppButton
-                intent="secondary"
-                size="xs"
-                onClick={() =>
-                  setStaged((current) =>
-                    applyBulkAvailability(current, unfilledDates, 'AVAILABLE', getValue),
-                  )
-                }
-              >
+              <AppButton intent="secondary" size="xs" onClick={() => fillAvailable(unfilledDates)}>
                 未入力の日を勤務可にする
               </AppButton>
             </Stack>

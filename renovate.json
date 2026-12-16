@@ -22,10 +22,10 @@
   },
   "packageRules": [
     {
-      "description": "本番依存の patch のみ自動マージする",
+      "description": "本番依存の minor と patch は自動マージする",
       "matchManagers": ["npm"],
       "matchDepTypes": ["dependencies"],
-      "matchUpdateTypes": ["patch"],
+      "matchUpdateTypes": ["minor", "patch"],
       "automerge": true
     },
     {
@@ -92,10 +92,9 @@
       "groupName": "Vitest {{depType}}"
     },
     {
-      "description": "0.x 系はグループから分離し、patch も含めて手動確認する",
+      "description": "0.x 系は minor でも破壊的変更を含みうるため、グループから分離して個別の PR にする",
       "matchManagers": ["npm"],
       "matchCurrentVersion": "<1.0.0",
-      "automerge": false,
       "groupName": null
     },
     {

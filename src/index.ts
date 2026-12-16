@@ -14,6 +14,7 @@ import { departmentShiftTypesRoute } from '@/features/department-shift-types/api
 import { healthRoute } from '@/features/health/api';
 import { instructorsRoute } from '@/features/instructors/api';
 import { invitationsRoute } from '@/features/invitations/api';
+import { liffRoute } from '@/features/liff/api';
 import { lineWebhookRoute } from '@/features/line-webhook/api';
 import { managerManualRoute } from '@/features/manual/api';
 import { notificationsRoute } from '@/features/notifications/api';
@@ -63,6 +64,7 @@ const routes = app
   .route('/api/shift-types', shiftTypesRoute)
   .route('/api/instructors', instructorsRoute)
   .route('/api/invitations', invitationsRoute)
+  .route('/api/liff', liffRoute)
   .route('/api/line/webhook', lineWebhookRoute)
   .route('/api/notifications', notificationsRoute)
   .route('/api/users', usersRoute)

@@ -270,6 +270,16 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
+      # 形式が不正なまま出すと勤務予定の返信からシフト表を開けないため、本番操作の前に止める
+      - name: Validate LIFF URL
+        run: |
+          if ! [[ "$LINE_LIFF_URL" =~ ^https://liff\.line\.me/[0-9]+-[A-Za-z0-9]+/?$ ]]; then
+            echo "::error::LINE_LIFF_URL is not set or is not a LIFF URL"
+            exit 1
+          fi
+        env:
+          LINE_LIFF_URL: ${{ vars.LINE_LIFF_URL }}
+
       # 新コードが参照するスキーマを先に用意し、デプロイ中の 500 を防ぐ。
       # 失敗した migration は Wrangler がロールバックする。適用済み migration の巻き戻しは
       # 自動では行われないため、DB の復元が必要な場合は D1 Time Travel を使う。
@@ -288,6 +298,7 @@ jobs:
           pnpm exec wrangler deploy \
             --var "APP_URL:$APP_URL" \
             --var "LINE_CHANNEL_ID:$LINE_CHANNEL_ID" \
+            --var "LINE_LIFF_URL:$LINE_LIFF_URL" \
             --var "SENTRY_DSN:$SENTRY_DSN" \
             --var "SENTRY_RELEASE:$RELEASE_SHA" \
             --tag "$RELEASE_TAG" \
@@ -297,6 +308,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           APP_URL: ${{ vars.APP_URL }}
           LINE_CHANNEL_ID: ${{ vars.LINE_CHANNEL_ID }}
+          LINE_LIFF_URL: ${{ vars.LINE_LIFF_URL }}
           SENTRY_DSN: ${{ vars.VITE_SENTRY_DSN }}
           RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
           RELEASE_SHA: ${{ needs.prepare.outputs.sha }}

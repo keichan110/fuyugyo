@@ -4,12 +4,8 @@
  */
 
 import { loadDailySummaries } from '@/features/weather/api';
+import type { DaySummary } from '@/features/weather/daily';
 import type { Database } from '@/server/db/client';
-
-import type { ScheduleWeather } from '../schedule-message';
-
-/** フッターをタップして開くシフト表のパス */
-const SHIFTS_PATH = '/shifts';
 
 /**
  * 表示対象日の天気を範囲でまとめて読む。
@@ -17,18 +13,17 @@ const SHIFTS_PATH = '/shifts';
  * 例外の本文は DB のクエリ引数を含み得るため記録しない。
  *
  * @param db - Drizzle の DB クライアント
- * @param input - 返信の種類、対象日、アプリのベース URL（`APP_URL`）
- * @returns カードに渡す天気。対象日がない場合と取得に失敗した場合は undefined
+ * @param input - 返信の種類と対象日
+ * @returns カードに渡す日別サマリー。対象日がない場合と取得に失敗した場合は undefined
  */
 export async function loadScheduleWeather(
   db: Database,
   input: {
     replyType: 'my-schedule' | 'team-schedule';
     dates: readonly string[];
-    appUrl: string;
   },
-): Promise<ScheduleWeather | undefined> {
-  const { replyType, dates, appUrl } = input;
+): Promise<readonly DaySummary[] | undefined> {
+  const { replyType, dates } = input;
   const sortedDates = [...dates].sort();
   const from = sortedDates[0];
   const to = sortedDates[sortedDates.length - 1];
@@ -36,8 +31,7 @@ export async function loadScheduleWeather(
 
   try {
     const summaries = await loadDailySummaries(db, { from, to });
-    if (!summaries) return undefined;
-    return { days: summaries.days, linkUri: new URL(SHIFTS_PATH, appUrl).href };
+    return summaries?.days;
   } catch {
     console.warn('[line-webhook] weather unavailable', { kind: 'weather_error', replyType });
     return undefined;

@@ -6,6 +6,7 @@
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 
+import { scheduleToday } from '@/lib/schedule-date-range';
 import { createDb, type Database } from '@/server/db/client';
 import type { LineMessage } from '@/server/line/message';
 import { sendLineReply } from '@/server/line/reply';
@@ -34,11 +35,19 @@ import { buildTeamScheduleMessage } from './team-schedule/api';
 /** メニュー文言ごとの返信内容。文言を追加すると定義漏れが型エラーになる */
 const REPLY_BUILDERS: Record<
   InstructorMenuText,
-  (db: Database, user: LineReplyUser, appUrl: string) => Promise<LineMessage>
+  (db: Database, user: LineReplyUser, env: Env, now: Date) => Promise<LineMessage[]>
 > = {
-  [INSTRUCTOR_MENU_TEXTS.teamSchedule]: buildTeamScheduleMessage,
-  [INSTRUCTOR_MENU_TEXTS.mySchedule]: buildMyScheduleMessage,
-  [INSTRUCTOR_MENU_TEXTS.announcements]: buildAnnouncementsMessage,
+  [INSTRUCTOR_MENU_TEXTS.teamSchedule]: (db, user, env, now) =>
+    buildTeamScheduleMessage(db, user, {
+      startDate: scheduleToday(now),
+      generatedAt: now,
+      liffUrl: env.LINE_LIFF_URL,
+    }),
+  [INSTRUCTOR_MENU_TEXTS.mySchedule]: (db, user, env, now) =>
+    buildMyScheduleMessage(db, user, { generatedAt: now, liffUrl: env.LINE_LIFF_URL }),
+  [INSTRUCTOR_MENU_TEXTS.announcements]: async (db, user) => [
+    await buildAnnouncementsMessage(db, user),
+  ],
 };
 const GUIDANCE_TEXT = 'このアカウントでは個別の返信を行っていません。メニューからご利用ください。';
 
@@ -137,8 +146,9 @@ async function respond(env: Env, accessToken: string, event: ReplyTarget): Promi
       await sendLineReply(accessToken, event.replyToken, [{ type: 'text', text: GUIDANCE_TEXT }]);
       return;
     }
-    const message = await REPLY_BUILDERS[event.message.text](db, user, env.APP_URL);
-    await sendLineReply(accessToken, event.replyToken, [message]);
+    // 開始日と時点の表示がずれないよう、時刻は1回だけ確定する
+    const messages = await REPLY_BUILDERS[event.message.text](db, user, env, new Date());
+    await sendLineReply(accessToken, event.replyToken, messages);
   } catch {
     console.error('[line-webhook] reply failed', { kind: 'processing_error' });
   }

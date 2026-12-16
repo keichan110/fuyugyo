@@ -23,6 +23,8 @@ GitHub Actions の手動ワークフロー `Publish LINE Rich Menu` で、デフ
 | `LINE_LIFF_URL`                       | Variable | その環境の LIFF URL（`https://liff.line.me/...`）                                   |
 | `LINE_OFFICIAL_ACCOUNT_ID`            | Variable | 公開先の LINE 公式アカウント ID。`@` を含むベーシック ID またはプレミアム ID を書く |
 
+`LINE_LIFF_URL` は Worker も使い、[勤務予定の返信のボタン](line-messaging-webhook.md#liff-の設定)を作る。本番は Release ワークフローがこの値を形式検証して Worker に渡すため、`https://liff.line.me/{LIFF ID}`（パスやクエリなし）で登録する。変更は次のリリースで Worker に反映される。
+
 `LINE_OFFICIAL_ACCOUNT_ID` がトークンのアカウントと一致しない場合は、何も変更せずに失敗する。
 
 各 Environment では Deployment branches を `main` に限定する。`production` の Required reviewers はこのワークフローにも適用されるため、実行には承認が必要になる。

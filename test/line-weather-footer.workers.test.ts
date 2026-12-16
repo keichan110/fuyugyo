@@ -4,8 +4,6 @@ import { buildWeatherFooter } from '../src/features/line-webhook/weather-footer'
 import type { DaySummary } from '../src/features/weather/daily';
 import type { FlexBox, FlexComponent } from '../src/server/line/message';
 
-const LINK_URI = 'https://app.example.com/shifts';
-
 function day(overrides: Partial<DaySummary> = {}): DaySummary {
   return {
     date: '2027-01-09',
@@ -55,35 +53,33 @@ describe('天気の絵文字', () => {
     ['sleet', '🌨️'],
     ['snow', '❄️'],
   ] as const)('%s は %s で表す', (condition, emoji) => {
-    const footer = buildWeatherFooter(day({ morning: condition, afternoon: condition }), LINK_URI);
+    const footer = buildWeatherFooter(day({ morning: condition, afternoon: condition }));
     expect(summaryTexts(footer)[0]).toBe(emoji);
   });
 
   it('午前と午後が異なれば午前→午後の順に並べる', () => {
-    expect(summaryTexts(buildWeatherFooter(day(), LINK_URI))[0]).toBe('❄️→☁️');
+    expect(summaryTexts(buildWeatherFooter(day()))[0]).toBe('❄️→☁️');
   });
 
   it('同じ天気や片方だけのときは1つにする', () => {
     const same = day({ morning: 'rain', afternoon: 'rain' });
-    expect(summaryTexts(buildWeatherFooter(same, LINK_URI))[0]).toBe('🌧️');
+    expect(summaryTexts(buildWeatherFooter(same))[0]).toBe('🌧️');
     const onlyAfternoon = day({ morning: null, afternoon: 'clear' });
-    expect(summaryTexts(buildWeatherFooter(onlyAfternoon, LINK_URI))[0]).toBe('☀️');
+    expect(summaryTexts(buildWeatherFooter(onlyAfternoon))[0]).toBe('☀️');
   });
 
   it('天気がなければ気温だけを出す', () => {
-    const footer = buildWeatherFooter(day({ morning: null, afternoon: null }), LINK_URI);
+    const footer = buildWeatherFooter(day({ morning: null, afternoon: null }));
     expect(summaryTexts(footer)).toEqual(['-2° / -8°']);
   });
 });
 
 describe('気温', () => {
   const temperature = (overrides: Partial<DaySummary>) =>
-    summaryTexts(
-      buildWeatherFooter(day({ morning: null, afternoon: null, ...overrides }), LINK_URI),
-    );
+    summaryTexts(buildWeatherFooter(day({ morning: null, afternoon: null, ...overrides })));
 
   it('最高を赤、最低を青の太字にし、間の区切りはグレーにする', () => {
-    const [, temp] = rowsOf(buildWeatherFooter(day(), LINK_URI))[0]?.contents ?? [];
+    const [, temp] = rowsOf(buildWeatherFooter(day()))[0]?.contents ?? [];
     expect(temp).toMatchObject({
       contents: [
         { text: '-2°', color: '#C92A2A', weight: 'bold' },
@@ -104,14 +100,14 @@ describe('気温', () => {
   });
 
   it('両方欠けていれば気温を出さない', () => {
-    const footer = buildWeatherFooter(day({ tempMaxC: null, tempMinC: null }), LINK_URI);
+    const footer = buildWeatherFooter(day({ tempMaxC: null, tempMinC: null }));
     expect(summaryTexts(footer)).toEqual(['❄️→☁️']);
   });
 });
 
 describe('降水量と風速', () => {
   const details = (overrides: Partial<DaySummary>) =>
-    (rowsOf(buildWeatherFooter(day(overrides), LINK_URI))[1]?.contents ?? []).map(textOf);
+    (rowsOf(buildWeatherFooter(day(overrides)))[1]?.contents ?? []).map(textOf);
 
   it('降水量は小数一桁、風速は整数で出す', () => {
     expect(details({ precipitationMm: 4.26, windMaxMs: 6.5 })).toEqual([
@@ -130,22 +126,27 @@ describe('降水量と風速', () => {
   });
 
   it('両方欠けていれば2行目ごと出さない', () => {
-    const footer = buildWeatherFooter(day({ precipitationMm: null, windMaxMs: null }), LINK_URI);
+    const footer = buildWeatherFooter(day({ precipitationMm: null, windMaxMs: null }));
     expect(rowsOf(footer)).toHaveLength(1);
   });
 
   it('1行目の値がなくても2行目だけで出す', () => {
     const footer = buildWeatherFooter(
       day({ morning: null, afternoon: null, tempMaxC: null, tempMinC: null }),
-      LINK_URI,
     );
     expect(rowsOf(footer)).toHaveLength(1);
     expect(textOf(rowsOf(footer)[0]?.contents[0])).toBe('降水量 4.0mm');
   });
 });
 
+describe('フッターの操作', () => {
+  it('天気は表示だけにし、タップ動作を付けない', () => {
+    expect(JSON.stringify(buildWeatherFooter(day()))).not.toContain('"action"');
+  });
+});
+
 describe('フッターなしになる日', () => {
   it('天気・気温・降水量・風速がすべて欠けた日は null', () => {
-    expect(buildWeatherFooter(day(EMPTY), LINK_URI)).toBeNull();
+    expect(buildWeatherFooter(day(EMPTY))).toBeNull();
   });
 });

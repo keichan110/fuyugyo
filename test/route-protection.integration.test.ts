@@ -228,6 +228,11 @@ const PUBLIC_ROUTES: ReadonlyArray<{ method: string; path: string; reason: strin
     reason: '招待リンクを開く未登録ユーザー向けに、公開用フィールドだけを返す。Rate Limit を適用',
   },
   {
+    method: 'GET',
+    path: '/api/liff/config',
+    reason: 'ログイン前の LIFF 初期化に使う。公開情報の LIFF ID だけを返し、DB に触れない',
+  },
+  {
     method: 'POST',
     path: '/api/line/webhook',
     reason: 'LINE からの受信。Cookie 認証の代わりに Webhook 署名を検証し、DB に触れない',

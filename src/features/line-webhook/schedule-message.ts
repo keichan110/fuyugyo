@@ -7,15 +7,14 @@ import type { PublishedShift } from '@/features/shifts/api';
 import { isJapaneseHoliday } from '@/features/shifts/view-utils';
 import type { DaySummary } from '@/features/weather/daily';
 import { parseDate, WEEKDAY_LABELS } from '@/lib/date';
-import type {
-  FlexBox,
-  FlexBubble,
-  FlexComponent,
-  FlexSpan,
-  FlexText,
-  LineMessage,
-} from '@/server/line/message';
+import type { FlexBox, FlexBubble, FlexComponent, FlexSpan, FlexText } from '@/server/line/message';
 
+import {
+  buildScheduleGuide,
+  formatScheduleDate,
+  type ScheduleGuideInput,
+  type ScheduleReply,
+} from './schedule-guide';
 import { buildWeatherFooter } from './weather-footer';
 
 /** 日付カード1枚の JSON の上限（UTF-8 バイト数）。7枚でもカルーセル全体の上限に収まる */
@@ -56,16 +55,10 @@ export type ScheduleMessageInput = {
   shifts: PublishedShift[];
   /** 太字で強調する本人のインストラクター ID。未紐付けは null */
   instructorId: string | null;
-  /** 日付カードに付ける天気。省略するとフッターを付けない */
-  weather?: ScheduleWeather | undefined;
-};
-
-/** 日付カードのフッターに表示する天気 */
-export type ScheduleWeather = {
-  /** 日別サマリー。対象日のものがなければその日はフッターを付けない */
-  days: readonly DaySummary[];
-  /** フッターをタップしたときに開く URL */
-  linkUri: string;
+  /** 日付カードに付ける天気の日別サマリー。対象日のものがなければその日はフッターを付けない */
+  weather?: readonly DaySummary[] | undefined;
+  /** カードの後に添える案内（生成時点と、最新の予定を開くボタン） */
+  guide: Omit<ScheduleGuideInput, 'emptyContents'>;
 };
 
 /** 文字列の UTF-8 バイト数を返す。 */
@@ -85,12 +78,6 @@ function truncateName(name: string): string {
   return `${result}${ELLIPSIS}`;
 }
 
-/** YYYY-MM-DD の暦日を「11/28（土）」の形にする。 */
-function formatDate(date: string): string {
-  const day = parseDate(date);
-  return `${day.getUTCMonth() + 1}/${day.getUTCDate()}（${WEEKDAY_LABELS[day.getUTCDay()]}）`;
-}
-
 /**
  * カード見出しの日付を作る。曜日の文字だけ色を付け、祝日（振替休日を含む）は「月・祝」の形にする。
  * 祝日は土曜より優先する。平日は白一色の単一テキストにする。
@@ -106,7 +93,7 @@ function buildDateHeading(date: string): FlexText {
   if (holiday || weekdayIndex === 0) weekdayColor = HOLIDAY_COLOR;
   else if (weekdayIndex === 6) weekdayColor = SATURDAY_COLOR;
   if (weekdayColor === null) {
-    return { ...HEADING_STYLE, text: formatDate(date) };
+    return { ...HEADING_STYLE, text: formatScheduleDate(date) };
   }
 
   return {
@@ -285,10 +272,11 @@ function buildDayBubble(
 
 /**
  * 指定日の勤務予定を返信メッセージにする。
- * 勤務または表示できる天気が1日でもあれば全日を日付順のカードにし、どちらもなければテキストにする。
+ * 勤務または表示できる天気が1日でもあれば全日を日付順のカードにして案内を続け、
+ * どちらもなければ、見出し・期間・勤務予定がないことを案内の吹き出し1つにまとめる。
  *
- * @param input - 返信ラベル、対象日、勤務枠、本人のインストラクター ID、対象日の天気
- * @returns カルーセルの Flex Message、または勤務予定がないことを知らせるテキスト
+ * @param input - 返信ラベル、対象日、勤務枠、本人のインストラクター ID、対象日の天気、案内
+ * @returns カルーセルと案内の2件、または案内の1件
  */
 export function renderScheduleMessage({
   label,
@@ -296,32 +284,45 @@ export function renderScheduleMessage({
   shifts,
   instructorId,
   weather,
-}: ScheduleMessageInput): LineMessage {
+  guide,
+}: ScheduleMessageInput): ScheduleReply {
   const days = [...new Set(dates)].sort().map((date) => {
-    const summary = weather?.days.find((item) => item.date === date);
+    const summary = weather?.find((item) => item.date === date);
     return {
       date,
       // 担当者のいない枠は空のテキストになり LINE に拒否されるため除く
       shifts: shifts.filter((shift) => shift.date === date && shift.assignedInstructors.length > 0),
-      footer: summary && weather ? buildWeatherFooter(summary, weather.linkUri) : null,
+      footer: summary ? buildWeatherFooter(summary) : null,
     };
   });
   const start = dates.reduce((earliest, date) => (date < earliest ? date : earliest));
   const end = dates.reduce((latest, date) => (date > latest ? date : latest));
-  const period = `${formatDate(start)}〜${formatDate(end)}`;
+  const period = `${formatScheduleDate(start)}〜${formatScheduleDate(end)}`;
   const workingDayCount = days.filter((day) => day.shifts.length > 0).length;
 
   if (workingDayCount === 0 && days.every((day) => day.footer === null)) {
-    return { type: 'text', text: `${label}（${period}）\nこの期間の勤務予定はありません。` };
+    return [
+      buildScheduleGuide({
+        ...guide,
+        emptyContents: [
+          { type: 'text', text: label, size: 'md', weight: 'bold', color: '#17354A', wrap: true },
+          bodyText(period),
+          bodyText('この期間の勤務予定はありません。'),
+        ],
+      }),
+    ];
   }
-  return {
-    type: 'flex',
-    altText: `${label}（${period}）勤務予定のある日：${workingDayCount}日`,
-    contents: {
-      type: 'carousel',
-      contents: days.map((day) =>
-        buildDayBubble(label, day.date, day.shifts, instructorId, day.footer),
-      ),
+  return [
+    {
+      type: 'flex',
+      altText: `${label}（${period}）勤務予定のある日：${workingDayCount}日`,
+      contents: {
+        type: 'carousel',
+        contents: days.map((day) =>
+          buildDayBubble(label, day.date, day.shifts, instructorId, day.footer),
+        ),
+      },
     },
-  };
+    buildScheduleGuide(guide),
+  ];
 }

@@ -31,6 +31,8 @@ export type Env = {
   LINE_MESSAGING_CHANNEL_ACCESS_TOKEN?: string;
   /** アプリのベース URL。LINE コールバック URL とログイン後リダイレクトの基点 */
   APP_URL: string;
+  /** アプリを LINE 内で開く LIFF URL（公開情報）。未設定なら返信にボタンを付けない */
+  LINE_LIFF_URL?: string;
   /** 認証系エンドポイント用の CF ネイティブ Rate Limiter */
   AUTH_RATE_LIMITER: RateLimit;
   /** 認証済み高コスト read 用の CF ネイティブ Rate Limiter（userId キー、issue #214） */

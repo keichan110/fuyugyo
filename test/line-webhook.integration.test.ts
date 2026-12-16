@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
+import { buildTeamScheduleMessage } from '../src/features/line-webhook/team-schedule/api';
 import { buildWeatherFooter } from '../src/features/line-webhook/weather-footer';
 import { jstMidnightToUtc, summarizeDay, type StepRow } from '../src/features/weather/daily';
 import { WEATHER_POINT_ID, WEATHER_SOURCE } from '../src/features/weather/schema';
@@ -27,9 +28,9 @@ const ACCESS_TOKEN = 'test-messaging-access-token';
 /** 受信側の APP_URL の既定。ローカルの .dev.vars に左右されないよう固定する */
 const DEFAULT_APP_URL = 'http://localhost:5173';
 const REPLY_ENDPOINT = 'https://api.line.me/v2/bot/message/reply';
+const LIFF_URL = 'https://liff.line.me/1234567890-AbcdEfgh';
 /** 日本時間では 2026-11-28 の 0 時（UTC では前日） */
 const NOW = new Date('2026-11-27T15:00:00.000Z');
-const EMPTY_TEXT = '全体の勤務予定（11/28（土）〜12/4（金））\nこの期間の勤務予定はありません。';
 const UNLINKED_TEXT = 'インストラクター情報が紐付いていないため、勤務予定を確認できません。';
 const GUIDANCE_TEXT = 'このアカウントでは個別の返信を行っていません。メニューからご利用ください。';
 const guidance = (id: string) => ({
@@ -38,11 +39,66 @@ const guidance = (id: string) => ({
 });
 const NO_UPCOMING_TEXT = '今後の勤務予定はありません';
 
+/** 期待する案内の吹き出し。`texts` は時点の上に並ぶ本文 */
+function guideMessage(
+  texts: string[] = [],
+  { asOf = '11/28（土）00:00時点の予定です', date = '2026-11-28', heading = '' } = {},
+) {
+  const body = (text: string) => ({
+    type: 'text',
+    text,
+    size: 'sm',
+    color: '#425567',
+    wrap: true,
+  });
+  const headings = heading
+    ? [{ type: 'text', text: heading, size: 'md', weight: 'bold', color: '#17354A', wrap: true }]
+    : [];
+  return {
+    type: 'flex',
+    altText: asOf,
+    contents: {
+      type: 'bubble',
+      size: 'mega',
+      body: {
+        type: 'box',
+        layout: 'vertical',
+        paddingAll: '16px',
+        spacing: 'md',
+        contents: [
+          ...headings,
+          ...texts.map(body),
+          body(`${asOf}。`),
+          {
+            type: 'button',
+            style: 'primary',
+            color: '#17455C',
+            height: 'sm',
+            action: {
+              type: 'uri',
+              label: '最新の予定を見る',
+              uri: `${LIFF_URL}/shifts?date=${date}`,
+            },
+          },
+        ],
+      },
+    },
+  };
+}
+
+/** 全体の勤務予定がない場合の、期待する案内の吹き出し */
+function emptyTeamMessage() {
+  return guideMessage(['11/28（土）〜12/4（金）', 'この期間の勤務予定はありません。'], {
+    heading: '全体の勤務予定',
+  });
+}
+
 /** 受信側の設定（未指定の項目はテストの既定値、undefined は未設定を表す） */
 type Settings = {
   secret?: string | undefined;
   accessToken?: string | undefined;
   appUrl?: string | undefined;
+  liffUrl?: string | undefined;
 };
 
 const { captureException } = vi.hoisted(() => {
@@ -107,15 +163,17 @@ async function post(
   signature: string | null,
   settings: Settings = {},
 ) {
-  const { secret, accessToken, appUrl } = {
+  const { secret, accessToken, appUrl, liffUrl } = {
     secret: SECRET,
     accessToken: ACCESS_TOKEN,
     appUrl: DEFAULT_APP_URL,
+    liffUrl: LIFF_URL,
     ...settings,
   };
   const requestEnv = {
     ...env,
     APP_URL: appUrl,
+    LINE_LIFF_URL: liffUrl,
     LINE_MESSAGING_CHANNEL_SECRET: secret,
     LINE_MESSAGING_CHANNEL_ACCESS_TOKEN: accessToken,
     get DB() {
@@ -170,7 +228,7 @@ function sentReplies(): unknown[] {
 
 /** 勤務がない場合の、イベント ID に対応する期待する返信本文を作る。 */
 function reply(id: string) {
-  return { replyToken: `reply-token-${id}`, messages: [{ type: 'text', text: EMPTY_TEXT }] };
+  return { replyToken: `reply-token-${id}`, messages: [emptyTeamMessage()] };
 }
 
 /** 返信先の順に依存せず比較するため、Reply token の順に並べる。 */
@@ -339,7 +397,7 @@ describe.each([
     myScheduleEvent,
     (id: string) => ({
       replyToken: `reply-token-${id}`,
-      messages: [{ type: 'text', text: UNLINKED_TEXT }],
+      messages: [guideMessage([UNLINKED_TEXT])],
     }),
   ],
 ])('%sの返信先の認可', (_name, createEvent, expectedReply) => {
@@ -734,6 +792,7 @@ const replySchema = z.object({
       altText: z.string(),
       contents: z.object({ type: z.literal('carousel'), contents: z.array(z.unknown()) }),
     }),
+    z.unknown(),
   ]),
 });
 const textSchema = z.object({
@@ -768,7 +827,7 @@ function dateTextOf(heading: z.infer<typeof textSchema>): string {
 async function deliverSchedule(userId: string, createEvent = scheduleEvent) {
   await deliver([createEvent('a', userId)]);
   expect(fetchMock).toHaveBeenCalledTimes(1);
-  const [message] = replySchema.parse(sentReplies()[0]).messages;
+  const [message, guide] = replySchema.parse(sentReplies()[0]).messages;
   const days = message.contents.contents.map((bubble) => {
     const { header, body } = bubbleSchema.parse(bubble);
     const lines = body.contents.flatMap((component) => {
@@ -781,7 +840,7 @@ async function deliverSchedule(userId: string, createEvent = scheduleEvent) {
   const labels = message.contents.contents.map(
     (bubble) => bubbleSchema.parse(bubble).header.contents[0].text,
   );
-  return { altText: message.altText, labels, days };
+  return { altText: message.altText, labels, days, message, guide };
 }
 
 const EMPTY_DAY = 'この日の勤務予定はありません。';
@@ -863,8 +922,9 @@ describe('全体の勤務予定の内容', () => {
       .insert(users)
       .values({ lineUserId: 'U-self', displayName: '本人', instructorId: 'i-self' });
 
-    const { altText, days } = await deliverSchedule('U-self');
+    const { altText, days, message, guide } = await deliverSchedule('U-self');
 
+    expect(guide).toEqual(guideMessage());
     expect(altText).toBe('全体の勤務予定（11/28（土）〜12/4（金））勤務予定のある日：3日');
     expect(days).toEqual([
       [
@@ -882,7 +942,7 @@ describe('全体の勤務予定の内容', () => {
       ['12/3（木）', EMPTY_DAY],
       ['12/4（金）', 'スノーボード / 一般レッスン / *本人 花子*'],
     ]);
-    const sent = JSON.stringify(sentReplies());
+    const sent = JSON.stringify(message);
     expect(sent).not.toContain('private-description');
     expect(sent).not.toContain('http');
   });
@@ -891,8 +951,11 @@ describe('全体の勤務予定の内容', () => {
     await seedSchedule();
     vi.setSystemTime(new Date(NOW.getTime() - 1));
 
-    const { days } = await deliverSchedule('U-private');
+    const { days, guide } = await deliverSchedule('U-private');
 
+    expect(guide).toEqual(
+      guideMessage([], { asOf: '11/27（金）23:59時点の予定です', date: '2026-11-27' }),
+    );
     expect(days.map(([date]) => date)).toEqual([
       '11/27（金）',
       '11/28（土）',
@@ -904,6 +967,49 @@ describe('全体の勤務予定の内容', () => {
     ]);
     expect(days[0]).toEqual(['11/27（金）', 'スキー / 団体レッスン / 渡辺 二']);
   });
+
+  it('指定した開始日から月をまたぐ7日間を組み立て、生成日時とは独立に扱う', async () => {
+    await seedSchedule();
+
+    const [cards, guide] = await buildTeamScheduleMessage(
+      createDb(env.DB),
+      { userId: 'u', instructorId: null },
+      { startDate: '2026-11-29', generatedAt: NOW, liffUrl: LIFF_URL },
+    );
+
+    expect(cards).toMatchObject({
+      altText: '全体の勤務予定（11/29（日）〜12/5（土））勤務予定のある日：3日',
+    });
+    expect(guide).toEqual(guideMessage([], { date: '2026-11-29' }));
+  });
+
+  it('返信した時点を日本時間の曜日と分まで示し、ボタンはその日から開く', async () => {
+    vi.setSystemTime(new Date('2026-12-24T10:30:59.000Z'));
+    await seedSchedule();
+    await seedShift('2026-12-24', 'ski', 't-general', ['i-a']);
+
+    const { guide } = await deliverSchedule('U-private');
+
+    expect(guide).toEqual(
+      guideMessage([], { asOf: '12/24（木）19:30時点の予定です', date: '2026-12-24' }),
+    );
+  });
+
+  it.each([undefined, '', 'https://example.com/1234567890-AbcdEfgh'])(
+    'LIFF URL が %j なら時点まで返信し、固定の内容だけを記録する',
+    async (liffUrl) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+      await deliver([scheduleEvent('a')], { liffUrl });
+
+      const sent = JSON.stringify(sentReplies());
+      expect(sent).toContain('11/28（土）00:00時点の予定です。');
+      expect(sent).not.toContain('"button"');
+      expect(warn.mock.calls).toEqual([
+        ['[line-webhook] schedule link unavailable', { kind: 'liff_url' }],
+      ]);
+    },
+  );
 
   it.each(['MEMBER', 'MANAGER', 'ADMIN'])(
     '%s にも公開済みで担当者のいる枠だけを返し、未紐付けなら強調しない',
@@ -924,7 +1030,7 @@ describe('全体の勤務予定の内容', () => {
     },
   );
 
-  it('期間内が下書きと担当者のいない枠だけの場合はテキストを返す', async () => {
+  it('期間内が下書きと担当者のいない枠だけの場合は案内1件を返す', async () => {
     await seedSchedule();
     await createDb(env.DB).update(shifts).set({ status: 'DRAFT' });
 
@@ -973,12 +1079,12 @@ describe('直近の勤務予定の内容', () => {
     return deliverSchedule('U-self', myScheduleEvent);
   }
 
-  /** 直近の勤務予定を操作し、指定したテキストが一回返信されることを確認する。 */
+  /** 直近の勤務予定を操作し、指定したテキストの案内が一回返信されることを確認する。 */
   async function expectTextReply(text: string, userId = 'U-self') {
     await deliver([myScheduleEvent('a', userId)]);
 
     expect(sentReplies()).toEqual([
-      { replyToken: 'reply-token-a', messages: [{ type: 'text', text }] },
+      { replyToken: 'reply-token-a', messages: [guideMessage([text])] },
     ]);
   }
 
@@ -997,8 +1103,9 @@ describe('直近の勤務予定の内容', () => {
     await seedShift('2026-11-29', 'ski', 't-general', ['i-self'], 'DRAFT');
     await seedShift('2026-11-30', 'ski', 't-general', ['i-a']);
 
-    const { altText, labels, days } = await deliverMySchedule();
+    const { altText, labels, days, message, guide } = await deliverMySchedule();
 
+    expect(guide).toEqual(guideMessage());
     expect(altText).toBe('直近の勤務予定（11/28（土）〜12/3（木））勤務予定のある日：2日');
     expect(labels).toEqual(['直近の勤務予定', '直近の勤務予定']);
     expect(days).toEqual([
@@ -1010,10 +1117,18 @@ describe('直近の勤務予定の内容', () => {
       ],
       ['12/3（木）', 'スノーボード / 一般レッスン / 青木 一、*本人 花子*'],
     ]);
-    const sent = JSON.stringify(sentReplies());
+    const sent = JSON.stringify(message);
     expect(sent).not.toContain('private-description');
     expect(sent).not.toContain('http');
     expect(errorLog).not.toHaveBeenCalled();
+  });
+
+  it('直近の勤務日が先でも、ボタンは返信時点の今日を開く', async () => {
+    await seedShift('2026-12-10', 'ski', 't-general', ['i-self']);
+
+    const { guide } = await deliverMySchedule();
+
+    expect(guide).toEqual(guideMessage());
   });
 
   it('同じ日の3枠は1枚にし、別の日の4枠目は選ばない', async () => {
@@ -1078,7 +1193,7 @@ describe('直近の勤務予定の内容', () => {
         await seedShift('2026-11-29', 'ski', 't-general', []);
       },
     ],
-  ])('%sの場合は、今後の勤務予定がないことをテキストで返す', async (_label, seed) => {
+  ])('%sの場合は、今後の勤務予定がないことを案内1件で返す', async (_label, seed) => {
     await seed();
 
     await expectTextReply(NO_UPCOMING_TEXT);
@@ -1137,7 +1252,7 @@ describe('直近の勤務予定の内容', () => {
     expect(days).toEqual([['11/29（日）', 'スキー / 一般レッスン / *本人 花子*']]);
   });
 
-  it('取得までにすべての候補日がなくなった場合はテキストを返す', async () => {
+  it('取得までにすべての候補日がなくなった場合は案内1件を返す', async () => {
     const hidden = await seedShift('2026-11-28', 'ski', 't-general', ['i-self']);
     await seedShift('2026-11-28', 'ski', 't-group', ['i-a']);
     unpublishBeforeScheduleLoad([hidden]);
@@ -1161,9 +1276,6 @@ describe('直近の勤務予定の内容', () => {
 
 /** 勤務予定カードの天気フッター */
 describe('勤務予定カードの天気フッター', () => {
-  const APP_URL = 'https://app.example.com';
-  const SHIFTS_URL = `${APP_URL}/shifts`;
-
   beforeEach(async () => {
     const db = createDb(env.DB);
     await db.insert(instructors).values([
@@ -1242,6 +1354,7 @@ describe('勤務予定カードの天気フッター', () => {
               contents: z.array(z.object({ footer: z.unknown().optional() })),
             }),
           }),
+          z.unknown(),
         ]),
       })
       .parse(sentReplies()[0]);
@@ -1263,14 +1376,14 @@ describe('勤務予定カードの天気フッター', () => {
     await seedWeather('2026-12-01', false);
     const prepare = vi.spyOn(env.DB, 'prepare');
 
-    await deliver([scheduleEvent('a', 'U-self')], { appUrl: APP_URL });
+    await deliver([scheduleEvent('a', 'U-self')]);
 
     const footers = footersOf();
     // 同じ予報に対して summarizeDay で集計した値と同じフッターになる
-    const expected = buildWeatherFooter(summarizeDay('2026-11-28', saturday), SHIFTS_URL);
+    const expected = buildWeatherFooter(summarizeDay('2026-11-28', saturday));
     expect(footers).toEqual([
       expected,
-      buildWeatherFooter(summarizeDay('2026-11-29', sunday), SHIFTS_URL),
+      buildWeatherFooter(summarizeDay('2026-11-29', sunday)),
       undefined,
       undefined,
       undefined,
@@ -1280,36 +1393,25 @@ describe('勤務予定カードの天気フッター', () => {
     expect(JSON.stringify(footers[0])).toContain('"text":"❄️→☁️"');
     expect(JSON.stringify(footers[0])).toContain('"text":"降水量 4.0mm"');
     expect(JSON.stringify(footers[0])).toContain('"text":"風速 7m/s"');
-    expect(JSON.stringify(footers[0])).toContain(`"action":{"type":"uri","uri":"${SHIFTS_URL}"}`);
+    expect(JSON.stringify(footers)).not.toContain('"action"');
     expect(weatherReads(prepare)).toBe(1);
     expect(errorLog).not.toHaveBeenCalled();
   });
 
-  it('直近の勤務予定も勤務日の天気フッターを付け、フッターからシフト表を開く', async () => {
+  it('直近の勤務予定も勤務日の天気フッターを付ける', async () => {
     await seedShift('2026-11-28', 'ski', 't-general', ['i-self']);
     await seedShift('2026-12-03', 'ski', 't-general', ['i-self']);
     const saturday = await seedWeather('2026-11-28');
     const thursday = await seedWeather('2026-12-03');
     const prepare = vi.spyOn(env.DB, 'prepare');
 
-    await deliver([myScheduleEvent('a', 'U-self')], { appUrl: APP_URL });
-
-    expect(footersOf()).toEqual([
-      buildWeatherFooter(summarizeDay('2026-11-28', saturday), SHIFTS_URL),
-      buildWeatherFooter(summarizeDay('2026-12-03', thursday), SHIFTS_URL),
-    ]);
-    expect(weatherReads(prepare)).toBe(1);
-  });
-
-  it('APP_URL に基づく絶対 URL でシフト表を開く', async () => {
-    await seedShift('2026-11-28', 'ski', 't-general', ['i-self']);
-    await seedWeather('2026-11-28');
-
     await deliver([myScheduleEvent('a', 'U-self')]);
 
-    expect(JSON.stringify(footersOf()[0])).toContain(
-      `"action":{"type":"uri","uri":"${DEFAULT_APP_URL}/shifts"}`,
-    );
+    expect(footersOf()).toEqual([
+      buildWeatherFooter(summarizeDay('2026-11-28', saturday)),
+      buildWeatherFooter(summarizeDay('2026-12-03', thursday)),
+    ]);
+    expect(weatherReads(prepare)).toBe(1);
   });
 
   it('予報地点が未登録なら、フッターなしで返す', async () => {
@@ -1324,12 +1426,10 @@ describe('勤務予定カードの天気フッター', () => {
   it('全体の勤務予定は全日勤務なしでも予報があればカードを返す', async () => {
     const weather = await seedWeather('2026-11-28');
 
-    await deliver([scheduleEvent('a', 'U-self')], { appUrl: APP_URL });
+    await deliver([scheduleEvent('a', 'U-self')]);
 
     expect(footersOf()).toHaveLength(7);
-    expect(footersOf()[0]).toEqual(
-      buildWeatherFooter(summarizeDay('2026-11-28', weather), SHIFTS_URL),
-    );
+    expect(footersOf()[0]).toEqual(buildWeatherFooter(summarizeDay('2026-11-28', weather)));
   });
 
   it('直近の勤務予定は勤務日がなければ天気を読まない', async () => {

@@ -272,8 +272,8 @@ function buildDayBubble(
 
 /**
  * 指定日の勤務予定を返信メッセージにする。
- * 勤務または表示できる天気が1日でもあれば全日を日付順のカードにして案内を続け、
- * どちらもなければ、見出し・期間・勤務予定がないことを案内の吹き出し1つにまとめる。
+ * 勤務が1日でもあれば全日を日付順のカードにして案内を続け、全日勤務がなければ、
+ * 見出し・期間・勤務予定がないことを案内の吹き出し1つにまとめる。
  *
  * @param input - 返信ラベル、対象日、勤務枠、本人のインストラクター ID、対象日の天気、案内
  * @returns カルーセルと案内の2件、または案内の1件
@@ -300,7 +300,7 @@ export function renderScheduleMessage({
   const period = `${formatScheduleDate(start)}〜${formatScheduleDate(end)}`;
   const workingDayCount = days.filter((day) => day.shifts.length > 0).length;
 
-  if (workingDayCount === 0 && days.every((day) => day.footer === null)) {
+  if (workingDayCount === 0) {
     return [
       buildScheduleGuide({
         ...guide,

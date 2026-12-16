@@ -1423,13 +1423,12 @@ describe('勤務予定カードの天気フッター', () => {
     expect(footersOf()).toEqual([undefined]);
   });
 
-  it('全体の勤務予定は全日勤務なしでも予報があればカードを返す', async () => {
-    const weather = await seedWeather('2026-11-28');
+  it('全体の勤務予定は全日勤務なしなら予報があっても案内1件だけを返す', async () => {
+    await seedWeather('2026-11-28');
 
     await deliver([scheduleEvent('a', 'U-self')]);
 
-    expect(footersOf()).toHaveLength(7);
-    expect(footersOf()[0]).toEqual(buildWeatherFooter(summarizeDay('2026-11-28', weather)));
+    expect(sentReplies()[0]).toEqual(reply('a'));
   });
 
   it('直近の勤務予定は勤務日がなければ天気を読まない', async () => {

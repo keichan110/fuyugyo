@@ -145,7 +145,7 @@ export async function runWeeklyLineSchedule(
   for (const { userId, lineUserId, instructorId, workingDates } of recipients) {
     const workingDays = workingDates.map(formatScheduleDate).join('・');
     const reply = renderScheduleMessage({
-      label: '全体の勤務予定',
+      label: '週末からの勤務予定',
       dates,
       shifts,
       instructorId,

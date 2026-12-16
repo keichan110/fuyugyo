@@ -147,7 +147,7 @@ describe('週末からの勤務予定の LINE 配信', () => {
       '【週末からの勤務予定】\nあなたの勤務予定があるため、お知らせします。',
     );
     expect(cards?.contents.contents).toHaveLength(7);
-    expect(cards?.altText).toContain('全体の勤務予定（12/18（金）〜12/24（木））');
+    expect(cards?.altText).toContain('週末からの勤務予定（12/18（金）〜12/24（木））');
     expect(guide?.altText).toBe('週末からの勤務予定：あなたの勤務は12/19（土）・12/20（日）');
     expect(pushes[1]?.messages[2].altText).toBe('週末からの勤務予定：あなたの勤務は12/24（木）');
     const sentGuide = JSON.stringify(guide);

@@ -85,7 +85,21 @@ beforeEach(async () => {
   await db.delete(instructors);
 });
 
+/** 依頼の終了判定が実行日に左右されないよう、Date だけを指定の日時に固定する。 */
+function fixDate(iso: string) {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(iso));
+}
+
 describe('/api/availability-requests', () => {
+  beforeEach(() => {
+    fixDate('2027-01-01T10:00:00+09:00');
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('未認証は401、MEMBER は参照・保存・取り下げのいずれも403', async () => {
     const member = await seedToken('MEMBER');
     const path = '/api/availability-requests?departmentCode=ski';
@@ -182,6 +196,17 @@ describe('/api/availability-requests', () => {
   it('対象開始日と終了日が同じ日の依頼は受け付ける', async () => {
     const token = await seedToken('MANAGER');
     expect((await put(token, 'ski', { ...PERIOD, endDate: '2027-01-10' })).status).toBe(200);
+  });
+
+  it('対象終了日の 23:59:59 JST までは返し、翌日 0時からは null で行は残す', async () => {
+    await put(await seedToken('MANAGER'), 'ski');
+
+    fixDate('2027-01-12T23:59:59+09:00');
+    expect(await getRequest(await seedToken('MANAGER'), 'ski')).toMatchObject(PERIOD);
+
+    fixDate('2027-01-13T00:00:00+09:00');
+    expect(await getRequest(await seedToken('MANAGER'), 'ski')).toBeNull();
+    expect(await db.select().from(availabilityRequests)).toHaveLength(1);
   });
 
   it('部門コードが不正なら400', async () => {
@@ -948,6 +973,14 @@ describe('GET /api/availability-requests/me', () => {
     return myAvailabilityRequestsResponseSchema.parse(await response.json());
   }
 
+  beforeEach(() => {
+    fixDate('2027-01-01T10:00:00+09:00');
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   async function seedRequests() {
     const manager = await seedToken('MANAGER');
     await put(manager, 'snowboard', SNOWBOARD);
@@ -1036,6 +1069,26 @@ describe('GET /api/availability-requests/me', () => {
     expect(await getMine(token, '?departmentCode=snowboard')).toEqual([
       { departmentCode: 'ski', ...SKI },
     ]);
+  });
+
+  it('対象終了日の 23:59:59 JST までは返し、翌日 0時からは除いて行は残す', async () => {
+    await seedRequests();
+    const ski = await seedCertification('ski');
+    const snowboard = await seedCertification('snowboard');
+    const certificationIds = [ski, snowboard];
+
+    // スキーは開始前・終了前の依頼も返る
+    fixDate('2027-01-12T23:59:59+09:00');
+    const before = await seedInstructorUser({ certificationIds });
+    expect(await getMine(before.token)).toEqual([
+      { departmentCode: 'ski', ...SKI },
+      { departmentCode: 'snowboard', ...SNOWBOARD },
+    ]);
+
+    fixDate('2027-01-13T00:00:00+09:00');
+    const after = await seedInstructorUser({ certificationIds });
+    expect(await getMine(after.token)).toEqual([{ departmentCode: 'snowboard', ...SNOWBOARD }]);
+    expect(await db.select().from(availabilityRequests)).toHaveLength(2);
   });
 
   it('依頼の更新・取り下げが反映される', async () => {

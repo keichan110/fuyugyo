@@ -42,7 +42,7 @@ afterEach(async () => {
 });
 
 const HOUR_MS = 60 * 60 * 1000;
-const CONTEXT = { lineAccessToken: 'test-token', liffUrl: undefined };
+const CONTEXT = { weeklySchedulePrepareQueue: env.WEEKLY_SCHEDULE_PREPARE_QUEUE };
 /** JST 2026-11-11 00:23 の予定時刻 */
 const JST_MIDNIGHT = Date.parse('2026-11-11T00:23:00+09:00');
 const JOB = SCHEDULED_JOBS['weather-fetch'];

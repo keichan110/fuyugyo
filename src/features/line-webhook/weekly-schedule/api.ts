@@ -1,18 +1,24 @@
 /**
  * 週末からの勤務予定の LINE 配信（サーバー専用）。
+ *
+ * Workers Free の1起動あたりの上限に収めるため、Cron は準備依頼1件だけをキューに登録する。
+ * 準備で対象者と配信枠を確認して宛先ごとの依頼に分け、1起動で1人へ送る。
  */
 
+import type { MessageBatch, Queue } from '@cloudflare/workers-types';
 import { captureException } from '@sentry/cloudflare';
 import { and, eq, isNotNull } from 'drizzle-orm';
+import { z } from 'zod';
 
 import { roleSchema } from '@/features/auth/schema';
 import { loadPublishedSchedule, type PublishedShift } from '@/features/shifts/api';
 import { addDays } from '@/lib/date';
 import { scheduleToday } from '@/lib/schedule-date-range';
-import type { Database } from '@/server/db/client';
+import { createDb, type Database } from '@/server/db/client';
 import { users } from '@/server/db/schema';
 import type { LineMessage } from '@/server/line/message';
 import { fetchLineRemainingQuota, sendLinePush } from '@/server/line/push';
+import type { Env } from '@/server/types';
 
 import { formatScheduleDate } from '../schedule-guide';
 import { renderScheduleMessage } from '../schedule-message';
@@ -20,6 +26,24 @@ import { loadScheduleWeather } from '../schedule-weather/api';
 
 /** 開始日を含めて表示する日数 */
 const PERIOD_DAYS = 7;
+
+// キュー名は wrangler.toml の設定と一致させる
+/** 準備依頼のキュー */
+export const WEEKLY_SCHEDULE_PREPARE_QUEUE = 'fuyugyo-weekly-line-schedule-prepare';
+/** 宛先ごとの送信依頼のキュー */
+export const WEEKLY_SCHEDULE_SEND_QUEUE = 'fuyugyo-weekly-line-schedule-send';
+/** 処理を完了できなかった依頼が移る、失敗専用のキュー */
+export const WEEKLY_SCHEDULE_FAILED_QUEUE = 'fuyugyo-weekly-line-schedule-failed';
+
+/** 予定時刻からこの時間を過ぎた依頼は処理しない */
+const EXPIRES_AFTER_MS = 2 * 60 * 60 * 1000;
+/** `sendBatch` 1回の件数上限。送信依頼は1件が約100バイトのため、256KB の上限には届かない */
+const SEND_BATCH_SIZE = 100;
+
+/** 準備依頼。予定時刻はエポックミリ秒 */
+const prepareRequestSchema = z.object({ scheduledTime: z.number().int() });
+/** 送信依頼。LINE ID や勤務内容は持たず、送信時に引き直す */
+const sendRequestSchema = prepareRequestSchema.extend({ userId: z.string().min(1) });
 
 const INTRO_MESSAGE: LineMessage = {
   type: 'text',
@@ -35,8 +59,15 @@ type Recipient = {
   workingDates: string[];
 };
 
-/** 期間内に勤務があるインストラクターに紐付いた、有効で既知のロールを持つユーザーを選ぶ。 */
-async function loadRecipients(db: Database, shifts: PublishedShift[]): Promise<Recipient[]> {
+/**
+ * 期間内に勤務があるインストラクターに紐付いた、有効で既知のロールを持つユーザーを選ぶ。
+ * 準備と送信直前で同じ条件にするため、送信時は `userId` で1人に絞る。
+ */
+async function loadRecipients(
+  db: Database,
+  shifts: PublishedShift[],
+  userId?: string,
+): Promise<Recipient[]> {
   const datesByInstructorId = new Map<string, Set<string>>();
   for (const shift of shifts) {
     for (const { id } of shift.assignedInstructors) {
@@ -55,7 +86,13 @@ async function loadRecipients(db: Database, shifts: PublishedShift[]): Promise<R
       instructorId: users.instructorId,
     })
     .from(users)
-    .where(and(eq(users.isActive, true), isNotNull(users.instructorId)));
+    .where(
+      and(
+        eq(users.isActive, true),
+        isNotNull(users.instructorId),
+        userId === undefined ? undefined : eq(users.id, userId),
+      ),
+    );
 
   return rows.flatMap(({ userId, lineUserId, role, instructorId }) => {
     if (instructorId === null || !lineUserId || !roleSchema.safeParse(role).success) return [];
@@ -86,7 +123,17 @@ async function buildRetryKey(startDate: string, userId: string): Promise<string>
 
 /** 配信の失敗を、固定の理由と件数だけで通知する。利用者の識別子は含めない。 */
 function captureDeliveryFailure(
-  failureKind: 'not_configured' | 'quota_unavailable' | 'quota_insufficient' | 'push_failed',
+  failureKind:
+    | 'not_configured'
+    | 'quota_unavailable'
+    | 'quota_insufficient'
+    | 'enqueue_failed'
+    | 'push_failed'
+    | 'expired'
+    | 'invalid_message'
+    | 'prepare_failed'
+    | 'send_failed'
+    | 'dead_letter',
   counts: Record<string, number>,
 ): void {
   console.error('[weekly-line-schedule] delivery failed', { kind: failureKind, ...counts });
@@ -96,79 +143,160 @@ function captureDeliveryFailure(
   });
 }
 
-/**
- * 予定時刻の翌日から7日間の公開済み勤務を、期間内に勤務がある本人へ LINE で知らせる。
- * 配信枠を確認できない、または対象人数に足りない場合は、誰にも送らない。
- * 個別の送信に失敗しても残りへ送り、再送はしない。
- *
- * @param db - Drizzle の DB クライアント
- * @param scheduledTime - 予定時刻。期間と再送キーを決める
- * @param config - Messaging API のチャネルアクセストークンと `LINE_LIFF_URL` の値
- * @returns 全員への配信が受け付けられたか対象がなければ true、それ以外は false
- */
-export async function runWeeklyLineSchedule(
-  db: Database,
-  scheduledTime: Date,
-  { accessToken, liffUrl }: { accessToken: string | undefined; liffUrl: string | undefined },
-): Promise<boolean> {
-  // 案内に示す時点は、予定時刻ではなく実際の実行時刻にする
-  const generatedAt = new Date();
-  const startDate = addDays(scheduleToday(scheduledTime), 1);
+/** 予定時刻の翌日から7日間の日付と、その期間の公開済み勤務を読む。 */
+async function loadPeriod(db: Database, scheduledTime: number) {
+  const startDate = addDays(scheduleToday(new Date(scheduledTime)), 1);
   const dates: [string, ...string[]] = [
     startDate,
     ...Array.from({ length: PERIOD_DAYS - 1 }, (_, index) => addDays(startDate, index + 1)),
   ];
   const shifts = await loadPublishedSchedule(db, startDate, addDays(startDate, PERIOD_DAYS - 1));
+  return { startDate, dates, shifts };
+}
+
+/**
+ * 週次配信の準備依頼をキューに1件登録する。Cron から呼ぶ。
+ *
+ * @param queue - 準備依頼のキュー
+ * @param scheduledTime - 予定時刻。期間、期限、再送キーを決める
+ * @returns 登録できたら true。失敗は通知して false
+ */
+export async function enqueueWeeklyLineSchedule(
+  queue: Queue,
+  scheduledTime: Date,
+): Promise<boolean> {
+  try {
+    await queue.send({ scheduledTime: scheduledTime.getTime() });
+    return true;
+  } catch {
+    captureDeliveryFailure('enqueue_failed', { requestCount: 1 });
+    return false;
+  }
+}
+
+/**
+ * 対象者を選び、全員分の配信枠があれば宛先ごとの送信依頼を登録する。
+ * 配信枠の確認は LINE の枠を予約しないため、確認時点の概算になる。
+ */
+async function prepareDelivery(env: Env, scheduledTime: number): Promise<void> {
+  const db = createDb(env.DB);
+  const { shifts } = await loadPeriod(db, scheduledTime);
   const recipients = await loadRecipients(db, shifts);
-  if (recipients.length === 0) return true;
+  if (recipients.length === 0) return;
 
   const targetCount = recipients.length;
-  if (!accessToken) {
-    captureDeliveryFailure('not_configured', { targetCount });
-    return false;
-  }
+  const accessToken = env.LINE_MESSAGING_CHANNEL_ACCESS_TOKEN;
+  if (!accessToken) return captureDeliveryFailure('not_configured', { targetCount });
   const remaining = await fetchLineRemainingQuota(accessToken);
-  if (remaining === null) {
-    captureDeliveryFailure('quota_unavailable', { targetCount });
-    return false;
-  }
+  if (remaining === null) return captureDeliveryFailure('quota_unavailable', { targetCount });
   // 一部の人にだけ届かないよう、全員分の枠がなければ配信しない
   if (remaining < targetCount) {
-    captureDeliveryFailure('quota_insufficient', { targetCount, remaining });
-    return false;
+    return captureDeliveryFailure('quota_insufficient', { targetCount, remaining });
   }
 
-  const weather = await loadScheduleWeather(db, { replyType: 'team-schedule', dates });
-  let failedCount = 0;
-  const failureReasons: Record<string, number> = {};
-  // 外部 API への同時接続を増やさないよう、順に送る
-  for (const { userId, lineUserId, instructorId, workingDates } of recipients) {
-    const workingDays = workingDates.map(formatScheduleDate).join('・');
-    const reply = renderScheduleMessage({
-      label: '週末からの勤務予定',
-      dates,
-      shifts,
-      instructorId,
-      weather,
-      guide: {
-        generatedAt,
-        liffUrl,
-        date: startDate,
-        altText: `週末からの勤務予定：あなたの勤務は${workingDays}`,
-      },
-    });
-    const result = await sendLinePush(accessToken, {
-      to: lineUserId,
-      messages: [INTRO_MESSAGE, ...reply],
-      retryKey: await buildRetryKey(startDate, userId),
-    });
-    if (!result.ok) {
-      failedCount++;
-      failureReasons[result.reason] = (failureReasons[result.reason] ?? 0) + 1;
+  for (let queuedCount = 0; queuedCount < targetCount; queuedCount += SEND_BATCH_SIZE) {
+    const chunk = recipients.slice(queuedCount, queuedCount + SEND_BATCH_SIZE);
+    try {
+      await env.WEEKLY_SCHEDULE_SEND_QUEUE.sendBatch(
+        chunk.map(({ userId }) => ({ body: { userId, scheduledTime } })),
+      );
+    } catch {
+      // 登録済みの依頼は配信されるため、件数を分けて通知する
+      return captureDeliveryFailure('enqueue_failed', {
+        targetCount,
+        queuedCount,
+        failedCount: targetCount - queuedCount,
+      });
     }
   }
+}
 
-  if (failedCount === 0) return true;
-  captureDeliveryFailure('push_failed', { targetCount, failedCount, ...failureReasons });
-  return false;
+/**
+ * 1人へ勤務予定を送る。依頼の登録後に対象から外れた場合は何も送らない。
+ * 送信に失敗しても再送しない。
+ */
+async function deliverToUser(env: Env, userId: string, scheduledTime: number): Promise<void> {
+  // 案内に示す時点は、予定時刻ではなくメッセージを作る時刻にする
+  const generatedAt = new Date();
+  const db = createDb(env.DB);
+  const { startDate, dates, shifts } = await loadPeriod(db, scheduledTime);
+  const [recipient] = await loadRecipients(db, shifts, userId);
+  if (!recipient) return;
+
+  const accessToken = env.LINE_MESSAGING_CHANNEL_ACCESS_TOKEN;
+  if (!accessToken) return captureDeliveryFailure('not_configured', { targetCount: 1 });
+
+  const { lineUserId, instructorId, workingDates } = recipient;
+  const workingDays = workingDates.map(formatScheduleDate).join('・');
+  const reply = renderScheduleMessage({
+    label: '週末からの勤務予定',
+    dates,
+    shifts,
+    instructorId,
+    weather: await loadScheduleWeather(db, { replyType: 'team-schedule', dates }),
+    guide: {
+      generatedAt,
+      liffUrl: env.LINE_LIFF_URL,
+      date: startDate,
+      altText: `週末からの勤務予定：あなたの勤務は${workingDays}`,
+    },
+  });
+  const result = await sendLinePush(accessToken, {
+    to: lineUserId,
+    messages: [INTRO_MESSAGE, ...reply],
+    retryKey: await buildRetryKey(startDate, userId),
+  });
+  if (!result.ok) {
+    captureDeliveryFailure('push_failed', { targetCount: 1, failedCount: 1, [result.reason]: 1 });
+  }
+}
+
+/** 依頼の形式と期限を確認してから処理する。 */
+async function processRequest<T extends { scheduledTime: number }>(
+  schema: z.ZodType<T>,
+  body: unknown,
+  handle: (request: T) => Promise<void>,
+): Promise<void> {
+  const parsed = schema.safeParse(body);
+  if (!parsed.success) return captureDeliveryFailure('invalid_message', { messageCount: 1 });
+  // ちょうど期限の時刻までは処理する
+  if (Date.now() - parsed.data.scheduledTime > EXPIRES_AFTER_MS) {
+    return captureDeliveryFailure('expired', { messageCount: 1 });
+  }
+  await handle(parsed.data);
+}
+
+/**
+ * 週次配信の3つのキューを処理する。
+ *
+ * 想定内の失敗も予期しない例外も、通知して ack する（再試行しない）。
+ * CPU 時間の超過などで処理が打ち切られた依頼は失敗専用キューに移り、件数だけを通知して破棄する。
+ *
+ * @param batch - 受け取った依頼
+ * @param env - Worker のバインディング
+ */
+export async function handleWeeklyScheduleQueue(batch: MessageBatch, env: Env): Promise<void> {
+  if (batch.queue === WEEKLY_SCHEDULE_FAILED_QUEUE) {
+    captureDeliveryFailure('dead_letter', { messageCount: batch.messages.length });
+    batch.ackAll();
+    return;
+  }
+  const isPrepare = batch.queue === WEEKLY_SCHEDULE_PREPARE_QUEUE;
+  for (const message of batch.messages) {
+    try {
+      if (isPrepare) {
+        await processRequest(prepareRequestSchema, message.body, ({ scheduledTime }) =>
+          prepareDelivery(env, scheduledTime),
+        );
+      } else {
+        await processRequest(sendRequestSchema, message.body, ({ userId, scheduledTime }) =>
+          deliverToUser(env, userId, scheduledTime),
+        );
+      }
+    } catch {
+      // 例外の本文は DB のクエリ引数を含み得るため、通知にもログにも出さない
+      captureDeliveryFailure(isPrepare ? 'prepare_failed' : 'send_failed', { messageCount: 1 });
+    }
+    message.ack();
+  }
 }

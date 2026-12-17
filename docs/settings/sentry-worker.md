@@ -85,6 +85,23 @@ UTC の時リストは、`scheduler.ts` に登録した JST の実行時刻を U
 
 HTTP 200・304 と、地点未登録・Expires 前による取得不要は `ok`。通信・レスポンス解析・D1 の読み書きの失敗は `error` とする。失敗ログの保存にも失敗した場合も `error` を維持する。開始が届かなければ missed、開始後に完了が届かなければ最大実行時間超過として検知する。
 
+### 週次 LINE 配信の監視
+
+`weekly-line-schedule` の Cron Monitor が確認するのは、準備依頼をキューに1件登録するところまで。対象者の選定と送信はキューの処理で行うため、その失敗は Issue として通知する（タグ `endpoint: line.weekly-schedule`）。Issue Alert がこのタグの新規・再発も通知することを確認する。利用者の識別子と例外の本文は含めず、件数だけを付ける。
+
+| `failureKind`        | 内容                                                                   |
+| -------------------- | ---------------------------------------------------------------------- |
+| `enqueue_failed`     | 準備依頼または送信依頼の登録に失敗した（登録できた件数と残りを付ける） |
+| `not_configured`     | アクセストークンが未設定                                               |
+| `quota_unavailable`  | 配信枠を確認できず、全員への配信を見送った                             |
+| `quota_insufficient` | 残りの配信枠が対象人数より少なく、全員への配信を見送った               |
+| `push_failed`        | 1人への送信に失敗した（再送しない）                                    |
+| `expired`            | 予定時刻から2時間を過ぎた依頼を処理しなかった                          |
+| `invalid_message`    | 依頼の形式が違う                                                       |
+| `prepare_failed`     | 準備中の予期しない例外                                                 |
+| `send_failed`        | 送信中の予期しない例外                                                 |
+| `dead_letter`        | CPU 時間の超過などで完了しなかった依頼が失敗専用キューに移った         |
+
 ### 通知の削除監視
 
 通知の削除ジョブは `notification-retention` の slug で同じ仕組みの Cron Monitor に記録する。Schedule は `23 18 * * *`（UTC、JST 3:23）、Timezone・Check-in margin・Max runtime・各 threshold は上表と同じ値になる。削除に失敗すると `error` が記録される。

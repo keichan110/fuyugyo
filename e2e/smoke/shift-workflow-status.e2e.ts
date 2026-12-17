@@ -96,9 +96,9 @@ test.describe('シフト管理の状況エリア', () => {
 
       const result = page.getByRole('status').filter({ hasText: '日分の配置案を作成しました' });
       await expect(result).toBeVisible();
-      await expect(result).toContainText('要調整日の配置');
-      await expect(result).toContainText(/4連勤(以上|なし)/);
-      await expect(result).toContainText('勤務日数の差');
+      await expect(result).toContainText('必要人数を満たした日');
+      await expect(result).toContainText('最長連勤');
+      await expect(result).toContainText('要調整の配置');
       await expect(page.getByRole('button', { name: '配置案をつくる' })).toBeHidden();
       await expect(trigger).toBeEnabled();
       await expect(trigger).toHaveAttribute('aria-expanded', 'false');

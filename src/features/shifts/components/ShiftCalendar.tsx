@@ -167,13 +167,11 @@ export function ShiftCalendar({
   );
 
   const proposalDates = new Set<string>();
-  let shortageDays = 0;
   for (const date of days) {
     const key = cellKey(date, activeShiftTypeId);
     const shortage = shortageByCell.get(key);
     if (!shortage || !stagedCells.has(key)) continue;
     proposalDates.add(date);
-    if (shortage.count > 0) shortageDays++;
   }
 
   return (
@@ -202,11 +200,7 @@ export function ShiftCalendar({
         onRunAutoAssign={onRunAutoAssign}
       />
       {!autoAssignMode && proposalDates.size > 0 && (
-        <AutoAssignResult
-          proposalDayCount={proposalDates.size}
-          shortageDays={shortageDays}
-          metrics={autoAssignMetrics}
-        />
+        <AutoAssignResult proposalDayCount={proposalDates.size} metrics={autoAssignMetrics} />
       )}
       <MonthView
         withHeader={false}

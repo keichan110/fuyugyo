@@ -6,16 +6,11 @@ import classes from './ShiftManager.module.css';
 
 type AutoAssignResultProps = {
   proposalDayCount: number;
-  shortageDays: number;
   metrics: AutoAssignMetrics | null;
 };
 
 /** 自動配置の作成結果と、変更前の案に対応する集計を表示する。 */
-export function AutoAssignResult({
-  proposalDayCount,
-  shortageDays,
-  metrics,
-}: AutoAssignResultProps) {
+export function AutoAssignResult({ proposalDayCount, metrics }: AutoAssignResultProps) {
   return (
     <Stack
       gap="xs"
@@ -27,16 +22,9 @@ export function AutoAssignResult({
         <span className={classes.autoAssignResultIcon} aria-hidden="true">
           <IconSparkles size={20} />
         </span>
-        <Stack gap={0}>
-          <Text size="sm" fw={700}>
-            {proposalDayCount}日分の配置案を作成しました
-          </Text>
-          {shortageDays > 0 && (
-            <Text size="xs" c="dimmed">
-              人数不足 {shortageDays}日
-            </Text>
-          )}
-        </Stack>
+        <Text size="sm" fw={700}>
+          {proposalDayCount}日分の配置案を作成しました
+        </Text>
       </Group>
       {metrics && (
         <>

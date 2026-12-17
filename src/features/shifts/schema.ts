@@ -201,6 +201,11 @@ export const autoAssignContextSchema = z.object({
   requiredSlots: z.array(autoAssignSlotSchema),
   /** 当該部門のシーズン内で、候補外を含め配置が1名以上ある枠。稼働日の判定に使う。 */
   staffedSlots: z.array(autoAssignSlotSchema),
+  /**
+   * 当該部門のシーズン内で、誰がどの日に配置されているか。候補外の人も含む。
+   * 要確認一覧の連勤判定に使い、自動割当の候補判定には使わない。
+   */
+  departmentWorkDays: z.array(z.object({ instructorId: z.string(), date: dateStringSchema })),
   publishedSlots: z
     .array(
       z.object({

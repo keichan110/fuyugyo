@@ -89,6 +89,7 @@ function randomScenario(seed: number): Scenario {
       existingAssignments,
       requiredSlots: everyDay(dateAt(0), dateAt(29)),
       staffedSlots: [],
+      departmentWorkDays: [],
       publishedSlots: targetDates
         .filter(() => random() < 0.08)
         .map((date) => ({ date, departmentCode: 'ski' as const, shiftTypeId: SHIFT })),
@@ -262,6 +263,7 @@ describe('固定シナリオの割当結果', () => {
         publishedSlots: [],
         requiredSlots: everyDay('2026-12-01', '2027-01-31'),
         staffedSlots: [],
+        departmentWorkDays: [],
       },
       params: {
         shiftTypeId: SHIFT,

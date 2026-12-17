@@ -109,6 +109,7 @@ export function ShiftAnalysis(props: ShiftAnalysisProps) {
         compositionByDay: props.compositionByDay,
         availabilities: props.availabilities,
         context: props.context,
+        nameById: props.nameById,
         operatingDays: props.operatingDays,
       }),
     [
@@ -121,22 +122,10 @@ export function ShiftAnalysis(props: ShiftAnalysisProps) {
       props.compositionByDay,
       props.availabilities,
       props.context,
+      props.nameById,
       props.operatingDays,
     ],
   );
-  // 候補（コンテキストの指導員）に含まれない配置者の名前。コンテキスト未取得なら空
-  const uncoveredNames = useMemo(() => {
-    if (!props.context) return [];
-    const knownIds = new Set(props.context.instructors.map((person) => person.id));
-    return [
-      ...new Map(
-        [...props.assignmentsByDay.values()]
-          .flat()
-          .filter((person) => !knownIds.has(person.id))
-          .map((person) => [person.id, person.name]),
-      ).values(),
-    ];
-  }, [props.context, props.assignmentsByDay]);
 
   return (
     <Card
@@ -206,7 +195,6 @@ export function ShiftAnalysis(props: ShiftAnalysisProps) {
                   requirementUnset={
                     props.compositionByDay?.values().next().value?.requirementUnset ?? false
                   }
-                  uncoveredNames={uncoveredNames}
                   navigationDisabled={props.navigationDisabled}
                   onSelectDate={props.onSelectDate}
                 />

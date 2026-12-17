@@ -51,6 +51,7 @@ function createContext(
     // 毎日を稼働日にして、稼働日連勤と暦日の並びを一致させる。
     requiredSlots: everyDay('2026-09-01', '2027-01-31'),
     staffedSlots: [],
+    departmentWorkDays: [],
     existingAssignments: [
       ...staff.flatMap(({ name, days }) =>
         Array.from({ length: days }, (_, index) => ({

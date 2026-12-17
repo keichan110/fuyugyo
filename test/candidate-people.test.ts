@@ -23,6 +23,7 @@ const context: AutoAssignContext = {
   publishedSlots: [],
   requiredSlots: [],
   staffedSlots: [],
+  departmentWorkDays: [],
 };
 
 describe('candidatePeople', () => {

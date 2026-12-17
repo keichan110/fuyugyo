@@ -60,6 +60,7 @@ function createAutoAssignContext(overrides: Partial<AutoAssignContext> = {}): Au
     existingAssignments: [],
     requiredSlots: everyDay('2025-09-01', '2026-01-31'),
     staffedSlots: [],
+    departmentWorkDays: [],
     ...overrides,
   };
 }

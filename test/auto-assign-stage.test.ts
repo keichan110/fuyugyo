@@ -85,6 +85,7 @@ describe('自動割当の確認と未保存編集', () => {
         publishedSlots: [],
         requiredSlots: [],
         staffedSlots: [],
+        departmentWorkDays: [],
         existingAssignments: [
           {
             date: '2026-01-10',
@@ -137,6 +138,7 @@ it.each([true, false])('未保存の別枠への追加・削除を重複判定�
       publishedSlots: [],
       requiredSlots: [],
       staffedSlots: [],
+      departmentWorkDays: [],
       existingAssignments: added
         ? []
         : [
@@ -176,6 +178,7 @@ describe('稼働日の判定に使う枠の現在案', () => {
     // 表示月の値は画面の月データで置き換えるので、古い内容が残らないことも確かめる。
     requiredSlots: [slot('2025-12-27'), slot('2026-01-20')],
     staffedSlots: [slot('2025-12-28'), slot('2026-01-21')],
+    departmentWorkDays: [],
   };
   const operatingDays = (
     stagedCells: Parameters<typeof contextWithCurrentSlots>[1]['stagedCells'],

@@ -111,6 +111,7 @@ describe('GET /api/shifts/auto-assign-context', () => {
       publishedSlots: [],
       requiredSlots: [],
       staffedSlots: [{ date: '2026-01-12', shiftTypeId: shiftType!.id }],
+      departmentWorkDays: [{ instructorId: candidate!.id, date: '2026-01-12' }],
       departmentCode: 'ski',
       period: { from: '2026-01-01', to: '2026-01-31' },
       instructors: [
@@ -398,6 +399,12 @@ describe('GET /api/shifts/auto-assign-context', () => {
       `2025-12-20:${shiftType!.id}`,
       `2026-01-05:${shiftType!.id}`,
     ]);
+    // 候補外の配置者の勤務日も返し、候補向けの既存割当には含めない
+    expect(context.departmentWorkDays.sort((a, b) => a.date.localeCompare(b.date))).toEqual([
+      { instructorId: outsider!.id, date: '2025-12-20' },
+      { instructorId: outsider!.id, date: '2026-01-05' },
+    ]);
+    expect(context.existingAssignments).toEqual([]);
   });
 
   it('90 件を跨ぐ候補でも申告と既存割当を入力チャンク分すべて取得する', async () => {

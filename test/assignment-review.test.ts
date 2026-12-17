@@ -14,6 +14,10 @@ const context: AutoAssignContext = {
   publishedSlots: [],
   requiredSlots: [],
   staffedSlots: [],
+  departmentWorkDays: ['2025-12-29', '2025-12-30', '2025-12-31'].map((date) => ({
+    instructorId: 'a',
+    date,
+  })),
   existingAssignments: ['2025-12-29', '2025-12-30', '2025-12-31'].map((date) => ({
     date,
     departmentCode: 'ski',
@@ -37,6 +41,7 @@ const base = {
     { instructorId: 'a', date: '2026-01-01', type: 'AVOID' as const, note: '午前は相談' },
   ],
   context,
+  nameById: new Map([['x', '外部']]),
   operatingDays: ['2025-12-29', '2025-12-30', '2025-12-31', '2026-01-01', '2026-01-02'],
 };
 
@@ -61,8 +66,10 @@ describe('保存前の配置点検', () => {
   });
 
   it('別部門の勤務は連勤に含めず、同じ日に複数枠へ配置されても重複計数しない', () => {
+    // 別部門の勤務は departmentWorkDays に含まれないため、全部門の既存割当は数えない
     const otherContext = {
       ...context,
+      departmentWorkDays: [],
       existingAssignments: context.existingAssignments.map((cell) => ({
         ...cell,
         departmentCode: 'snowboard' as const,
@@ -91,12 +98,7 @@ describe('保存前の配置点検', () => {
       ...base,
       context: {
         ...context,
-        existingAssignments: dates.map((date) => ({
-          date,
-          departmentCode: 'ski' as const,
-          shiftTypeId: 'other',
-          instructorIds: ['a'],
-        })),
+        departmentWorkDays: dates.map((date) => ({ instructorId: 'a', date })),
       },
       operatingDays: [...dates, '2026-01-01'],
     };
@@ -126,6 +128,49 @@ describe('保存前の配置点検', () => {
       requiredByDay: new Map([['2026-01-01', null]]),
     })[0];
     expect(day?.issues).toEqual([]);
+  });
+
+  const streakTextsOf = (input: Parameters<typeof buildAssignmentReview>[0]) =>
+    buildAssignmentReview(input).flatMap((day) =>
+      day.issues.filter((issue) => issue.kind === 'streak').map((issue) => issue.text),
+    );
+
+  it('自動割当の候補にいない配置者も、月内の連勤を未保存の編集込みで載せる', () => {
+    const dates = ['2026-01-03', '2026-01-04', '2026-01-10', '2026-01-11'];
+    const cell = (date: string, instructorIds: string[]) => ({
+      date,
+      departmentCode: 'ski',
+      shiftTypeId: 'general',
+      instructorIds,
+    });
+    const input = {
+      ...base,
+      days: dates,
+      context: { ...context, departmentWorkDays: [] },
+      savedAssignments: dates.slice(0, 3).map((date) => cell(date, ['x'])),
+      stagedAssignments: [cell('2026-01-11', ['x'])],
+      operatingDays: dates,
+    };
+
+    expect(new Set(streakTextsOf(input))).toEqual(new Set(['外部：4連勤（稼働日 1/3〜1/11）']));
+    // 未保存の解除は区間を切る
+    expect(streakTextsOf({ ...input, stagedAssignments: [cell('2026-01-10', [])] })).toEqual([]);
+  });
+
+  it('自動割当の候補にいない配置者も、月をまたぐ連勤を載せる', () => {
+    const input = {
+      ...base,
+      context: {
+        ...context,
+        departmentWorkDays: ['2025-12-29', '2025-12-30', '2025-12-31'].map((date) => ({
+          instructorId: 'x',
+          date,
+        })),
+      },
+      stagedAssignments: [{ ...base.stagedAssignments[0]!, instructorIds: ['x'] }],
+    };
+
+    expect(streakTextsOf(input)).toEqual(['外部：4連勤（稼働日 12/29〜1/1）']);
   });
 
   it('対象外の月内編集で連勤が切れた場合も現在案に反映する', () => {

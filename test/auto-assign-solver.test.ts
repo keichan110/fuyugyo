@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { solveAutoAssignments } from '../src/features/shifts/auto-assign-solver';
 import type { AutoAssignContext, AutoAssignExecutionParams } from '../src/features/shifts/schema';
 import { resolveInitialRequiredCount } from '../src/features/shifts/staffing';
+import { everyDay } from './fixtures/every-day';
 
 /** 平日／土日祝の人数指定を日別の必要人数へ展開して実行パラメータを作る。 */
 const createExecutionParams = ({
@@ -57,6 +58,8 @@ function createAutoAssignContext(overrides: Partial<AutoAssignContext> = {}): Au
     availabilities: [],
     publishedSlots: [],
     existingAssignments: [],
+    requiredSlots: everyDay('2025-09-01', '2026-01-31'),
+    staffedSlots: [],
     ...overrides,
   };
 }
@@ -212,8 +215,11 @@ describe('solveAutoAssignments', () => {
     ).toEqual(['a']);
   });
 
-  it('4連勤目を勤務日数差より優先して避ける', () => {
-    const context = pairContext(0, 20);
+  it.each([
+    [4, 'b'],
+    [5, 'a'],
+  ])('4連勤目は勤務日数の差と合算し、相手の累計が%s日なら%sを選ぶ', (certified, expected) => {
+    const context = pairContext(0, certified);
     context.existingAssignments.push(
       ...['2026-01-02', '2026-01-03', '2026-01-04'].map((date) => ({
         date,
@@ -224,11 +230,14 @@ describe('solveAutoAssignments', () => {
     );
     expect(
       solveAutoAssignments(context, createExecutionParams(), 1).proposals[0]?.instructorIds,
-    ).toEqual(['b']);
+    ).toEqual([expected]);
   });
 
-  it('3連勤目までは勤務日数を優先する', () => {
-    const context = pairContext(0, 5);
+  it.each([
+    [2, 'b'],
+    [4, 'a'],
+  ])('3連勤目も加点し、相手の累計が%s日なら%sを選ぶ', (certified, expected) => {
+    const context = pairContext(0, certified);
     context.existingAssignments.push(
       ...['2026-01-03', '2026-01-04'].map((date) => ({
         date,
@@ -239,11 +248,11 @@ describe('solveAutoAssignments', () => {
     );
     expect(
       solveAutoAssignments(context, createExecutionParams(), 1).proposals[0]?.instructorIds,
-    ).toEqual(['a']);
+    ).toEqual([expected]);
   });
 
   it('前後の勤務をつないだ4連勤と月境界を判定する', () => {
-    const context = pairContext(0, 10);
+    const context = pairContext(0, 4);
     context.existingAssignments.push(
       ...['2025-12-30', '2025-12-31', '2026-01-02'].map((date) => ({
         date,

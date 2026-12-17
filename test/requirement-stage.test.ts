@@ -111,6 +111,8 @@ describe('自動割当の対象', () => {
       ],
       availabilities: [],
       publishedSlots: [],
+      requiredSlots: [],
+      staffedSlots: [],
       existingAssignments: [],
     };
     const saved = new Map([

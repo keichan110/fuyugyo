@@ -171,6 +171,14 @@ export const autoAssignExistingAssignmentSchema = z.object({
   instructorIds: z.array(z.string()),
 });
 
+/** 稼働日の判定に使う枠（日付 × シフト種別）。部門はコンテキスト全体で共通。 */
+export const autoAssignSlotSchema = z.object({
+  date: dateStringSchema,
+  shiftTypeId: z.string(),
+});
+
+export type AutoAssignSlot = z.infer<typeof autoAssignSlotSchema>;
+
 /**
  * ブラウザ側の自動割当ソルバーが必要とする集約コンテキスト。
  * API と Web Worker から共有する isomorphic な入出力境界である。
@@ -189,6 +197,10 @@ export const autoAssignContextSchema = z.object({
     }),
   ),
   existingAssignments: z.array(autoAssignExistingAssignmentSchema),
+  /** 当該部門のシーズン内で、必要人数が1名以上の枠。稼働日の判定に使う。 */
+  requiredSlots: z.array(autoAssignSlotSchema),
+  /** 当該部門のシーズン内で、候補外を含め配置が1名以上ある枠。稼働日の判定に使う。 */
+  staffedSlots: z.array(autoAssignSlotSchema),
   publishedSlots: z
     .array(
       z.object({

@@ -53,8 +53,8 @@ function summary(overrides: Partial<PlanSummary>): PlanSummary {
   return { instructors: [], frames: [], configuredRankCount: 3, ...overrides };
 }
 
-function load(instructorId: string, workDays: number, streakExcess = 0, avoidDays = 0) {
-  return { instructorId, workDays, streakExcess, avoidDays };
+function load(instructorId: string, workDays: number, consecutiveCost = 0, avoidDays = 0) {
+  return { instructorId, workDays, consecutiveCost, avoidDays };
 }
 
 describe('summarizePlan', () => {
@@ -75,17 +75,18 @@ describe('summarizePlan', () => {
   });
 
   it.each([
-    { worked: [2, 3], proposed: 4, expected: 0, title: '3連勤は超過0' },
-    { worked: [2, 3, 4], proposed: 5, expected: 1, title: '4連勤は超過1' },
-    { worked: [2, 3, 5, 6], proposed: 4, expected: 2, title: '前後をつないだ5連勤は超過2' },
-    { worked: [1, 2, 3, 4, 10, 11, 12], proposed: 13, expected: 2, title: '連勤ごとに合計する' },
-    { worked: [2, 3, 4], proposed: 6, expected: 0, title: '1日空けば連勤は切れる' },
+    { worked: [3], proposed: 4, expected: 0, title: '2連勤はコストなし' },
+    { worked: [2, 3], proposed: 4, expected: 100, title: '3連勤は100' },
+    { worked: [2, 3, 4], proposed: 5, expected: 241, title: '4連勤は241' },
+    { worked: [2, 3, 5, 6], proposed: 4, expected: 415, title: '前後をつないだ5連勤は415' },
+    { worked: [1, 2, 3, 4, 10, 11], proposed: 12, expected: 341, title: '連勤ごとに合計する' },
+    { worked: [2, 3, 4], proposed: 6, expected: 100, title: '稼働日が1日空けば連勤は切れる' },
   ])('$title', ({ worked, proposed, expected }) => {
     const result = summarizePlan(
       [frame(proposed, ['a'])],
       basis({ worked: { a: worked }, ranks: { a: 1 } }),
     );
-    expect(result.instructors[0]?.streakExcess).toBe(expected);
+    expect(result.instructors[0]?.consecutiveCost).toBe(expected);
   });
 
   it('要調整の日に提案で入った日数だけを数える', () => {
@@ -125,7 +126,7 @@ describe('CRITERIA', () => {
 
   it.each<[Criterion, number]>([
     ['avoidAssignments', 3],
-    ['consecutiveExcess', 3],
+    ['consecutiveCost', 3],
     // 3² + 5²
     ['workDayImbalance', 34],
     // 1枠目は最上位がランク2なので1。2枠目はランク1がいるので0。
@@ -145,11 +146,13 @@ describe('CRITERIA', () => {
 
 describe('PRIORITY', () => {
   // 優先順位を変えたら、docs/design/auto-assignment-rules.md と合わせてここも更新する。
-  it('要調整・連勤・勤務日数・上位ランク・ランク混在の順で、重みなしの順位固定である', () => {
+  it('要調整、勤務日数と連勤の合算、上位ランク、ランク混在の順で評価する', () => {
     expect(PRIORITY).toEqual([
       [{ criterion: 'avoidAssignments', weight: 1 }],
-      [{ criterion: 'consecutiveExcess', weight: 1 }],
-      [{ criterion: 'workDayImbalance', weight: 1 }],
+      [
+        { criterion: 'workDayImbalance', weight: 100 },
+        { criterion: 'consecutiveCost', weight: 2 },
+      ],
       [{ criterion: 'rankRisk', weight: 1 }],
       [{ criterion: 'rankDeficit', weight: 1 }],
     ]);
@@ -189,7 +192,7 @@ describe('scorePlan / compareCost', () => {
         { criterion: 'avoidAssignments', weight: 10 },
         { criterion: 'workDayImbalance', weight: 1 },
       ],
-      [{ criterion: 'consecutiveExcess', weight: 3 }],
+      [{ criterion: 'consecutiveCost', weight: 3 }],
     ];
     expect(scorePlan(sample, priority)).toEqual([10 * 1 + 9, 3 * 2]);
   });
@@ -223,36 +226,54 @@ describe('scorePlan / compareCost', () => {
 });
 
 describe('summarizePlanMetrics', () => {
-  it('既存の連勤と案でつながる連勤を人数で数え、勤務0日の候補者も日数差に含める', () => {
-    const result = summarizePlan(
-      [frame(4, ['b']), frame(5, ['b']), frame(10, ['a'])],
-      basis({
-        worked: { a: [1, 2, 3, 4, 5], b: [1, 2, 3], c: [] },
-        avoid: ['2027-01-04:b', '2027-01-05:b'],
-      }),
-    );
+  const ranks = { a: 1, b: 2 };
 
-    expect(summarizePlanMetrics(result)).toEqual({
+  it('提案日を含む区間だけで最長連勤を数え、既存の勤務とつなげる', () => {
+    const planBasis = basis({
+      // a の 1〜6日は提案日を含まないので数えない。
+      worked: { a: [1, 2, 3, 4, 5, 6], b: [1, 2, 3] },
+      avoid: ['2027-01-04:b', '2027-01-05:b'],
+      ranks,
+    });
+    const frames = [frame(4, ['b']), frame(5, ['b']), frame(10, ['a'])];
+
+    expect(summarizePlanMetrics(frames, planBasis)).toEqual({
+      filledDays: 3,
+      proposalDays: 3,
+      longestStreak: 5,
       avoidAssignments: 2,
-      instructorsWithLongStreak: 2,
-      workDaySpread: 6,
     });
   });
 
-  it.each([{ instructors: [] }, { instructors: [load('a', 3)] }])(
-    '比較できる候補者が2人未満なら日数差を返さない: %j',
-    ({ instructors }) => {
-      expect(summarizePlanMetrics(summary({ instructors }))).toEqual({
-        avoidAssignments: 0,
-        instructorsWithLongStreak: 0,
-        workDaySpread: null,
-      });
-    },
-  );
+  it('提案20日で2日が人数不足なら18日が充足する', () => {
+    const frames = Array.from({ length: 20 }, (_, index) => ({
+      ...frame(index + 1, ['a']),
+      required: index < 2 ? 2 : 1,
+    }));
 
-  it('候補者の勤務日数が等しい場合は差を0日と数える', () => {
-    expect(
-      summarizePlanMetrics(summary({ instructors: [load('a', 0), load('b', 0)] })).workDaySpread,
-    ).toBe(0);
+    expect(summarizePlanMetrics(frames, basis({ ranks }))).toMatchObject({
+      filledDays: 18,
+      proposalDays: 20,
+    });
+  });
+
+  it('同じ日の複数枠は1日とし、いずれかが不足なら未充足にする', () => {
+    const frames = [frame(4, ['a']), { ...frame(4, ['b']), required: 2 }, frame(5, ['a'])];
+
+    expect(summarizePlanMetrics(frames, basis({ ranks }))).toMatchObject({
+      filledDays: 1,
+      proposalDays: 2,
+    });
+  });
+
+  it('提案で誰も配置できなければ最長連勤は0日になる', () => {
+    const frames = [{ ...frame(4, []), required: 1 }];
+
+    expect(summarizePlanMetrics(frames, basis({ worked: { a: [1, 2, 3] }, ranks }))).toEqual({
+      filledDays: 0,
+      proposalDays: 1,
+      longestStreak: 0,
+      avoidAssignments: 0,
+    });
   });
 });

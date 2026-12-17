@@ -1,8 +1,9 @@
 import type { Availability } from '@/features/availabilities/schema';
 
+import { splitStreaks } from '../operating-streaks';
 import type { FrameComposition } from '../qualification-composition';
 import type { AutoAssignContext } from '../schema';
-import { computeWorkStreak, seasonRangeForDate, type CellAssignment } from '../workload';
+import type { CellAssignment } from '../workload';
 import type { DayAssignments } from './calendar-events';
 
 export type ReviewKind = 'shortage' | 'availability' | 'streak' | 'qualification';
@@ -22,11 +23,14 @@ type AssignmentReviewInput = {
   compositionByDay: ReadonlyMap<string, FrameComposition> | null;
   availabilities: Availability[] | undefined;
   context: AutoAssignContext | undefined;
+  /** 現在案の稼働日（日付順）。取得前は undefined で、連勤を判定しない */
+  operatingDays: string[] | undefined;
 };
 
 /**
  * 表示中の枠の要確認事項を、現在案から導出する。
- * 連勤は自動割当と同じ現部門・全種別で、シーズン内の月外勤務と未保存編集を含める。
+ * 連勤は自動割当と同じ現部門・全種別の稼働日連勤で、シーズン内の月外勤務と未保存編集を含める。
+ * 表示中の種別に配置がない日でも、その人の勤務日なら連勤を載せる。
  */
 export function buildAssignmentReview(input: AssignmentReviewInput): AssignmentReviewDay[] {
   const {
@@ -39,6 +43,7 @@ export function buildAssignmentReview(input: AssignmentReviewInput): AssignmentR
     compositionByDay,
     availabilities,
     context,
+    operatingDays,
   } = input;
   const availabilityByPersonDay = new Map(
     (availabilities ?? []).map((item) => [`${item.instructorId}:${item.date}`, item]),
@@ -70,8 +75,7 @@ export function buildAssignmentReview(input: AssignmentReviewInput): AssignmentR
       workDatesByPerson.set(id, dates);
     }
   }
-  const knownInstructorIds = new Set(context?.instructors.map((person) => person.id));
-  const season = seasonRangeForDate(firstDay);
+  const streakTexts = describeLongStreaks(context, operatingDays, workDatesByPerson);
   return days.map((date) => {
     const assigned = assignmentsByDay.get(date) ?? [];
     const issues: AssignmentReviewDay['issues'] = [];
@@ -90,20 +94,47 @@ export function buildAssignmentReview(input: AssignmentReviewInput): AssignmentR
           text: `${person.name}：${availability.type === 'AVOID' ? '要調整' : '勤務不可'}${availability.note ? `（${availability.note}）` : ''}`,
         });
       }
-      // 月外の勤務を取得できない人を、連勤なしと断定しない。
-      if (context && knownInstructorIds.has(person.id)) {
-        const streak = computeWorkStreak(workDatesByPerson.get(person.id) ?? [], date, season);
-        if (streak.days >= 4) {
-          issues.push({
-            kind: 'streak',
-            text: `${person.name}：${streak.days}連勤（${streak.from.slice(5).replace('-', '/')}〜${streak.to.slice(5).replace('-', '/')}）`,
-          });
-        }
-      }
+    }
+    for (const text of streakTexts.get(date) ?? []) {
+      issues.push({ kind: 'streak', text });
     }
     for (const reason of compositionByDay?.get(date)?.reasons ?? []) {
       issues.push({ kind: 'qualification', text: reason });
     }
     return { date, issues };
   });
+}
+
+/**
+ * 稼働日で4連勤以上になる区間を求め、区間内の日付ごとの表示文へ変換する。
+ * 月外の勤務を取得できない人（コンテキストの指導員にいない人）は、判定しない。
+ */
+function describeLongStreaks(
+  context: AutoAssignContext | undefined,
+  operatingDays: string[] | undefined,
+  workDatesByPerson: ReadonlyMap<string, ReadonlySet<string>>,
+): Map<string, string[]> {
+  const textsByDate = new Map<string, string[]>();
+  if (!context || !operatingDays) return textsByDate;
+  const positions = new Map(operatingDays.map((date, position) => [date, position]));
+  for (const person of context.instructors) {
+    const worked = [...(workDatesByPerson.get(person.id) ?? [])].flatMap(
+      (date) => positions.get(date) ?? [],
+    );
+    for (const streak of splitStreaks(worked)) {
+      if (streak.length < 4) continue;
+      const dates = streak.flatMap((position) => operatingDays[position] ?? []);
+      const from = monthDay(dates[0] ?? '');
+      const to = monthDay(dates.at(-1) ?? '');
+      const text = `${person.displayName}：${streak.length}連勤（稼働日 ${from}〜${to}）`;
+      for (const date of dates) {
+        textsByDate.set(date, [...(textsByDate.get(date) ?? []), text]);
+      }
+    }
+  }
+  return textsByDate;
+}
+
+function monthDay(date: string): string {
+  return `${Number(date.slice(5, 7))}/${Number(date.slice(8))}`;
 }

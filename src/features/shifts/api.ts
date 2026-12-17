@@ -857,7 +857,7 @@ async function loadAutoAssignContext(
 
   // 申告・有資格 ID・既存割当・公開枠は互いに独立なので並列に取得する。
   // 公開枠は候補・枠に依存せず、期間中の全部門を返す。
-  const [availabilityRows, frames, assignmentRows, publishedSlots] = await Promise.all([
+  const [availabilityRows, frames, assignmentRows, publishedSlots, slotRows] = await Promise.all([
     selectInChunks(candidateIds, (chunk) =>
       db
         .select({
@@ -914,6 +914,7 @@ async function loadAutoAssignContext(
           lte(shifts.date, targetTo),
         ),
       ),
+    selectDepartmentSeasonSlots(db, departmentCode, seasonRange),
   ]);
   const submittedInstructorIds = new Set(availabilityRows.map((row) => row.instructorId));
 
@@ -942,7 +943,41 @@ async function loadAutoAssignContext(
       note: row.note,
     })),
     existingAssignments: groupExistingAssignments(assignmentRows),
+    requiredSlots: slotRows
+      .filter((row) => (row.requiredCount ?? 0) > 0)
+      .map((row) => ({ date: formatDate(row.date), shiftTypeId: row.shiftTypeId })),
+    staffedSlots: slotRows
+      .filter((row) => row.assignedCount > 0)
+      .map((row) => ({ date: formatDate(row.date), shiftTypeId: row.shiftTypeId })),
   };
+}
+
+/**
+ * 稼働日の判定に使う、部門のシーズン内の枠を取得する。公開状態は問わず、
+ * 配置数は自動割当の候補に入らない人も含めて数える。
+ */
+function selectDepartmentSeasonSlots(
+  db: Database,
+  departmentCode: DepartmentCode,
+  season: { from: string; to: string },
+) {
+  return db
+    .select({
+      date: shifts.date,
+      shiftTypeId: shifts.shiftTypeId,
+      requiredCount: shifts.requiredCount,
+      assignedCount: count(shiftAssignments.id),
+    })
+    .from(shifts)
+    .leftJoin(shiftAssignments, eq(shiftAssignments.shiftId, shifts.id))
+    .where(
+      and(
+        eq(shifts.departmentCode, departmentCode),
+        gte(shifts.date, parseDate(season.from)),
+        lte(shifts.date, parseDate(season.to)),
+      ),
+    )
+    .groupBy(shifts.id);
 }
 
 /** 割当編集のクエリを検証する。必須項目は従来どおりまとめて確認する。 */

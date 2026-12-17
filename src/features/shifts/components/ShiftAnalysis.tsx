@@ -64,6 +64,8 @@ type ShiftAnalysisProps = {
   /** 現部門のステージ済み（未保存）セル */
   stagedAssignments: DetailedCellAssignment[];
   context: AutoAssignContext | undefined;
+  /** 現在案の稼働日（日付順）。必要なデータの取得前は undefined */
+  operatingDays: string[] | undefined;
   availabilities: Availability[] | undefined;
   reviewFailed: boolean;
   nameById: ReadonlyMap<string, string>;
@@ -107,6 +109,7 @@ export function ShiftAnalysis(props: ShiftAnalysisProps) {
         compositionByDay: props.compositionByDay,
         availabilities: props.availabilities,
         context: props.context,
+        operatingDays: props.operatingDays,
       }),
     [
       props.days,
@@ -118,6 +121,7 @@ export function ShiftAnalysis(props: ShiftAnalysisProps) {
       props.compositionByDay,
       props.availabilities,
       props.context,
+      props.operatingDays,
     ],
   );
   // 候補（コンテキストの指導員）に含まれない配置者の名前。コンテキスト未取得なら空
@@ -194,7 +198,7 @@ export function ShiftAnalysis(props: ShiftAnalysisProps) {
                   ready={{
                     shortage: props.requiredByDay !== null,
                     availability: props.availabilities !== undefined,
-                    streak: props.context !== undefined,
+                    streak: props.context !== undefined && props.operatingDays !== undefined,
                     qualification: props.compositionByDay !== null,
                   }}
                   failed={props.reviewFailed}

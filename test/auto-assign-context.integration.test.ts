@@ -109,6 +109,8 @@ describe('GET /api/shifts/auto-assign-context', () => {
     expect(res.status).toBe(200);
     expect(autoAssignContextSchema.parse(await res.json())).toEqual({
       publishedSlots: [],
+      requiredSlots: [],
+      staffedSlots: [{ date: '2026-01-12', shiftTypeId: shiftType!.id }],
       departmentCode: 'ski',
       period: { from: '2026-01-01', to: '2026-01-31' },
       instructors: [
@@ -331,6 +333,70 @@ describe('GET /api/shifts/auto-assign-context', () => {
     expect(context.existingAssignments).toEqual([]);
     expect(context.publishedSlots).toEqual([
       { date: '2026-01-10', departmentCode: 'snowboard', shiftTypeId: shiftType!.id },
+    ]);
+  });
+
+  it('稼働日の枠は候補外の配置と必要人数のみを含み、空枠・別部門・別シーズンを除く', async () => {
+    const db = createDb(env.DB);
+    const [shiftType, otherType] = await db
+      .insert(shiftTypes)
+      .values([{ name: '午前' }, { name: '団体' }])
+      .returning();
+    // 資格を持たないので、自動割当の候補には入らない。
+    const [outsider] = await db
+      .insert(instructors)
+      .values({ lastName: '候補外', firstName: '太郎', status: 'INACTIVE' })
+      .returning();
+    const shift = (
+      value: string,
+      overrides: Partial<typeof shifts.$inferInsert> = {},
+    ): typeof shifts.$inferInsert => ({
+      date: date(value),
+      departmentCode: 'ski',
+      shiftTypeId: shiftType!.id,
+      ...overrides,
+    });
+    const created = await db
+      .insert(shifts)
+      .values([
+        shift('2025-09-01', { requiredCount: 1 }),
+        shift('2025-12-20'),
+        shift('2026-01-05', { requiredCount: 2, status: 'PUBLISHED' }),
+        shift('2026-01-06', { requiredCount: 0 }),
+        shift('2026-01-07', { description: '備考だけ' }),
+        shift('2026-01-08', { departmentCode: 'snowboard', requiredCount: 2 }),
+        shift('2025-08-31', { requiredCount: 2 }),
+        shift('2026-09-01', { requiredCount: 2 }),
+        shift('2026-08-31', { shiftTypeId: otherType!.id, requiredCount: 1 }),
+      ])
+      .returning();
+    const staffed = created.filter((row) =>
+      [date('2025-12-20').getTime(), date('2026-01-05').getTime()].includes(row.date.getTime()),
+    );
+    await db
+      .insert(shiftAssignments)
+      .values(staffed.map((row) => ({ shiftId: row.id, instructorId: outsider!.id })));
+
+    const token = await seedToken('MANAGER');
+    const res = await app.request(
+      '/api/shifts/auto-assign-context?departmentCode=ski&from=2026-01-01&to=2026-01-31',
+      authHeader(token),
+      envWith({}),
+    );
+
+    expect(res.status).toBe(200);
+    const context = autoAssignContextSchema.parse(await res.json());
+    const sorted = (slots: typeof context.requiredSlots) =>
+      slots.map((slot) => `${slot.date}:${slot.shiftTypeId}`).sort();
+    expect(context.instructors).toEqual([]);
+    expect(sorted(context.requiredSlots)).toEqual([
+      `2025-09-01:${shiftType!.id}`,
+      `2026-01-05:${shiftType!.id}`,
+      `2026-08-31:${otherType!.id}`,
+    ]);
+    expect(sorted(context.staffedSlots)).toEqual([
+      `2025-12-20:${shiftType!.id}`,
+      `2026-01-05:${shiftType!.id}`,
     ]);
   });
 

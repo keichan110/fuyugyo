@@ -42,35 +42,30 @@ export function AutoAssignResult({
         <>
           <dl className={classes.autoAssignMetrics}>
             <div>
-              <dt>要調整日の配置</dt>
+              <dt>必要人数を満たした日</dt>
+              <dd>
+                {metrics.filledDays} / {metrics.proposalDays}
+                <span>日</span>
+              </dd>
+            </div>
+            <div>
+              <dt>最長連勤</dt>
+              <dd>
+                {metrics.longestStreak}
+                <span>日</span>
+              </dd>
+            </div>
+            <div>
+              <dt>要調整の配置</dt>
               <dd>
                 {metrics.avoidAssignments}
                 <span>件</span>
               </dd>
             </div>
-            <div>
-              <dt>{metrics.instructorsWithLongStreak === 0 ? '4連勤なし' : '4連勤以上'}</dt>
-              <dd>
-                {metrics.instructorsWithLongStreak}
-                <span>人</span>
-              </dd>
-            </div>
-            <div>
-              <dt>勤務日数の差</dt>
-              <dd>
-                {metrics.workDaySpread ?? '—'}
-                {metrics.workDaySpread !== null && <span>日</span>}
-              </dd>
-            </div>
           </dl>
-          <Stack gap={3}>
-            <Text size="xs" c="dimmed">
-              連勤と勤務日数は、この部門のシーズン勤務を案と合わせて集計しています。
-            </Text>
-            <Text size="xs" c="dimmed">
-              勤務不可の人と、他部門を含め同日に別の枠がある人は、候補から除外しました。
-            </Text>
-          </Stack>
+          <Text size="xs" c="dimmed">
+            連勤は稼働日で数え、既存の勤務も含みます。勤務不可の人と、同じ日に他の勤務がある人は候補から外しています。
+          </Text>
         </>
       )}
     </Stack>

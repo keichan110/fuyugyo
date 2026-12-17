@@ -9,14 +9,34 @@ import { searchAssignments } from './auto-assign/search';
 import { lowestRankOnlyReason } from './qualification-composition';
 import type { AutoAssignContext, AutoAssignExecutionParams, AutoAssignProposal } from './schema';
 
-/** 自動割当の実行結果。対象枠の提案と、採用案の表示用集計を含む。 */
+/** 自動割当の実行結果。対象枠の提案を持つ。表示用の指標は {@link summarizeProposalMetrics} で作る。 */
 export type AutoAssignSolveResult = {
   proposals: AutoAssignProposal[];
-  metrics: AutoAssignMetrics | null;
 };
 
 /**
- * 勤務可能、4連勤回避、部門内シーズン勤務日数、資格構成の順で割当案を生成する。
+ * 採用する提案だけを対象に、表示用の指標を求める。採用しなかった枠は保存済みの内容のまま扱う。
+ * 採用案がないか、枠に必要資格がなければ null を返す。
+ */
+export function summarizeProposalMetrics(
+  context: AutoAssignContext,
+  params: AutoAssignExecutionParams,
+  proposals: readonly AutoAssignProposal[],
+): AutoAssignMetrics | null {
+  const selected = new Map(proposals.map((proposal) => [proposal.date, proposal.instructorIds]));
+  const problem = buildAssignmentProblem(context, {
+    ...params,
+    targetDates: [...selected.keys()],
+  });
+  if (!problem || problem.frames.length === 0) return null;
+  return summarizePlanMetrics(
+    problem.frames.map((frame) => ({ ...frame, selected: selected.get(frame.date) ?? [] })),
+    problem.basis,
+  );
+}
+
+/**
+ * 勤務可能、部門内シーズン勤務日数と稼働日連勤の合算、資格構成の順で割当案を生成する。
  * 勤務不可・必要資格なし・全部門の同日重複は候補から除外する。
  * 同一シードで再現でき、探索は回数上限を持つため最適解の保証はしない。
  *
@@ -29,7 +49,7 @@ export function solveAutoAssignments(
   seed: number,
 ): AutoAssignSolveResult {
   const problem = buildAssignmentProblem(context, params);
-  if (!problem) return { proposals: [], metrics: null };
+  if (!problem) return { proposals: [] };
   const { basis, qualifiedIds, unavailable, occupied, certificationTiers } = problem;
   const best = searchAssignments(
     problem.frames,
@@ -40,7 +60,6 @@ export function solveAutoAssignments(
     context.instructors.map((instructor) => [instructor.id, instructor.displayName]),
   );
   return {
-    metrics: best.length > 0 ? summarizePlanMetrics(summarizePlan(best, basis)) : null,
     proposals: best.map((frame) => {
       const reasons: string[] = [];
       const unavailableCount = qualifiedIds.filter((id) =>

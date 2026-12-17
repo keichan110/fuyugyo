@@ -3,10 +3,11 @@
  * Cron Trigger は毎時1本だけ起動し、どのジョブを動かすかは予定時刻の JST の曜日と時で決める。
  */
 
+import type { Queue } from '@cloudflare/workers-types';
 import { captureCheckIn } from '@sentry/cloudflare';
 
 import { runAvailabilityReminders } from '@/features/availability-requests/reminders/api';
-import { runWeeklyLineSchedule } from '@/features/line-webhook/weekly-schedule/api';
+import { enqueueWeeklyLineSchedule } from '@/features/line-webhook/weekly-schedule/api';
 import { deleteExpiredNotifications } from '@/features/notifications/api';
 import { runShiftTomorrowNotifications } from '@/features/shifts/tomorrow-notifications/api';
 import { JST_OFFSET_MS } from '@/lib/date';
@@ -27,10 +28,8 @@ export type JobId = (typeof JOB_IDS)[number];
 
 /** ジョブ本体が使う Worker の設定値 */
 export interface JobContext {
-  /** LINE Messaging API のチャネルアクセストークン */
-  lineAccessToken: string | undefined;
-  /** アプリを LINE 内で開く LIFF URL */
-  liffUrl: string | undefined;
+  /** 週次の LINE 配信の準備依頼を登録するキュー */
+  weeklySchedulePrepareQueue: Queue;
 }
 
 /** 定期実行ジョブの定義 */
@@ -80,12 +79,13 @@ export const SCHEDULED_JOBS: Record<JobId, ScheduledJob> = {
     },
   },
   'weekly-line-schedule': {
-    // 週末の勤務に備えられるよう、木曜の夕方に翌日からの予定を知らせる
+    // 週末の勤務に備えられるよう、木曜の夕方に翌日からの予定を知らせる。
+    // ここでは準備依頼の登録までを行い、対象者の選定と送信はキューの処理で行う
     jstHours: [19],
     jstWeekdays: [4],
     sentrySchedule: '23 10 * * 4',
-    run: (db, now, { lineAccessToken, liffUrl }) =>
-      runWeeklyLineSchedule(db, now, { accessToken: lineAccessToken, liffUrl }),
+    run: (_db, now, { weeklySchedulePrepareQueue }) =>
+      enqueueWeeklyLineSchedule(weeklySchedulePrepareQueue, now),
   },
 };
 

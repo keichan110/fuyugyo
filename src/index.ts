@@ -1,4 +1,8 @@
-import type { ExecutionContext, ScheduledController } from '@cloudflare/workers-types';
+import type {
+  ExecutionContext,
+  MessageBatch,
+  ScheduledController,
+} from '@cloudflare/workers-types';
 import { captureException, withSentry } from '@sentry/cloudflare';
 import { Hono } from 'hono';
 import { csrf } from 'hono/csrf';
@@ -16,6 +20,7 @@ import { instructorsRoute } from '@/features/instructors/api';
 import { invitationsRoute } from '@/features/invitations/api';
 import { liffRoute } from '@/features/liff/api';
 import { lineWebhookRoute } from '@/features/line-webhook/api';
+import { handleWeeklyScheduleQueue } from '@/features/line-webhook/weekly-schedule/api';
 import { managerManualRoute } from '@/features/manual/api';
 import { notificationsRoute } from '@/features/notifications/api';
 import { postingsRoute } from '@/features/postings/api';
@@ -94,10 +99,7 @@ function scheduled(
   ctx: ExecutionContext,
 ): Promise<void> {
   const db = createDb(env.DB);
-  const context = {
-    lineAccessToken: env.LINE_MESSAGING_CHANNEL_ACCESS_TOKEN,
-    liffUrl: env.LINE_LIFF_URL,
-  };
+  const context = { weeklySchedulePrepareQueue: env.WEEKLY_SCHEDULE_PREPARE_QUEUE };
   const task = Promise.allSettled(
     selectDueJobs(controller.scheduledTime).map((payload) =>
       runScheduledJob(db, payload, context).catch((error: unknown) => {
@@ -110,5 +112,12 @@ function scheduled(
   return task;
 }
 
-// Hono アプリに scheduled を足して export する。`fetch` / `request` はそのまま使える
-export default withSentry(workerSentryOptions, Object.assign(routes, { scheduled }));
+/** キューのハンドラ。キューを使うのは週次の LINE 配信だけ。`scheduled` と同じく完了を待たせる。 */
+function queue(batch: MessageBatch, env: Env, ctx: ExecutionContext): Promise<void> {
+  const task = handleWeeklyScheduleQueue(batch, env);
+  ctx.waitUntil(task);
+  return task;
+}
+
+// Hono アプリに scheduled と queue を足して export する。`fetch` / `request` はそのまま使える
+export default withSentry(workerSentryOptions, Object.assign(routes, { scheduled, queue }));

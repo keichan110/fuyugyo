@@ -53,6 +53,34 @@ name = "READ_RATE_LIMITER"
 namespace_id = "1002"
 simple = { limit = 60, period = 60 }
 
+# 週次の LINE 配信（木曜）のキュー。Workers Free の1起動あたりの上限に収めるため分割する。
+# 本番のキューはデプロイ前に作成する（docs/settings/database-migration-deployment.md）。
+[[queues.producers]]
+binding = "WEEKLY_SCHEDULE_PREPARE_QUEUE"
+queue = "fuyugyo-weekly-line-schedule-prepare"
+
+[[queues.producers]]
+binding = "WEEKLY_SCHEDULE_SEND_QUEUE"
+queue = "fuyugyo-weekly-line-schedule-send"
+
+# 再試行はせず、処理を完了できなかった依頼は失敗専用キューに移す
+[[queues.consumers]]
+queue = "fuyugyo-weekly-line-schedule-prepare"
+max_batch_size = 1
+max_retries = 0
+dead_letter_queue = "fuyugyo-weekly-line-schedule-failed"
+
+# 1起動で1人に送る
+[[queues.consumers]]
+queue = "fuyugyo-weekly-line-schedule-send"
+max_batch_size = 1
+max_retries = 0
+dead_letter_queue = "fuyugyo-weekly-line-schedule-failed"
+
+[[queues.consumers]]
+queue = "fuyugyo-weekly-line-schedule-failed"
+max_retries = 0
+
 [observability]
 enabled = true
 head_sampling_rate = 1.0

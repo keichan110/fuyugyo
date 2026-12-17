@@ -10,7 +10,7 @@ export const AVAILABILITY_SELECT_DATA: { value: Availability['type']; label: str
 /** 状態の意味。Select の選択肢内に表示する。 */
 export const AVAILABILITY_DESCRIPTIONS = {
   AVAILABLE: '勤務できる日',
-  AVOID: '勤務はできるが、できれば避けてほしい日',
+  AVOID: '勤務できるか、確認や相談が必要な日',
   UNAVAILABLE: '勤務できない日',
 } satisfies Record<Availability['type'], string>;
 

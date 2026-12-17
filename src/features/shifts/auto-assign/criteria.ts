@@ -1,3 +1,4 @@
+import { splitStreaks, totalStreakCost } from '../operating-streaks';
 import { scoreQualificationComposition } from '../qualification-composition';
 import { dateInstructorKey, type AssignmentFrame, type PlanBasis } from './problem';
 
@@ -6,8 +7,8 @@ export type InstructorLoad = {
   instructorId: string;
   /** 当該部門のシーズン勤務日数 */
   workDays: number;
-  /** 各連勤の `max(連勤日数 − 3, 0)` の合計 */
-  streakExcess: number;
+  /** 稼働日連勤ごとの {@link streakCost} の合計 */
+  consecutiveCost: number;
   /** 要調整の日に提案で入った日数 */
   avoidDays: number;
 };
@@ -28,7 +29,7 @@ export type PlanSummary = {
 
 /**
  * 割当案を人別・枠別の事実へ集計する。
- * 連勤は保存済みの勤務と提案中の勤務をつなげ、暦日で連続する日数を数える。
+ * 連勤は保存済みの勤務と提案中の勤務をつなげ、稼働日で連続する日数を数える。
  */
 export function summarizePlan(frames: readonly AssignmentFrame[], basis: PlanBasis): PlanSummary {
   const tallies = new Map(
@@ -47,34 +48,53 @@ export function summarizePlan(frames: readonly AssignmentFrame[], basis: PlanBas
     };
   });
   const instructors = [...tallies].map(([instructorId, { days, avoidDays }]): InstructorLoad => {
-    let previous: number | undefined;
-    let run = 0;
-    let streakExcess = 0;
-    for (const day of [...days].sort((left, right) => left - right)) {
-      run = previous !== undefined && day - previous === 1 ? run + 1 : 1;
-      // 4日目以降を1日ずつ数えるので、連勤ごとに「日数 − 3」になる。
-      if (run >= 4) streakExcess += 1;
-      previous = day;
-    }
-    return { instructorId, workDays: days.size, streakExcess, avoidDays };
+    return { instructorId, workDays: days.size, consecutiveCost: totalStreakCost(days), avoidDays };
   });
   return { instructors, frames: frameRanks, configuredRankCount: basis.configuredRankCount };
 }
 
-/** 採用案を画面に表示するための件数と勤務日数の差。 */
+/** 採用案を画面に表示する3指標と、充足日数の分母。 */
 export type AutoAssignMetrics = {
+  /** 提案した全枠が必要人数を満たした日数 */
+  filledDays: number;
+  /** 提案した日数 */
+  proposalDays: number;
+  /** 提案で配置した日を1日以上含む稼働日連勤の最大値。配置がなければ 0 */
+  longestStreak: number;
+  /** 要調整の人を提案で配置した件数 */
   avoidAssignments: number;
-  instructorsWithLongStreak: number;
-  workDaySpread: number | null;
 };
 
-/** 採用案の集計から表示用の数値を作る。候補者が2人未満なら勤務日数を比較しない。 */
-export function summarizePlanMetrics(summary: PlanSummary): AutoAssignMetrics {
-  const workDays = summary.instructors.map((load) => load.workDays);
+/** 採用案から表示用の指標を作る。同じ日の複数枠は、いずれかが不足なら未充足の1日とする。 */
+export function summarizePlanMetrics(
+  frames: readonly AssignmentFrame[],
+  basis: PlanBasis,
+): AutoAssignMetrics {
+  const dates = new Set(frames.map((frame) => frame.date));
+  const shortDates = new Set(
+    frames.filter((frame) => frame.selected.length < frame.required).map((frame) => frame.date),
+  );
+  const proposed = new Map<string, Set<number>>();
+  for (const frame of frames) {
+    for (const id of frame.selected) {
+      const days = proposed.get(id) ?? new Set<number>();
+      days.add(frame.day);
+      proposed.set(id, days);
+    }
+  }
+  let longestStreak = 0;
+  for (const [id, days] of proposed) {
+    for (const streak of splitStreaks(new Set([...(basis.baseline.get(id) ?? []), ...days]))) {
+      if (streak.some((day) => days.has(day))) {
+        longestStreak = Math.max(longestStreak, streak.length);
+      }
+    }
+  }
   return {
-    avoidAssignments: total(summary.instructors, (load) => load.avoidDays),
-    instructorsWithLongStreak: summary.instructors.filter((load) => load.streakExcess > 0).length,
-    workDaySpread: workDays.length < 2 ? null : Math.max(...workDays) - Math.min(...workDays),
+    filledDays: dates.size - shortDates.size,
+    proposalDays: dates.size,
+    longestStreak,
+    avoidAssignments: total(summarizePlan(frames, basis).instructors, (load) => load.avoidDays),
   };
 }
 
@@ -85,8 +105,8 @@ export function summarizePlanMetrics(summary: PlanSummary): AutoAssignMetrics {
 export const CRITERIA = {
   /** 要調整の人を使った回数 */
   avoidAssignments: (summary) => total(summary.instructors, (load) => load.avoidDays),
-  /** 4連勤以上の超過日数 */
-  consecutiveExcess: (summary) => total(summary.instructors, (load) => load.streakExcess),
+  /** 稼働日連勤のコスト。長い連勤ほど1日あたりが重い */
+  consecutiveCost: (summary) => total(summary.instructors, (load) => load.consecutiveCost),
   /** 勤務日数の偏り。2乗和なので、合計が同じなら日数が揃うほど小さくなる */
   workDayImbalance: (summary) => total(summary.instructors, (load) => load.workDays ** 2),
   /** 上位ランク不在。枠ごとに、最上位の配置者がランク1から何段下かを数える */
@@ -117,8 +137,11 @@ export type PriorityTier = readonly { criterion: Criterion; weight: number }[];
  */
 export const PRIORITY: readonly PriorityTier[] = [
   [{ criterion: 'avoidAssignments', weight: 1 }],
-  [{ criterion: 'consecutiveExcess', weight: 1 }],
-  [{ criterion: 'workDayImbalance', weight: 1 }],
+  // 勤務日数の平準化と連勤の長さは同じ段で合算し、差の大きさで逆転できるようにする。
+  [
+    { criterion: 'workDayImbalance', weight: 100 },
+    { criterion: 'consecutiveCost', weight: 2 },
+  ],
   [{ criterion: 'rankRisk', weight: 1 }],
   [{ criterion: 'rankDeficit', weight: 1 }],
 ];

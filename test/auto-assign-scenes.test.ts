@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { solveAutoAssignments } from '../src/features/shifts/auto-assign-solver';
 import type { AutoAssignContext } from '../src/features/shifts/schema';
 import { resolveInitialRequiredCount } from '../src/features/shifts/staffing';
+import { everyDay } from './fixtures/every-day';
 
 /** docs/design/auto-assignment-rules.md のシーンを、実際のソルバーで検証する。 */
 
@@ -47,6 +48,10 @@ function createContext(
       note: null,
     })),
     publishedSlots: [],
+    // 毎日を稼働日にして、稼働日連勤と暦日の並びを一致させる。
+    requiredSlots: everyDay('2026-09-01', '2027-01-31'),
+    staffedSlots: [],
+    departmentWorkDays: [],
     existingAssignments: [
       ...staff.flatMap(({ name, days }) =>
         Array.from({ length: days }, (_, index) => ({
@@ -199,20 +204,26 @@ describe('シフト担当者のシーン', () => {
     expect(proposal.shortage).toEqual({ count: 1, reasons: ['UNAVAILABLE: 1名'] });
   });
 
+  // 上田の累計は直前の勤務を含めて8日。累計の差が連勤の重さを上回る（2日以上）と上田になる。
   it.each([
-    { days: 5, worked: ['2027-01-09', '2027-01-10', '2027-01-11'], expected: '江口' },
-    { days: 2, worked: ['2027-01-10', '2027-01-11'], expected: '上田' },
-  ])('シーン8: 4連勤目だけを避ける（累計$days日）', ({ days, worked, expected }) => {
-    const context = createContext(
-      [
-        { name: '上田', rank: '準指導員', days },
-        { name: '江口', rank: '準指導員', days: 20 },
-      ],
-      [],
-      [{ name: '上田', dates: worked }],
-    );
-    expect(solveDay(context, 1).instructorIds).toEqual([expected]);
-  });
+    { worked: ['2027-01-09', '2027-01-10', '2027-01-11'], rival: 9, expected: '江口' },
+    { worked: ['2027-01-09', '2027-01-10', '2027-01-11'], rival: 10, expected: '上田' },
+    { worked: ['2027-01-10', '2027-01-11'], rival: 8, expected: '江口' },
+    { worked: ['2027-01-10', '2027-01-11'], rival: 10, expected: '上田' },
+  ])(
+    'シーン8: 連勤と累計の差を合わせて選ぶ（江口$rival日で$expected）',
+    ({ worked, rival, expected }) => {
+      const context = createContext(
+        [
+          { name: '上田', rank: '準指導員', days: 8 - worked.length },
+          { name: '江口', rank: '準指導員', days: rival },
+        ],
+        [],
+        [{ name: '上田', dates: worked }],
+      );
+      expect(solveDay(context, 1).instructorIds).toEqual([expected]);
+    },
+  );
 
   it('シーン8: 代わりがいなければ4連勤でも入れる', () => {
     const context = createContext(
@@ -243,6 +254,32 @@ describe('シフト担当者のシーン', () => {
         1,
       ).instructorIds,
     ).toEqual(['江口']);
+  });
+
+  it('シーン10: 週末だけ開講していれば、週末どうしがつながって連勤になる', () => {
+    // 12月の土日と1月2日〜10日の土日だけが稼働日。
+    const operating = [
+      ...['05', '06', '12', '13', '19', '20', '26', '27'].map((day) => `2026-12-${day}`),
+      ...['02', '03', '09', '10'].map((day) => `2027-01-${day}`),
+    ];
+    const context = createContext(
+      [
+        { name: '上田', rank: '準指導員', days: 0 },
+        { name: '江口', rank: '準指導員', days: 0 },
+      ],
+      [],
+      [
+        { name: '上田', dates: ['2027-01-02', '2027-01-03', '2027-01-09'] },
+        { name: '江口', dates: ['2026-12-05', '2026-12-06', '2026-12-19', '2026-12-20'] },
+      ],
+    );
+    const solveSunday = () => solve(context, 1, { targetDates: ['2027-01-10'] })[0]?.instructorIds;
+
+    // 毎日が稼働日なら上田は2連勤で、累計の少ない上田になる。
+    expect(solveSunday()).toEqual(['上田']);
+
+    context.requiredSlots = operating.map((date) => ({ date, shiftTypeId: SHIFT }));
+    expect(solveSunday()).toEqual(['江口']);
   });
 
   it('通し例: 成人の日を含む1週間を組む', () => {
@@ -288,11 +325,11 @@ describe('シフト担当者のシーン', () => {
         reviewReasons,
       ]),
     ).toEqual([
-      ['2027-01-04', ['加藤', '石田'].sort(), 0, []],
+      ['2027-01-04', ['木村', '江口'].sort(), 0, []],
       ['2027-01-05', ['加藤', '木村'].sort(), 0, ['認定指導員のみの構成']],
-      ['2027-01-06', ['木村', '江口'].sort(), 0, []],
-      ['2027-01-07', ['加藤', '石田'].sort(), 0, []],
-      ['2027-01-08', ['木村', '江口'].sort(), 0, []],
+      ['2027-01-06', ['加藤', '石田'].sort(), 0, []],
+      ['2027-01-07', ['木村', '江口'].sort(), 0, []],
+      ['2027-01-08', ['加藤', '石田'].sort(), 0, []],
       ['2027-01-09', ['小川', '石田', '青木'].sort(), 0, ['要調整の勤務: 小川']],
       ['2027-01-10', ['木村', '江口'].sort(), 1, []],
       ['2027-01-11', ['上田', '加藤', '木村'].sort(), 0, []],

@@ -1,4 +1,10 @@
-import type { AutoAssignContext, AutoAssignProposal, ShiftViewItem } from '../schema';
+import type {
+  AutoAssignContext,
+  AutoAssignProposal,
+  AutoAssignSlot,
+  ShiftViewItem,
+} from '../schema';
+import type { SavedRequirements, StagedRequirements } from './requirement-stage';
 import type { StagedCell } from './shift-manager-types';
 import { cellKey, isPublishedCell, splitCellKey } from './shift-manager-utils';
 
@@ -53,4 +59,50 @@ export function contextWithStagedAssignments(
     });
   }
   return { ...context, existingAssignments: assignments };
+}
+
+/**
+ * 稼働日の判定に使う枠を現在案へ置き換える。表示月は画面の月データに未保存の配置と必要人数を
+ * 枠ごとに重ね、他の月はコンテキストの値を使う。
+ */
+export function contextWithCurrentSlots(
+  context: AutoAssignContext,
+  plan: {
+    month: string;
+    /** 表示月の当該部門の保存済みの枠と配置人数 */
+    savedShifts: ReadonlyArray<AutoAssignSlot & { assignedCount: number }>;
+    savedRequirements: SavedRequirements;
+    stagedCells: ReadonlyMap<string, StagedCell>;
+    stagedRequirements: StagedRequirements;
+  },
+): AutoAssignContext {
+  const { month, savedShifts, savedRequirements, stagedCells, stagedRequirements } = plan;
+  const otherMonths = (slot: AutoAssignSlot) => !slot.date.startsWith(month);
+  const toSlot = (key: string): AutoAssignSlot => {
+    const [date, shiftTypeId] = splitCellKey(key);
+    return { date, shiftTypeId };
+  };
+
+  const required = new Map(savedRequirements);
+  for (const [key, staged] of stagedRequirements) {
+    required.set(key, staged.requiredCount ?? 0);
+  }
+  const staffed = new Set(
+    savedShifts
+      .filter((shift) => shift.assignedCount > 0)
+      .map((shift) => cellKey(shift.date, shift.shiftTypeId)),
+  );
+  for (const [key, cell] of stagedCells) {
+    if (cell.instructorIds.length > 0) staffed.add(key);
+    else staffed.delete(key);
+  }
+
+  return {
+    ...context,
+    requiredSlots: [
+      ...context.requiredSlots.filter(otherMonths),
+      ...[...required].filter(([, count]) => count > 0).map(([key]) => toSlot(key)),
+    ],
+    staffedSlots: [...context.staffedSlots.filter(otherMonths), ...[...staffed].map(toSlot)],
+  };
 }

@@ -26,7 +26,6 @@ type Props = {
   failed: boolean;
   unsetCount: number | null;
   requirementUnset: boolean;
-  uncoveredNames: string[];
   navigationDisabled: boolean;
   onSelectDate: (date: string) => void;
 };
@@ -38,7 +37,6 @@ export function MonthlyAssignmentReview({
   failed,
   unsetCount,
   requirementUnset,
-  uncoveredNames,
   navigationDisabled,
   onSelectDate,
 }: Props) {
@@ -49,11 +47,7 @@ export function MonthlyAssignmentReview({
     (day) => !filter || day.issues.some((issue) => issue.kind === filter),
   );
   const allReady =
-    Object.values(ready).every(Boolean) &&
-    uncoveredNames.length === 0 &&
-    !requirementUnset &&
-    unsetCount === 0 &&
-    !failed;
+    Object.values(ready).every(Boolean) && !requirementUnset && unsetCount === 0 && !failed;
   return (
     <Stack gap="md">
       <Group justify="space-between" align="center">
@@ -89,9 +83,7 @@ export function MonthlyAssignmentReview({
             day.issues.some((issue) => issue.kind === kind),
           ).length;
           const unavailable = !ready[kind] || (kind === 'qualification' && requirementUnset);
-          const partial =
-            (kind === 'streak' && uncoveredNames.length > 0) ||
-            (kind === 'shortage' && unsetCount !== 0);
+          const partial = kind === 'shortage' && unsetCount !== 0;
           return (
             <ReviewMetric
               key={kind}
@@ -109,12 +101,7 @@ export function MonthlyAssignmentReview({
           );
         })}
       </SimpleGrid>
-      <ReviewNotice
-        ready={ready}
-        failed={failed}
-        requirementUnset={requirementUnset}
-        uncoveredNames={uncoveredNames}
-      />
+      <ReviewNotice ready={ready} failed={failed} requirementUnset={requirementUnset} />
       <Accordion value={opened} onChange={setOpened} variant="default">
         <Accordion.Item value="days">
           <Accordion.Control>
@@ -161,7 +148,7 @@ export function MonthlyAssignmentReview({
           </Accordion.Control>
           <Accordion.Panel>
             <Text size="xs" c="dimmed">
-              同じ枠は複数項目に該当する場合があります。勤務可否は要調整・勤務不可の配置、連勤は同部門・全種別の月外勤務を含みます。
+              同じ枠は複数項目に該当する場合があります。勤務可否は要調整・勤務不可の配置、連勤は稼働日で数え、同部門・全種別の月外勤務を含みます。
             </Text>
             <Text size="xs" c="dimmed">
               勤務日数の分布は、表示枠の候補者・配置者の全部門・全種別の勤務を集計します。同日は1日、1人は1つの階級に含みます。破線は中央値です。勤務可能日数・希望日数は考慮していないため、分布だけで公平性は判断できません。
@@ -178,14 +165,8 @@ function ReviewNotice({
   ready,
   failed,
   requirementUnset,
-  uncoveredNames,
-}: Pick<Props, 'ready' | 'failed' | 'requirementUnset' | 'uncoveredNames'>) {
-  if (
-    Object.values(ready).every(Boolean) &&
-    !failed &&
-    !requirementUnset &&
-    uncoveredNames.length === 0
-  ) {
+}: Pick<Props, 'ready' | 'failed' | 'requirementUnset'>) {
+  if (Object.values(ready).every(Boolean) && !failed && !requirementUnset) {
     return null;
   }
   return (
@@ -200,9 +181,6 @@ function ReviewNotice({
       )}
       {requirementUnset && (
         <Text size="sm">必要資格未設定：この種別の資格構成は判定できません。</Text>
-      )}
-      {uncoveredNames.length > 0 && (
-        <Text size="sm">月外の勤務を取得できないため連勤未判定：{uncoveredNames.join('・')}</Text>
       )}
     </Box>
   );

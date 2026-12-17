@@ -187,6 +187,7 @@ function ShiftManagerContent({ controller, myInstructorId }: ShiftManagerContent
             shiftTypeName={controller.activeShiftTypeName ?? ''}
             activeShiftTypeId={controller.activeShiftTypeId}
             context={controller.autoAssignContext.data}
+            operatingDays={controller.operatingDays}
             availabilities={controller.availabilities.data}
             reviewFailed={
               controller.autoAssignContext.isError ||

@@ -857,64 +857,67 @@ async function loadAutoAssignContext(
 
   // 申告・有資格 ID・既存割当・公開枠は互いに独立なので並列に取得する。
   // 公開枠は候補・枠に依存せず、期間中の全部門を返す。
-  const [availabilityRows, frames, assignmentRows, publishedSlots] = await Promise.all([
-    selectInChunks(candidateIds, (chunk) =>
-      db
-        .select({
-          instructorId: instructorAvailabilities.instructorId,
-          date: instructorAvailabilities.date,
-          type: instructorAvailabilities.type,
-          note: instructorAvailabilities.note,
-        })
-        .from(instructorAvailabilities)
-        .where(
-          and(
-            inArray(instructorAvailabilities.instructorId, chunk),
-            gte(instructorAvailabilities.date, targetFrom),
-            lte(instructorAvailabilities.date, targetTo),
+  const [availabilityRows, frames, assignmentRows, publishedSlots, slotRows, workDayRows] =
+    await Promise.all([
+      selectInChunks(candidateIds, (chunk) =>
+        db
+          .select({
+            instructorId: instructorAvailabilities.instructorId,
+            date: instructorAvailabilities.date,
+            type: instructorAvailabilities.type,
+            note: instructorAvailabilities.note,
+          })
+          .from(instructorAvailabilities)
+          .where(
+            and(
+              inArray(instructorAvailabilities.instructorId, chunk),
+              gte(instructorAvailabilities.date, targetFrom),
+              lte(instructorAvailabilities.date, targetTo),
+            ),
           ),
-        ),
-    ),
-    Promise.all(
-      [...framesById.entries()].map(async ([frameId, frame]) => ({
-        ...frame,
-        // #191 の共有クエリを使い、枠の資格を満たす ACTIVE 候補を一貫して求める。
-        eligibleInstructorIds: await selectInstructorIdsWithFrameCertification(db, frameId),
-      })),
-    ),
-    selectInChunks(candidateIds, (chunk) =>
+      ),
+      Promise.all(
+        [...framesById.entries()].map(async ([frameId, frame]) => ({
+          ...frame,
+          // #191 の共有クエリを使い、枠の資格を満たす ACTIVE 候補を一貫して求める。
+          eligibleInstructorIds: await selectInstructorIdsWithFrameCertification(db, frameId),
+        })),
+      ),
+      selectInChunks(candidateIds, (chunk) =>
+        db
+          .select({
+            date: shifts.date,
+            departmentCode: shifts.departmentCode,
+            shiftTypeId: shifts.shiftTypeId,
+            instructorId: shiftAssignments.instructorId,
+          })
+          .from(shiftAssignments)
+          .innerJoin(shifts, eq(shifts.id, shiftAssignments.shiftId))
+          .where(
+            and(
+              inArray(shiftAssignments.instructorId, chunk),
+              gte(shifts.date, parseDate(seasonRange.from)),
+              lte(shifts.date, parseDate(seasonRange.to)),
+            ),
+          ),
+      ),
       db
         .select({
           date: shifts.date,
           departmentCode: shifts.departmentCode,
           shiftTypeId: shifts.shiftTypeId,
-          instructorId: shiftAssignments.instructorId,
         })
-        .from(shiftAssignments)
-        .innerJoin(shifts, eq(shifts.id, shiftAssignments.shiftId))
+        .from(shifts)
         .where(
           and(
-            inArray(shiftAssignments.instructorId, chunk),
-            gte(shifts.date, parseDate(seasonRange.from)),
-            lte(shifts.date, parseDate(seasonRange.to)),
+            eq(shifts.status, 'PUBLISHED'),
+            gte(shifts.date, targetFrom),
+            lte(shifts.date, targetTo),
           ),
         ),
-    ),
-    db
-      .select({
-        date: shifts.date,
-        departmentCode: shifts.departmentCode,
-        shiftTypeId: shifts.shiftTypeId,
-      })
-      .from(shifts)
-      .where(
-        and(
-          eq(shifts.status, 'PUBLISHED'),
-          gte(shifts.date, targetFrom),
-          lte(shifts.date, targetTo),
-        ),
-      ),
-  ]);
+      selectDepartmentSeasonSlots(db, departmentCode, seasonRange),
+      selectDepartmentSeasonWorkDays(db, departmentCode, seasonRange),
+    ]);
   const submittedInstructorIds = new Set(availabilityRows.map((row) => row.instructorId));
 
   return {
@@ -942,7 +945,67 @@ async function loadAutoAssignContext(
       note: row.note,
     })),
     existingAssignments: groupExistingAssignments(assignmentRows),
+    requiredSlots: slotRows
+      .filter((row) => (row.requiredCount ?? 0) > 0)
+      .map((row) => ({ date: formatDate(row.date), shiftTypeId: row.shiftTypeId })),
+    staffedSlots: slotRows
+      .filter((row) => row.assignedCount > 0)
+      .map((row) => ({ date: formatDate(row.date), shiftTypeId: row.shiftTypeId })),
+    departmentWorkDays: workDayRows.map((row) => ({
+      instructorId: row.instructorId,
+      date: formatDate(row.date),
+    })),
   };
+}
+
+/**
+ * 連勤の確認に使う、部門のシーズン内の勤務日を取得する。公開状態は問わず、
+ * 自動割当の候補に入らない人も含める。同じ日の複数枠は1件にまとめる。
+ */
+function selectDepartmentSeasonWorkDays(
+  db: Database,
+  departmentCode: DepartmentCode,
+  season: { from: string; to: string },
+) {
+  return db
+    .selectDistinct({ instructorId: shiftAssignments.instructorId, date: shifts.date })
+    .from(shiftAssignments)
+    .innerJoin(shifts, eq(shifts.id, shiftAssignments.shiftId))
+    .where(
+      and(
+        eq(shifts.departmentCode, departmentCode),
+        gte(shifts.date, parseDate(season.from)),
+        lte(shifts.date, parseDate(season.to)),
+      ),
+    );
+}
+
+/**
+ * 稼働日の判定に使う、部門のシーズン内の枠を取得する。公開状態は問わず、
+ * 配置数は自動割当の候補に入らない人も含めて数える。
+ */
+function selectDepartmentSeasonSlots(
+  db: Database,
+  departmentCode: DepartmentCode,
+  season: { from: string; to: string },
+) {
+  return db
+    .select({
+      date: shifts.date,
+      shiftTypeId: shifts.shiftTypeId,
+      requiredCount: shifts.requiredCount,
+      assignedCount: count(shiftAssignments.id),
+    })
+    .from(shifts)
+    .leftJoin(shiftAssignments, eq(shiftAssignments.shiftId, shifts.id))
+    .where(
+      and(
+        eq(shifts.departmentCode, departmentCode),
+        gte(shifts.date, parseDate(season.from)),
+        lte(shifts.date, parseDate(season.to)),
+      ),
+    )
+    .groupBy(shifts.id);
 }
 
 /** 割当編集のクエリを検証する。必須項目は従来どおりまとめて確認する。 */

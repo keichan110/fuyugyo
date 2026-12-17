@@ -648,6 +648,17 @@
   font-size: var(--mantine-font-size-xs);
 }
 
+/* 狭い画面では充足日数を全幅にし、残り2指標を横に並べる */
+@media (max-width: 48em) {
+  .autoAssignMetrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .autoAssignMetrics > div:first-child {
+    grid-column: 1 / -1;
+  }
+}
+
 .autoAssignBar[data-processing] {
   border-color: var(--mantine-color-accent-7);
 }

@@ -6,9 +6,11 @@ import { useAvailabilities } from '@/features/availabilities/queries';
 import type { DepartmentCode } from '@/features/departments/schema';
 import { clampScheduleMonth, scheduleToday } from '@/lib/schedule-date-range';
 
+import { summarizeProposalMetrics } from '../auto-assign-solver';
 import type { AutoAssignSolver } from '../auto-assign-solver-port';
 import { createWorkerSolver } from '../auto-assign-worker-solver';
 import type { AutoAssignMetrics } from '../auto-assign/criteria';
+import { listOperatingDays } from '../operating-streaks';
 import { evaluateFrameComposition } from '../qualification-composition';
 import {
   useAutoAssignContext,
@@ -24,6 +26,7 @@ import { countCurrentMonthWorkDays, type DetailedCellAssignment } from '../workl
 import { assignmentConflictLabels } from './assignment-conflicts';
 import {
   applyAutoAssignProposals,
+  contextWithCurrentSlots,
   contextWithStagedAssignments,
   excludePublishedProposals,
 } from './auto-assign-stage';
@@ -220,17 +223,49 @@ export function useShiftManagerController(departmentCode: DepartmentCode) {
     }
     return map;
   }, [monthly.data, departmentCode]);
-  // 手動編集で内容が変わった枠には、以前の提案結果を表示しない。
-  const clearCellProposal = useCallback((key: string) => {
-    // 案の集計は全勤務が前提なので、対象外の日を編集した場合も表示を取り下げる。
-    setAutoAssignMetrics(null);
-    setShortageByCell((current) => {
-      if (!current.has(key)) return current;
-      const next = new Map(current);
-      next.delete(key);
-      return next;
+  // 稼働日の判定に使う枠を、画面で見えている現在案へそろえたコンテキスト。
+  // 自動割当と要確認一覧が同じ稼働日の列を使うよう、ここで一度だけ組み立てる。
+  const currentContext = useMemo(() => {
+    if (!autoAssignContext.data || !monthly.data || !requirementsReady) return undefined;
+    return contextWithCurrentSlots(autoAssignContext.data, {
+      month,
+      savedShifts: [...shiftByCell.values()].map((shift) => ({
+        date: shift.date,
+        shiftTypeId: shift.shiftType.id,
+        assignedCount: shift.assignedInstructors.length,
+      })),
+      savedRequirements,
+      stagedCells,
+      stagedRequirements,
     });
-  }, []);
+  }, [
+    autoAssignContext.data,
+    monthly.data,
+    requirementsReady,
+    month,
+    shiftByCell,
+    savedRequirements,
+    stagedCells,
+    stagedRequirements,
+  ]);
+  const operatingDays = useMemo(
+    () => (currentContext ? listOperatingDays(currentContext) : undefined),
+    [currentContext],
+  );
+  // 手動編集で内容が変わった枠には、以前の提案結果を表示しない。
+  // 指標は生成時点の値なので、提案の対象枠を編集したときだけ3つまとめて取り下げる。
+  const clearCellProposal = useCallback(
+    (key: string) => {
+      if (!shortageByCell.has(key)) return;
+      setAutoAssignMetrics(null);
+      setShortageByCell((current) => {
+        const next = new Map(current);
+        next.delete(key);
+        return next;
+      });
+    },
+    [shortageByCell],
+  );
   const stageCell = useCallback(
     (cellKeyValue: string, next: StagedCell) => {
       if (isPublishedCell(shiftByCell, cellKeyValue)) return;
@@ -344,12 +379,11 @@ export function useShiftManagerController(departmentCode: DepartmentCode) {
     : false;
 
   // 自動割当に必要なデータが揃い、開いている種別に必要資格がある
-  const canRunAutoAssign =
-    !!autoAssignContext.data && requirementsReady && !activeShiftTypeMissingCertification;
+  const canRunAutoAssign = !!currentContext && !activeShiftTypeMissingCertification;
 
   const runAutoAssign = async () => {
     // canRunAutoAssign では型が絞り込めないため、コンテキストと種別 ID を改めて確認する
-    if (!canRunAutoAssign || !autoAssignContext.data || !activeShiftTypeId) return;
+    if (!canRunAutoAssign || !currentContext || !activeShiftTypeId) return;
     // 選択済みの日のうち、実効値が1名以上の日だけを対象にする
     const targets = planAutoAssignTargets({
       dates: [...autoAssignDates].filter(isAutoAssignSelectableDate),
@@ -363,11 +397,9 @@ export function useShiftManagerController(departmentCode: DepartmentCode) {
     const variant = autoAssignVariant;
     setAutoAssignVariant((current) => current + 1);
     try {
-      const { proposals, metrics } = await autoAssignSolver({
-        context: contextWithStagedAssignments(autoAssignContext.data, stagedCells),
-        params: { shiftTypeId: activeShiftTypeId, ...targets },
-        variant,
-      });
+      const context = contextWithStagedAssignments(currentContext, stagedCells);
+      const params = { shiftTypeId: activeShiftTypeId, ...targets };
+      const { proposals } = await autoAssignSolver({ context, params, variant });
       const safeProposals = excludePublishedProposals(proposals, shiftByCell);
       setStagedCells((current) => {
         const next = applyAutoAssignProposals({ stagedCells: current, proposals: safeProposals });
@@ -381,7 +413,7 @@ export function useShiftManagerController(departmentCode: DepartmentCode) {
           ]),
         ),
       );
-      setAutoAssignMetrics(safeProposals.length === proposals.length ? metrics : null);
+      setAutoAssignMetrics(summarizeProposalMetrics(context, params, safeProposals));
       if (safeProposals.length > 0) setWorkflowExpanded(false);
       setAutoAssignMode(false);
     } catch {
@@ -547,6 +579,7 @@ export function useShiftManagerController(departmentCode: DepartmentCode) {
   return {
     assignmentsByDay,
     compositionByDay,
+    operatingDays,
     shiftByCell,
     staffingSummary,
     activeShiftTypeId,

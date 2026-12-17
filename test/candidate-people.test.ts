@@ -21,6 +21,9 @@ const context: AutoAssignContext = {
   availabilities: [],
   existingAssignments: [],
   publishedSlots: [],
+  requiredSlots: [],
+  staffedSlots: [],
+  departmentWorkDays: [],
 };
 
 describe('candidatePeople', () => {

@@ -5,8 +5,8 @@ import { HTTPException } from 'hono/http-exception';
 
 import { departmentCodeSchema } from '@/features/departments/schema';
 import { dateStringSchema } from '@/features/shifts/schema';
-import { formatDate, isValidCalendarDate, parseDate } from '@/lib/date';
-import { scheduleMaximumDate, scheduleToday } from '@/lib/schedule-date-range';
+import { addDays, formatDate, isValidCalendarDate, parseDate } from '@/lib/date';
+import { availabilityMaximumDate, scheduleToday } from '@/lib/schedule-date-range';
 import { resolveInstructorId } from '@/server/auth/resolve-instructor-id';
 import { createDb } from '@/server/db/client';
 import { runBatch } from '@/server/db/run-batch';
@@ -42,7 +42,7 @@ function parseRange(from: string | undefined, to: string | undefined): { from: D
 
 /**
  * インストラクター本人の勤務可否申告と、管理者向け一覧を提供する Hono ルート。
- * 本人の書き込みは未来の未割当日のみ許可し、全変更を単一 batch で原子的に反映する。
+ * 本人の書き込みは明日から3か月先の月末までの未割当日のみ許可し、単一 batch で原子的に反映する。
  */
 export const availabilitiesRoute = new Hono<{ Bindings: Env; Variables: AuthVariables }>()
   /** 本人の申告一覧と、その期間中に公開済みの本人配置があり編集不能な日を返す。 */
@@ -88,14 +88,17 @@ export const availabilitiesRoute = new Hono<{ Bindings: Env; Variables: AuthVari
       lockedDates: lockedRows.map((row) => formatDate(row.date)),
     });
   })
-  /** 本人の申告を差分で更新する。全件を upsert し、未入力への解除は受け付けない。 */
+  /**
+   * 明日から3か月先の月末までの本人の申告を差分で更新する。
+   * 全件を upsert し、未入力への解除は受け付けない。
+   */
   .put('/me', requireAuth, jsonBody(updateMyAvailabilitiesSchema), async (c) => {
     const db = createDb(c.env.DB);
     const instructorId = await resolveInstructorId(db, c.get('user').userId);
     const input = c.req.valid('json');
     const currentDate = scheduleToday();
-    const minimumDate = parseDate(currentDate);
-    const maximumDate = scheduleMaximumDate(currentDate);
+    const todayDate = parseDate(currentDate);
+    const maximumDate = availabilityMaximumDate(currentDate);
 
     for (const change of input.changes) {
       if (!isValidCalendarDate(change.date)) {
@@ -104,8 +107,8 @@ export const availabilitiesRoute = new Hono<{ Bindings: Env; Variables: AuthVari
       if (change.date > maximumDate) {
         throw new HTTPException(400, { message: `勤務可否は ${maximumDate} まで指定できます` });
       }
-      if (parseDate(change.date) < minimumDate) {
-        throw new HTTPException(400, { message: '過去日の勤務可否は変更できません' });
+      if (parseDate(change.date) <= todayDate) {
+        throw new HTTPException(400, { message: '当日以前の勤務可否は変更できません' });
       }
     }
 
@@ -154,7 +157,7 @@ export const availabilitiesRoute = new Hono<{ Bindings: Env; Variables: AuthVari
   })
   /**
    * 部門のインストラクターごとの未入力日を返す（MANAGER 以上）。
-   * 集計は開始日と日本時間の当日の遅い方から始め、対象日がなければ countFrom を null にする。
+   * 集計は開始日と日本時間の明日の遅い方から始め、対象日がなければ countFrom を null にする。
    */
   .get('/status', requireAuth, requireRole('MANAGER'), async (c) => {
     const department = departmentCodeSchema.safeParse(c.req.query('departmentCode'));
@@ -171,7 +174,8 @@ export const availabilitiesRoute = new Hono<{ Bindings: Env; Variables: AuthVari
     const from = formatDate(range.from);
     const to = formatDate(range.to);
     const today = scheduleToday();
-    const countFrom = from > today ? from : today;
+    const tomorrow = addDays(today, 1);
+    const countFrom = from > tomorrow ? from : tomorrow;
     if (countFrom > to) {
       return c.json({ countFrom: null, to, instructors: [] });
     }

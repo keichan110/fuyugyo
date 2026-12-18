@@ -68,7 +68,7 @@ export function AvailabilityStatusList({ departmentCode, from, to }: Availabilit
       <ListEmptyState
         icon={<IconCalendarOff size={32} stroke={1.5} />}
         title="集計対象の日がありません"
-        description="過去の日は集計しません。今日以降の日がある期間を指定してください。"
+        description="当日以前の日は集計しません。明日以降の日がある期間を指定してください。"
       />
     );
   }

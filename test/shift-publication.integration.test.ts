@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:test';
 import { and, eq } from 'drizzle-orm';
 import { HTTPException } from 'hono/http-exception';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { planPublicationWindow } from '../src/features/shifts/components/publication-plan';
 import { monthDays } from '../src/features/shifts/components/shift-manager-utils';
@@ -523,6 +523,12 @@ describe('月の公開範囲の置き換え', () => {
 });
 
 describe('公開と本人の勤務可否', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-18T00:00:00+09:00'));
+  });
+  afterEach(() => vi.useRealTimers());
+
   it('下書きでは希望を変更でき、勤務不可になったら一括公開は全体を拒否する', async () => {
     const { member, instructorId, save, publish } = await setup();
     await save([{ date, instructorIds: [instructorId] }]);

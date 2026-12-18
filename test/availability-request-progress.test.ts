@@ -12,19 +12,21 @@ const value = { type: 'AVAILABLE', note: null } as const;
 function progress({
   month = '2026-12',
   today = '2026-12-17',
+  request: selectedRequest = period,
   locked = [],
   saved = [],
   staged = [],
 }: {
   month?: string;
   today?: string;
+  request?: typeof period;
   locked?: string[];
   saved?: string[];
   staged?: string[];
 }) {
   const answered = new Set([...saved, ...staged]);
   return getRequestProgress({
-    request: period,
+    request: selectedRequest,
     month,
     today,
     lockedDates: new Set(locked),
@@ -51,14 +53,20 @@ describe('getRequestProgress', () => {
     });
   });
 
-  it('過去日とロック日と入力済みの日を除く', () => {
+  it('当日以前とロック日と入力済みの日を除く', () => {
     expect(
       progress({ today: '2026-12-28', locked: ['2026-12-29'], saved: ['2026-12-30'] }),
-    ).toEqual({ kind: 'unfilled', dates: ['2026-12-28', '2026-12-31'] });
+    ).toEqual({ kind: 'unfilled', dates: ['2026-12-31'] });
   });
 
   it('入力できる対象日がなければ no-target', () => {
     expect(progress({ today: '2027-01-01' })).toEqual({ kind: 'no-target' });
+    expect(
+      progress({
+        today: '2026-12-31',
+        request: { startDate: '2026-12-31', endDate: '2026-12-31' },
+      }),
+    ).toEqual({ kind: 'no-target' });
     expect(progress({ locked: december })).toEqual({ kind: 'no-target' });
   });
 

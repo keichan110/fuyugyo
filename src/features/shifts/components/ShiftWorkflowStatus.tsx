@@ -66,7 +66,7 @@ function toPercent(count: number, total: number): number {
 export function ShiftWorkflowStatus({ controller, publicationProps }: Props) {
   const locked = controller.autoAssignMode || controller.isAutoAssigning;
 
-  const { request, requestData, expired, answerFailed, unansweredCount, collect } =
+  const { request, requestData, expired, answerFailed, noAnswerTargets, unansweredCount, collect } =
     useCollectProgress(controller.departmentCode);
   const { staffing, assign, publish, suggestedThrough, publicationStatus, hasUnsaved } =
     summarizeMonthlyWorkflow(controller);
@@ -107,6 +107,7 @@ export function ShiftWorkflowStatus({ controller, publicationProps }: Props) {
               request={requestData}
               expired={expired}
               answerFailed={answerFailed}
+              noAnswerTargets={noAnswerTargets}
               unansweredCount={unansweredCount}
             />
             <AssignStep
@@ -168,6 +169,7 @@ function useCollectProgress(departmentCode: Controller['departmentCode']) {
     requestData,
     expired,
     answerFailed: requestData !== null && answerStatus.isError,
+    noAnswerTargets: answerStatus.data?.countFrom === null,
     unansweredCount,
     collect,
   };
@@ -328,6 +330,7 @@ type CollectStepProps = {
   request: NonNullable<ReturnType<typeof useAvailabilityRequest>['data']>['request'];
   expired: boolean;
   answerFailed: boolean;
+  noAnswerTargets: boolean;
   unansweredCount: number | null;
 };
 
@@ -339,6 +342,7 @@ function CollectStep({
   request,
   expired,
   answerFailed,
+  noAnswerTargets,
   unansweredCount,
 }: CollectStepProps) {
   const [dialogOpened, setDialogOpened] = useState(false);
@@ -352,9 +356,11 @@ function CollectStep({
 
   const answered = answerFailed
     ? '未回答の人数を取得できませんでした'
-    : unansweredCount === null
-      ? '未回答の人数を確認中'
-      : `未回答 ${unansweredCount}名`;
+    : noAnswerTargets
+      ? '集計対象の日なし'
+      : unansweredCount === null
+        ? '未回答の人数を確認中'
+        : `未回答 ${unansweredCount}名`;
 
   let status: string;
   if (requestFailed) status = '回答依頼を取得できませんでした';

@@ -37,7 +37,7 @@ export function listMonthRequests(
 
 /**
  * 依頼の対象期間と表示月が重なる、入力可能な日の回答状況を返す。
- * 過去日・公開済みシフト日など編集できない日は集計しない。
+ * 当日以前・公開済みシフト日など編集できない日は集計しない。
  */
 export function getRequestProgress({
   request,

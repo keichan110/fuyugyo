@@ -1,6 +1,6 @@
 import { scheduleToday } from '../../src/lib/schedule-date-range.ts';
 
-/** サーバーの過去日制限に影響されず、翌年同月の上限にも収まる翌月20日。 */
+/** サーバーの当日以前の拒否に影響されず、勤務可否の入力上限（3か月先の月末）にも収まる翌月20日。 */
 const today = scheduleToday();
 const nextMonth = new Date(`${today.slice(0, 7)}-01T00:00:00Z`);
 nextMonth.setUTCMonth(nextMonth.getUTCMonth() + 1);

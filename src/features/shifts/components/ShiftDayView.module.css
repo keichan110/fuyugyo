@@ -1,0 +1,208 @@
+/* スマホ（48em 未満）の日の画面。アプリ枠を隠すため、ページ全体のスクロールで読み進める。 */
+.dayView {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: calc(100dvh - 8px);
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.dayHeader {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 4px;
+}
+
+.backButton {
+  --button-height: 44px;
+  --button-padding-x: 8px;
+  min-width: 44px;
+}
+
+.dayTitle {
+  font-size: var(--mantine-font-size-lg);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+/* 部門と勤務種別を一行に置く。 */
+.dayContext {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+
+.dayContext input {
+  min-height: 40px;
+}
+
+/* 月曜始まりの週。両端に週送りを置き、日付は7等分する。 */
+.week {
+  display: grid;
+  grid-template-columns: 36px repeat(7, minmax(0, 1fr)) 36px;
+  align-items: stretch;
+  gap: 3px;
+}
+
+.weekNav {
+  align-self: center;
+  width: 36px;
+  height: 44px;
+}
+
+.weekDay {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-height: 52px;
+  padding: 2px 0;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-sm);
+  background-color: light-dark(var(--mantine-color-white), var(--mantine-color-body));
+  line-height: 1.2;
+}
+
+.weekDay[data-tone='FILLED'] {
+  background-color: light-dark(var(--mantine-color-accent-1), var(--mantine-color-accent-9));
+  border-color: light-dark(var(--mantine-color-accent-4), var(--mantine-color-accent-7));
+}
+
+.weekDay[data-tone='SHORT'] {
+  background-color: light-dark(var(--mantine-color-orange-1), var(--mantine-color-orange-9));
+  border-color: light-dark(var(--mantine-color-orange-4), var(--mantine-color-orange-7));
+}
+
+.weekDay[data-selected] {
+  border-color: var(--mantine-color-brand-6);
+  box-shadow: inset 0 0 0 1px var(--mantine-color-brand-6);
+  font-weight: 700;
+}
+
+.weekDay[data-outside] {
+  opacity: 0.7;
+}
+
+.weekDay:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.weekDayNumber {
+  font-size: var(--mantine-font-size-md);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 必要人数・充足・公開を一行に収める。 */
+.summaryRow {
+  min-height: 44px;
+}
+
+.requiredInput {
+  flex: 0 0 96px;
+  width: 96px;
+}
+
+.requiredInput input {
+  height: 40px;
+  min-height: 40px;
+  padding-inline-start: 36px;
+}
+
+.touchIcon {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+}
+
+.staffingCount {
+  flex: 0 0 auto;
+  min-width: 3.4em;
+  font-variant-numeric: tabular-nums;
+}
+
+.staffingCount[data-tone='SHORT'] {
+  color: light-dark(var(--mantine-color-orange-8), var(--mantine-color-orange-4));
+}
+
+.staffingCount[data-tone='FILLED'] {
+  color: light-dark(var(--mantine-color-teal-8), var(--mantine-color-teal-4));
+}
+
+.publicationSlot {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* 検索と並べ替えを一行に置く。 */
+.controlsRow {
+  min-height: 40px;
+}
+
+.searchInput {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.sortSelect {
+  flex: 0 0 132px;
+  width: 132px;
+}
+
+.searchInput input,
+.sortSelect input {
+  height: 40px;
+  min-height: 40px;
+}
+
+/* 候補者は約46pxの一行。分析は44px角のボタンにして押し間違いを防ぐ。 */
+.candidateRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px;
+  min-height: 46px;
+}
+
+.candidateRow:has(.touchIcon) {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
+.candidateCard {
+  height: 46px;
+  padding: 0 var(--mantine-spacing-xs);
+}
+
+.analysisButton {
+  --button-height: 44px;
+  --button-padding-x: 0px;
+  width: 44px;
+  min-width: 44px;
+  font-size: var(--mantine-font-size-xs);
+}
+
+/* 未保存の変更は、配置・分析のどちらでも画面下に一行で出す。 */
+.unsavedBar {
+  --button-height-xs: 40px;
+  --button-height-sm: 40px;
+  --button-padding-x-xs: 10px;
+  --button-padding-x-sm: 10px;
+  position: sticky;
+  bottom: calc(6px + env(safe-area-inset-bottom, 0px));
+  z-index: 10;
+  margin-top: auto;
+  padding: 6px 8px;
+  background: color-mix(in srgb, var(--mantine-color-body) 94%, transparent);
+  backdrop-filter: blur(8px);
+}
+
+.unsavedCount {
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+}

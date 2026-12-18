@@ -9,27 +9,66 @@ import { getDepartmentAppearance } from '@/features/departments/appearance';
 import type { DepartmentCode } from '@/features/departments/schema';
 import { WeatherAttribution } from '@/features/weather';
 
+import { isDayInSchedule } from '../shift-day-view';
 import { toMonth } from '../view-utils';
 import { AssignmentChangesControl } from './AssignmentChangesControl';
 import { cellKey } from './shift-manager-utils';
 import { ShiftAnalysis } from './ShiftAnalysis';
 import { ShiftAssignmentForm } from './ShiftAssignmentForm';
 import { ShiftMonthNavigator } from './ShiftCalendarHeader';
+import type { ShiftDayAnalysisScope } from './ShiftDayAnalysis';
+import { ShiftDayView, type ShiftDayTab } from './ShiftDayView';
 import classes from './ShiftManager.module.css';
 import { ShiftManagerCalendar } from './ShiftManagerCalendar';
 import { ShiftManagerDialogs } from './ShiftManagerDialogs';
 import { useShiftManagerController } from './useShiftManagerController';
 
+type ShiftManagerProps = {
+  departmentCode: DepartmentCode;
+  /** スマホ（48em 未満）か。スマホでは日付を押すと日の画面を開く。 */
+  isMobile: boolean;
+  /** スマホの日の画面で開いている日（URL の日）。PC・一覧表示では undefined。 */
+  dayDate?: string | undefined;
+  /** 一覧から日の画面を開く（履歴を追加する）。 */
+  onOpenDay: (date: string) => void;
+  /** 日の画面の中で日を切り替える（履歴を置換する）。 */
+  onChangeDay: (date: string) => void;
+  /** 日の画面から一覧へ戻る。 */
+  onExitDay: () => void;
+};
+
 /** シフト枠（日付 × 部門 × シフト種別）を月間シフト表で編集する管理コンポーネント。 */
-export function ShiftManager({ departmentCode }: { departmentCode: DepartmentCode }) {
-  const controller = useShiftManagerController(departmentCode);
+export function ShiftManager({
+  departmentCode,
+  isMobile,
+  dayDate,
+  onOpenDay,
+  onChangeDay,
+  onExitDay,
+}: ShiftManagerProps) {
+  const controller = useShiftManagerController(departmentCode, dayDate);
   const me = useMe();
+  // 月や勤務種別の切り替えで中身が作り直されても、日の画面の状態は保つ
+  const [dayTab, setDayTab] = useState<ShiftDayTab>('placement');
+  const [analysisScope, setAnalysisScope] = useState<ShiftDayAnalysisScope>('month');
 
   return (
     <ShiftManagerContent
       key={`${controller.month}:${controller.departmentCode}:${controller.activeShiftTypeId}`}
       controller={controller}
       myInstructorId={me.data?.instructorId ?? null}
+      isMobile={isMobile}
+      dayDate={dayDate}
+      dayTab={dayTab}
+      onDayTabChange={setDayTab}
+      analysisScope={analysisScope}
+      onAnalysisScopeChange={setAnalysisScope}
+      onOpenDay={(date) => {
+        setDayTab('placement');
+        onOpenDay(date);
+      }}
+      onChangeDay={onChangeDay}
+      onExitDay={onExitDay}
     />
   );
 }
@@ -37,10 +76,31 @@ export function ShiftManager({ departmentCode }: { departmentCode: DepartmentCod
 type ShiftManagerContentProps = {
   controller: ReturnType<typeof useShiftManagerController>;
   myInstructorId: string | null;
+  isMobile: boolean;
+  dayDate: string | undefined;
+  dayTab: ShiftDayTab;
+  onDayTabChange: (tab: ShiftDayTab) => void;
+  analysisScope: ShiftDayAnalysisScope;
+  onAnalysisScopeChange: (scope: ShiftDayAnalysisScope) => void;
+  onOpenDay: (date: string) => void;
+  onChangeDay: (date: string) => void;
+  onExitDay: () => void;
 };
 
 /** シフト管理画面の表示と各編集コントロールを組み立てる。 */
-function ShiftManagerContent({ controller, myInstructorId }: ShiftManagerContentProps) {
+function ShiftManagerContent({
+  controller,
+  myInstructorId,
+  isMobile,
+  dayDate,
+  dayTab,
+  onDayTabChange,
+  analysisScope,
+  onAnalysisScopeChange,
+  onOpenDay,
+  onChangeDay,
+  onExitDay,
+}: ShiftManagerContentProps) {
   const selectedCell = controller.selectedCell;
   const analysisHeadingRef = useRef<HTMLHeadingElement>(null);
   const [analysisOpened, setAnalysisOpened] = useState(true);
@@ -77,6 +137,44 @@ function ShiftManagerContent({ controller, myInstructorId }: ShiftManagerContent
       !controller.monthly.data ||
       !controller.requirementsReady,
   };
+
+  /**
+   * 日の画面で別の日へ移る。同じ月なら URL を置換するだけで選択日が追従する。
+   * 月をまたぐ場合は既存の確認経路を通し、確定したときだけ月・選択日・URL を揃える。
+   */
+  const changeDay = (date: string) => {
+    if (date === dayDate || !isDayInSchedule(date)) return;
+    const nextMonth = toMonth(date);
+    if (nextMonth === controller.month) {
+      onChangeDay(date);
+      return;
+    }
+    controller.requestNavigation({
+      type: 'month',
+      nextMonth,
+      selectedDate: date,
+      onApplied: () => onChangeDay(date),
+    });
+  };
+
+  if (dayDate !== undefined) {
+    return (
+      <>
+        <ShiftDayView
+          controller={controller}
+          publicationProps={publicationProps}
+          date={dayDate}
+          tab={dayTab}
+          onTabChange={onDayTabChange}
+          analysisScope={analysisScope}
+          onAnalysisScopeChange={onAnalysisScopeChange}
+          onSelectDay={changeDay}
+          onExit={onExitDay}
+        />
+        <ShiftManagerDialogs controller={controller} />
+      </>
+    );
+  }
 
   return (
     <Stack gap="md" className={classes.managerStack}>
@@ -149,7 +247,7 @@ function ShiftManagerContent({ controller, myInstructorId }: ShiftManagerContent
 
           <Box
             className={classes.workspace}
-            data-panel-opened={controller.assignmentPanelOpened || undefined}
+            data-panel-opened={(!isMobile && controller.assignmentPanelOpened) || undefined}
           >
             <ShiftManagerCalendar
               controller={controller}
@@ -157,36 +255,40 @@ function ShiftManagerContent({ controller, myInstructorId }: ShiftManagerContent
               myInstructorId={myInstructorId}
               focusedInstructor={focusedInstructor}
               onClearInstructor={clearInstructor}
-              onSelectCell={openAssignmentPanelWithAnalysis}
+              onSelectCell={
+                isMobile ? (cell) => onOpenDay(cell.date) : openAssignmentPanelWithAnalysis
+              }
               onDeselect={() => {
                 controller.setAssignmentPanelOpened(false);
                 leaveSlotTab();
               }}
             />
 
-            <ShiftAssignmentForm
-              controller={controller}
-              publicationProps={publicationProps}
-              headingRef={assignmentHeadingRef}
-              focusedInstructorId={focusedInstructor?.id ?? null}
-              onClose={() => {
-                controller.setAssignmentPanelOpened(false);
-                leaveSlotTab();
-              }}
-              onAnalyzeInstructor={(instructor) => {
-                if (focusedInstructor?.id === instructor.id) {
-                  clearInstructor();
-                } else {
-                  setFocusedInstructor(instructor);
-                  setAnalysisTab('person');
-                  setAnalysisOpened(true);
-                  requestAnimationFrame(() => {
-                    analysisHeadingRef.current?.focus({ preventScroll: true });
-                    analysisHeadingRef.current?.scrollIntoView({ block: 'start' });
-                  });
-                }
-              }}
-            />
+            {!isMobile && (
+              <ShiftAssignmentForm
+                controller={controller}
+                publicationProps={publicationProps}
+                headingRef={assignmentHeadingRef}
+                focusedInstructorId={focusedInstructor?.id ?? null}
+                onClose={() => {
+                  controller.setAssignmentPanelOpened(false);
+                  leaveSlotTab();
+                }}
+                onAnalyzeInstructor={(instructor) => {
+                  if (focusedInstructor?.id === instructor.id) {
+                    clearInstructor();
+                  } else {
+                    setFocusedInstructor(instructor);
+                    setAnalysisTab('person');
+                    setAnalysisOpened(true);
+                    requestAnimationFrame(() => {
+                      analysisHeadingRef.current?.focus({ preventScroll: true });
+                      analysisHeadingRef.current?.scrollIntoView({ block: 'start' });
+                    });
+                  }
+                }}
+              />
+            )}
           </Box>
           <ShiftAnalysis
             headingRef={analysisHeadingRef}
@@ -216,8 +318,10 @@ function ShiftManagerContent({ controller, myInstructorId }: ShiftManagerContent
             compositionByDay={controller.compositionByDay}
             navigationDisabled={controller.autoAssignMode || controller.isAutoAssigning}
             requiredByDay={controller.requiredByDay}
-            selectedCell={controller.assignmentPanelOpened ? selectedCell : null}
-            streakBaseDate={controller.assignmentPanelOpened ? (selectedCell?.date ?? null) : null}
+            selectedCell={!isMobile && controller.assignmentPanelOpened ? selectedCell : null}
+            streakBaseDate={
+              !isMobile && controller.assignmentPanelOpened ? (selectedCell?.date ?? null) : null
+            }
             selectedDescription={
               controller.selectedStagedCell?.description ??
               controller.shiftByCell.get(
@@ -239,9 +343,18 @@ function ShiftManagerContent({ controller, myInstructorId }: ShiftManagerContent
               setAnalysisTab('person');
             }}
             onInspectDate={(date) =>
-              controller.openAssignmentPanel({ date, shiftTypeId: controller.activeShiftTypeId })
+              isMobile
+                ? onOpenDay(date)
+                : controller.openAssignmentPanel({
+                    date,
+                    shiftTypeId: controller.activeShiftTypeId,
+                  })
             }
             onSelectDate={(date) => {
+              if (isMobile) {
+                onOpenDay(date);
+                return;
+              }
               controller.openAssignmentPanel({ date, shiftTypeId: controller.activeShiftTypeId });
               setAnalysisTab('slot');
               requestAnimationFrame(() => {

@@ -1,0 +1,196 @@
+import { Box, Select, Tabs, Text, Title } from '@mantine/core';
+import { IconChevronLeft } from '@tabler/icons-react';
+
+import { ErrorAlert } from '@/components/AppAlert';
+import { AppButton } from '@/components/AppButton';
+import type { Availability } from '@/features/availabilities/schema';
+import { getDepartmentAppearance } from '@/features/departments/appearance';
+
+import { getCalendarDayColor, shortDateLabel } from '../view-utils';
+import { AssignmentPanel } from './AssignmentPanel';
+import { MobileDayUnsavedBar } from './MobileDayUnsavedBar';
+import { cellKey, isPublishedCell } from './shift-manager-utils';
+import { ShiftDayAnalysis, type ShiftDayAnalysisScope } from './ShiftDayAnalysis';
+import classes from './ShiftDayView.module.css';
+import { ShiftDayWeek } from './ShiftDayWeek';
+import { ShiftPublicationControls, type PublicationScopeProps } from './ShiftPublicationControls';
+import type { useShiftManagerController } from './useShiftManagerController';
+
+/** 勤務申告が未取得のときに渡す、参照の安定した空配列。 */
+const NO_AVAILABILITIES: Availability[] = [];
+
+/** 日の画面のタブ。配置か分析。 */
+export type ShiftDayTab = 'placement' | 'analysis';
+
+type Props = {
+  controller: ReturnType<typeof useShiftManagerController>;
+  publicationProps: PublicationScopeProps;
+  /** 開いている日（URL の日）。 */
+  date: string;
+  tab: ShiftDayTab;
+  onTabChange: (tab: ShiftDayTab) => void;
+  analysisScope: ShiftDayAnalysisScope;
+  onAnalysisScopeChange: (scope: ShiftDayAnalysisScope) => void;
+  /** 週や分析から別の日へ移る。月をまたぐ場合の確認は呼び出し側が担う。 */
+  onSelectDay: (date: string) => void;
+  /** 一覧へ戻る。 */
+  onExit: () => void;
+};
+
+/**
+ * スマホ（48em 未満）の日の画面。選択日の配置と分析を、一覧との往復なしで続けて操作する。
+ * アプリのヘッダーと下部ナビゲーションは隠し、部門・勤務種別・日付の週・配置｜分析を上部にまとめる。
+ */
+export function ShiftDayView({
+  controller,
+  publicationProps,
+  date,
+  tab,
+  onTabChange,
+  analysisScope,
+  onAnalysisScopeChange,
+  onSelectDay,
+  onExit,
+}: Props) {
+  const color = getCalendarDayColor(date);
+  const shiftTypeId = controller.activeShiftTypeId;
+  const published = isPublishedCell(controller.shiftByCell, cellKey(date, shiftTypeId));
+  // 選択状態が URL の日に追いつく前は、別の日の編集内容を見せない
+  const ready = controller.selectedCell?.date === date;
+
+  return (
+    <Box className={classes.dayView} data-shift-day-view>
+      <Box className={classes.dayHeader}>
+        <AppButton
+          intent="tertiary"
+          className={classes.backButton}
+          leftSection={<IconChevronLeft size={20} aria-hidden />}
+          onClick={onExit}
+        >
+          一覧
+        </AppButton>
+        <Title order={2} className={classes.dayTitle} c={color ?? 'inherit'}>
+          {shortDateLabel(date)}の配置
+        </Title>
+      </Box>
+      <Box className={classes.dayContext}>
+        <Text size="sm" fw={600}>
+          {getDepartmentAppearance(controller.departmentCode).label}
+        </Text>
+        <Select
+          aria-label="勤務種別"
+          data={(controller.formData.data?.shiftTypes ?? []).map((type) => ({
+            value: type.id,
+            label: type.name,
+          }))}
+          value={shiftTypeId || null}
+          disabled={controller.isAutoAssigning || !controller.formData.data}
+          allowDeselect={false}
+          onChange={(value) => {
+            if (value && value !== shiftTypeId) controller.changeActiveShiftType(value);
+          }}
+        />
+      </Box>
+      <ShiftDayWeek
+        date={date}
+        month={controller.month}
+        requiredByDay={controller.requiredByDay}
+        assignmentsByDay={controller.assignmentsByDay}
+        assignmentsReady={controller.monthly.data !== undefined}
+        disabled={controller.isAutoAssigning}
+        onSelectDay={onSelectDay}
+      />
+
+      {controller.formData.isLoading && (
+        <Text c="dimmed" size="sm">
+          読み込み中…
+        </Text>
+      )}
+      {controller.formData.isError && <ErrorAlert>フォームデータの取得に失敗しました</ErrorAlert>}
+      {controller.requirements.isError && (
+        <ErrorAlert>
+          {controller.requirements.error?.message ?? '必要人数の取得に失敗しました'}
+        </ErrorAlert>
+      )}
+      {controller.monthly.isError && (
+        <ErrorAlert>
+          {controller.monthly.error?.message ?? '月次シフトの取得に失敗しました'}
+        </ErrorAlert>
+      )}
+      {controller.upsertMonthly.isError && (
+        <ErrorAlert>{controller.upsertMonthly.error?.message ?? '保存に失敗しました'}</ErrorAlert>
+      )}
+
+      {controller.formData.data && (
+        <Tabs
+          value={tab}
+          onChange={(value) => onTabChange(value === 'analysis' ? 'analysis' : 'placement')}
+        >
+          <Tabs.List grow>
+            <Tabs.Tab value="placement">配置</Tabs.Tab>
+            <Tabs.Tab value="analysis">分析</Tabs.Tab>
+          </Tabs.List>
+          <Tabs.Panel value="placement" pt="xs">
+            {published && (
+              <Text size="sm" c="dimmed" mb="xs">
+                公開済みのため編集できません。変更するには公開を取り消してください。
+              </Text>
+            )}
+            {ready && (
+              <Box
+                component="fieldset"
+                disabled={controller.isAutoAssigning}
+                style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}
+              >
+                <AssignmentPanel
+                  key={`${date}-${controller.departmentCode}-${shiftTypeId}`}
+                  compact
+                  readOnly={published}
+                  date={date}
+                  departmentCode={controller.departmentCode}
+                  shiftTypeId={shiftTypeId}
+                  stagedCell={controller.stagedCells.get(cellKey(date, shiftTypeId))}
+                  onStageChange={(next) => controller.stageCell(cellKey(date, shiftTypeId), next)}
+                  requirementsReady={controller.requirementsReady}
+                  requiredCount={controller.selectedRequiredCount}
+                  onRequiredCountChange={(value) =>
+                    controller.stageRequirement(date, shiftTypeId, value)
+                  }
+                  onRegisterInstructorNames={controller.registerInstructorNames}
+                  conflictLabelById={controller.conflictLabelById}
+                  currentMonthWorkDays={controller.currentMonthWorkDays}
+                  availabilities={controller.availabilities.data ?? NO_AVAILABILITIES}
+                  focusedInstructorId={null}
+                  // 分析ボタンは分析タブを開くだけで、選択済みの範囲は変えない
+                  onAnalyzeInstructor={() => onTabChange('analysis')}
+                  publicationSlot={
+                    <ShiftPublicationControls
+                      key={`single:${date}:${controller.departmentCode}:${shiftTypeId}`}
+                      {...publicationProps}
+                      date={date}
+                      compact
+                    />
+                  }
+                />
+              </Box>
+            )}
+          </Tabs.Panel>
+          <Tabs.Panel value="analysis" pt="xs">
+            <ShiftDayAnalysis
+              controller={controller}
+              date={date}
+              scope={analysisScope}
+              onScopeChange={onAnalysisScopeChange}
+              onSelectReviewDate={(reviewDate) => {
+                onSelectDay(reviewDate);
+                onTabChange('placement');
+              }}
+            />
+          </Tabs.Panel>
+        </Tabs>
+      )}
+
+      {controller.isDirty && <MobileDayUnsavedBar controller={controller} />}
+    </Box>
+  );
+}

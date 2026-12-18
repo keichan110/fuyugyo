@@ -2,11 +2,14 @@ import { useId, useMemo, useState, type ReactNode } from 'react';
 
 import {
   Accordion,
+  ActionIcon,
   Box,
   Checkbox,
   Group,
   NumberInput,
+  Popover,
   SegmentedControl,
+  Select,
   Stack,
   Text,
   Textarea,
@@ -20,6 +23,7 @@ import {
   IconCircleCheckFilled,
   IconCircleDashed,
   IconCircleXFilled,
+  IconInfoCircle,
   IconMessage,
 } from '@tabler/icons-react';
 
@@ -36,7 +40,12 @@ import type { AvailableInstructor } from '../schema';
 import { calculateFairShare } from '../workload';
 import { createRequiredCountIsAllowed, normalizeRequiredCountInput } from './required-count-input';
 import type { StagedCell } from './shift-manager-types';
+import dayClasses from './ShiftDayView.module.css';
 import classes from './ShiftManager.module.css';
+
+/** 必要人数の入力欄の説明。PC は入力欄の下、スマホは ⓘ から読む。 */
+const REQUIRED_COUNT_DESCRIPTION =
+  '空欄は未設定です。0名は開講予定なしで、自動配置の対象外です（手動の割り当ては可能です）';
 
 type AssignmentPanelProps = {
   readOnly: boolean;
@@ -57,6 +66,13 @@ type AssignmentPanelProps = {
   onRequiredCountChange: (value: number | null) => void;
   focusedInstructorId: string | null;
   onAnalyzeInstructor: (instructor: { id: string; name: string }) => void;
+  /**
+   * スマホの日の画面向けの密な表示にする。必要人数・充足・公開を一行、検索・並べ替えを一行にまとめ、
+   * 候補者は名前の吹き出しを出さない一行表示にして、一覧はページのスクロールで読む。
+   */
+  compact?: boolean;
+  /** compact のとき、必要人数・充足の右に並べる公開操作。 */
+  publicationSlot?: ReactNode;
 };
 
 /**
@@ -81,6 +97,8 @@ export function AssignmentPanel({
   onRequiredCountChange,
   focusedInstructorId,
   onAnalyzeInstructor,
+  compact = false,
+  publicationSlot,
 }: AssignmentPanelProps) {
   const editData = useShiftAssignmentEditor({ date, departmentCode, shiftTypeId });
 
@@ -168,9 +186,10 @@ export function AssignmentPanel({
     });
   };
 
-  const renderCandidate = (instructor: AvailableInstructor) => (
-    <Box key={instructor.id} className={classes.candidateRow}>
-      <InstructorCard
+  const renderCandidate = (instructor: AvailableInstructor) =>
+    compact ? (
+      <CompactCandidateRow
+        key={instructor.id}
         instructor={instructor}
         departmentCode={departmentCode}
         readOnly={readOnly}
@@ -181,35 +200,89 @@ export function AssignmentPanel({
         fairShareAverage={fairShareAverage}
         maxAbsDeviation={maxAbsDeviation}
         availability={availabilityByInstructor.get(instructor.id)}
+        onAnalyze={() => onAnalyzeInstructor({ id: instructor.id, name: instructor.displayName })}
       />
-      <AppButton
-        intent="secondary"
-        size="xs"
-        px="xs"
-        aria-label={`${instructor.displayName}の分析${focusedInstructorId === instructor.id ? 'を解除' : 'を表示'}`}
-        aria-pressed={focusedInstructorId === instructor.id}
-        onClick={() => onAnalyzeInstructor({ id: instructor.id, name: instructor.displayName })}
-      >
-        {focusedInstructorId === instructor.id ? '解除' : '分析'}
-      </AppButton>
-    </Box>
-  );
+    ) : (
+      <Box key={instructor.id} className={classes.candidateRow}>
+        <InstructorCard
+          instructor={instructor}
+          departmentCode={departmentCode}
+          readOnly={readOnly}
+          checked={selectedSet.has(instructor.id)}
+          onToggle={() => toggle(instructor.id)}
+          conflictLabel={conflictLabelById.get(instructor.id)}
+          load={loadByInstructor.get(instructor.id) ?? 0}
+          fairShareAverage={fairShareAverage}
+          maxAbsDeviation={maxAbsDeviation}
+          availability={availabilityByInstructor.get(instructor.id)}
+        />
+        <AppButton
+          intent="secondary"
+          size="xs"
+          px="xs"
+          aria-label={`${instructor.displayName}の分析${focusedInstructorId === instructor.id ? 'を解除' : 'を表示'}`}
+          aria-pressed={focusedInstructorId === instructor.id}
+          onClick={() => onAnalyzeInstructor({ id: instructor.id, name: instructor.displayName })}
+        >
+          {focusedInstructorId === instructor.id ? '解除' : '分析'}
+        </AppButton>
+      </Box>
+    );
 
   return (
-    <Stack gap="md">
-      <NumberInput
-        label="必要人数"
-        description="空欄は未設定です。0名は開講予定なしで、自動配置の対象外です（手動の割り当ては可能です）"
-        allowDecimal={false}
-        allowNegative={false}
-        min={0}
-        max={MAX_REQUIRED_COUNT}
-        clampBehavior="none"
-        isAllowed={createRequiredCountIsAllowed(onRequiredCountChange)}
-        disabled={readOnly || !requirementsReady}
-        value={requiredCount ?? ''}
-        onChange={(value) => onRequiredCountChange(normalizeRequiredCountInput(value))}
-      />
+    <Stack gap={compact ? 'xs' : 'md'}>
+      {compact ? (
+        <Group className={dayClasses.summaryRow} wrap="nowrap" gap={6}>
+          <NumberInput
+            aria-label="必要人数"
+            className={dayClasses.requiredInput}
+            leftSection={<Text size="xs">必要</Text>}
+            leftSectionWidth={34}
+            hideControls
+            inputMode="numeric"
+            allowDecimal={false}
+            allowNegative={false}
+            min={0}
+            max={MAX_REQUIRED_COUNT}
+            clampBehavior="none"
+            isAllowed={createRequiredCountIsAllowed(onRequiredCountChange)}
+            disabled={readOnly || !requirementsReady}
+            value={requiredCount ?? ''}
+            onChange={(value) => onRequiredCountChange(normalizeRequiredCountInput(value))}
+          />
+          <Popover width={260} position="bottom-start" withArrow shadow="md">
+            <Popover.Target>
+              <ActionIcon
+                variant="subtle"
+                color="gray"
+                className={dayClasses.touchIcon}
+                aria-label="必要人数の説明"
+              >
+                <IconInfoCircle size={20} aria-hidden />
+              </ActionIcon>
+            </Popover.Target>
+            <Popover.Dropdown>
+              <Text size="sm">{REQUIRED_COUNT_DESCRIPTION}</Text>
+            </Popover.Dropdown>
+          </Popover>
+          <StaffingCount assigned={selectedSet.size} required={requiredCount} />
+          <Box className={dayClasses.publicationSlot}>{publicationSlot}</Box>
+        </Group>
+      ) : (
+        <NumberInput
+          label="必要人数"
+          description={REQUIRED_COUNT_DESCRIPTION}
+          allowDecimal={false}
+          allowNegative={false}
+          min={0}
+          max={MAX_REQUIRED_COUNT}
+          clampBehavior="none"
+          isAllowed={createRequiredCountIsAllowed(onRequiredCountChange)}
+          disabled={readOnly || !requirementsReady}
+          value={requiredCount ?? ''}
+          onChange={(value) => onRequiredCountChange(normalizeRequiredCountInput(value))}
+        />
+      )}
       {editData.isLoading && (
         <Text c="dimmed" size="sm">
           候補を読み込み中…
@@ -221,29 +294,50 @@ export function AssignmentPanel({
 
       {editData.data && (
         <>
-          <Group justify="space-between" align="center" wrap="wrap">
-            <SegmentedControl
-              size="xs"
-              fullWidth
-              value={sortMode}
-              onChange={(value) => setSortMode(parseCandidateSortMode(value))}
-              data={[
-                { value: 'certification', label: '資格順' },
-                { value: 'kana', label: 'かな順' },
-                { value: 'workload', label: '負荷が低い順' },
-              ]}
-            />
-            <TextInput
-              aria-label="名前検索"
-              placeholder="名前を検索"
-              value={search}
-              onChange={(e) => setSearch(e.currentTarget.value)}
-              size="sm"
-              w="100%"
-            />
-          </Group>
+          {compact ? (
+            <Group className={dayClasses.controlsRow} wrap="nowrap" gap={6}>
+              <TextInput
+                aria-label="名前検索"
+                placeholder="名前を検索"
+                value={search}
+                onChange={(e) => setSearch(e.currentTarget.value)}
+                className={dayClasses.searchInput}
+              />
+              <Select
+                aria-label="並べ替え"
+                value={sortMode}
+                allowDeselect={false}
+                onChange={(value) => setSortMode(parseCandidateSortMode(value))}
+                data={CANDIDATE_SORT_OPTIONS}
+                className={dayClasses.sortSelect}
+              />
+            </Group>
+          ) : (
+            <Group justify="space-between" align="center" wrap="wrap">
+              <SegmentedControl
+                size="xs"
+                fullWidth
+                value={sortMode}
+                onChange={(value) => setSortMode(parseCandidateSortMode(value))}
+                data={CANDIDATE_SORT_OPTIONS}
+              />
+              <TextInput
+                aria-label="名前検索"
+                placeholder="名前を検索"
+                value={search}
+                onChange={(e) => setSearch(e.currentTarget.value)}
+                size="sm"
+                w="100%"
+              />
+            </Group>
+          )}
 
-          <Stack gap="sm" className={classes.candidateList} role="group" aria-label="割り当て候補">
+          <Stack
+            gap={compact ? 'xs' : 'sm'}
+            className={compact ? undefined : classes.candidateList}
+            role="group"
+            aria-label="割り当て候補"
+          >
             {candidateGroups.length === 0 ? (
               <Text c="dimmed" size="sm">
                 候補がありません
@@ -310,7 +404,7 @@ export function AssignmentPanel({
             value={displayedDescription}
             onChange={(e) => changeDescription(e.currentTarget.value)}
             maxLength={500}
-            rows={3}
+            rows={compact ? 2 : 3}
           />
         </>
       )}
@@ -501,11 +595,139 @@ function InstructorDetails({
   );
 }
 
+type CompactCandidateRowProps = Omit<InstructorCardProps, 'availability'> & {
+  availability: Availability | undefined;
+  onAnalyze: () => void;
+};
+
+/**
+ * スマホの日の画面向けの候補者一行（約46px）。名前の吹き出しは出さず、メモはアイコンから読み、
+ * 分析は44px角のボタンにする。選択・無効の判定は {@link InstructorCard} と同じ。
+ */
+function CompactCandidateRow({
+  readOnly,
+  instructor,
+  departmentCode,
+  checked,
+  onToggle,
+  conflictLabel,
+  load,
+  fairShareAverage,
+  maxAbsDeviation,
+  availability,
+  onAnalyze,
+}: CompactCandidateRowProps) {
+  const isConflict = conflictLabel !== undefined;
+  const isUnavailable = availability?.type === 'UNAVAILABLE';
+  const isDisabled = readOnly || ((isConflict || isUnavailable) && !checked);
+  const descriptionId = useId();
+  const note = availability?.note?.trim();
+  const certifications = instructor.certifications.map((cert) => cert.shortName).join('・');
+
+  return (
+    <Box className={dayClasses.candidateRow}>
+      <Checkbox.Card
+        checked={checked}
+        onClick={isDisabled ? undefined : onToggle}
+        disabled={isDisabled}
+        aria-label={instructor.displayName}
+        aria-describedby={descriptionId}
+        className={`${classes.instructorCard} ${dayClasses.candidateCard}`}
+      >
+        <Group gap={8} wrap="nowrap" align="center" h="100%">
+          <Checkbox.Indicator disabled={isDisabled} />
+          <Text size="sm" fw={500} truncate flex={1} miw={0}>
+            {instructor.displayName}
+          </Text>
+          {certifications && (
+            <AppBadge
+              kind="certification"
+              muted
+              departmentCode={departmentCode}
+              size="xs"
+              className={classes.candidateCertifications}
+            >
+              {certifications}
+            </AppBadge>
+          )}
+          {instructor.hasQualificationWarning && (
+            <Text component="span" size="xs" c="yellow.8" style={{ flexShrink: 0 }}>
+              資格外
+            </Text>
+          )}
+          <WorkloadDeviationBar
+            load={load}
+            average={fairShareAverage}
+            maxAbsDeviation={maxAbsDeviation}
+            withTooltip={false}
+          />
+        </Group>
+        <VisuallyHidden id={descriptionId}>
+          対象資格: {certifications || 'なし'}
+          {instructor.hasQualificationWarning ? '。資格外' : ''}
+          {note ? `。コメント: ${note}` : ''}
+          {isConflict ? `。同日配置済み: ${conflictLabel}` : ''}
+        </VisuallyHidden>
+      </Checkbox.Card>
+      {note && (
+        <Popover width={240} position="bottom-end" withArrow shadow="md">
+          <Popover.Target>
+            <ActionIcon
+              variant="subtle"
+              color="gray"
+              className={dayClasses.touchIcon}
+              aria-label={`${instructor.displayName}のメモ`}
+            >
+              <IconMessage size={18} stroke={1.75} aria-hidden />
+            </ActionIcon>
+          </Popover.Target>
+          <Popover.Dropdown>
+            <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+              {note}
+            </Text>
+          </Popover.Dropdown>
+        </Popover>
+      )}
+      <AppButton
+        intent="secondary"
+        className={dayClasses.analysisButton}
+        aria-label={`${instructor.displayName}の分析を表示`}
+        onClick={onAnalyze}
+      >
+        分析
+      </AppButton>
+    </Box>
+  );
+}
+
+/** 配置人数と必要人数を「n/m名」で示す。不足は橙、充足はミント系で色分けする。 */
+function StaffingCount({ assigned, required }: { assigned: number; required: number | null }) {
+  const tone = required === null ? undefined : assigned < required ? 'SHORT' : 'FILLED';
+  return (
+    <Text
+      component="span"
+      size="sm"
+      fw={700}
+      className={dayClasses.staffingCount}
+      data-tone={tone}
+      aria-label={
+        required === null
+          ? `配置${assigned}名、必要人数未設定`
+          : `配置${assigned}名、必要${required}名`
+      }
+    >
+      {assigned}/{required ?? '—'}名
+    </Text>
+  );
+}
+
 type WorkloadDeviationBarProps = {
   /** 総勤務日数（月外・保存済みの土台 + 当月・ライブ分の合算） */
   load: number;
   average: number;
   maxAbsDeviation: number;
+  /** 吹き出しで詳細を出すか。スマホの日の画面では出さない。 */
+  withTooltip?: boolean;
 };
 
 /**
@@ -514,31 +736,48 @@ type WorkloadDeviationBarProps = {
  * 「誰がプール平均よりどれだけ下振れ/上振れしているか」を一目で示す。
  * ステージ中の未保存編集も load に即座に反映されるため、割り当てを変えるたびに動く。
  */
-function WorkloadDeviationBar({ load, average, maxAbsDeviation }: WorkloadDeviationBarProps) {
+function WorkloadDeviationBar({
+  load,
+  average,
+  maxAbsDeviation,
+  withTooltip = true,
+}: WorkloadDeviationBarProps) {
   const deviation = load - average;
   const pct = maxAbsDeviation === 0 ? 0 : (Math.abs(deviation) / maxAbsDeviation) * 50;
   const isUnder = deviation <= 0;
   const tooltip = `総 ${load}日（平均 ${average.toFixed(1)}日 / 平均比 ${deviation >= 0 ? '+' : ''}${deviation.toFixed(1)}日）`;
 
-  return (
+  const bar = (
+    <Box pos="relative" w={40} h={8} bg="gray.2" bdrs={4} className={classes.deviationBarTrack}>
+      <Box pos="absolute" top={0} bottom={0} left="50%" w={1} bg="gray.5" />
+      <Box
+        pos="absolute"
+        top={0}
+        bottom={0}
+        w={`${pct}%`}
+        bg={isUnder ? 'teal.5' : 'orange.5'}
+        {...(isUnder ? { right: '50%' } : { left: '50%' })}
+        bdrs={4}
+      />
+    </Box>
+  );
+  return withTooltip ? (
     <Tooltip label={tooltip} withArrow>
-      <Box pos="relative" w={40} h={8} bg="gray.2" bdrs={4} className={classes.deviationBarTrack}>
-        <Box pos="absolute" top={0} bottom={0} left="50%" w={1} bg="gray.5" />
-        <Box
-          pos="absolute"
-          top={0}
-          bottom={0}
-          w={`${pct}%`}
-          bg={isUnder ? 'teal.5' : 'orange.5'}
-          {...(isUnder ? { right: '50%' } : { left: '50%' })}
-          bdrs={4}
-        />
-      </Box>
+      {bar}
     </Tooltip>
+  ) : (
+    bar
   );
 }
 
-function parseCandidateSortMode(value: string): CandidateSortMode {
+/** 候補者の並び順の選択肢。 */
+const CANDIDATE_SORT_OPTIONS = [
+  { value: 'certification', label: '資格順' },
+  { value: 'kana', label: 'かな順' },
+  { value: 'workload', label: '負荷が低い順' },
+];
+
+function parseCandidateSortMode(value: string | null): CandidateSortMode {
   if (value === 'workload' || value === 'kana' || value === 'certification') {
     return value;
   }

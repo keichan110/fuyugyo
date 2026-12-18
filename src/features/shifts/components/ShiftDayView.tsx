@@ -1,4 +1,4 @@
-import { Box, Select, Tabs, Text, Title } from '@mantine/core';
+import { Box, Select, Tabs, Text } from '@mantine/core';
 import { IconChevronDown, IconChevronLeft } from '@tabler/icons-react';
 
 import { ErrorAlert } from '@/components/AppAlert';
@@ -6,7 +6,6 @@ import { AppButton } from '@/components/AppButton';
 import type { Availability } from '@/features/availabilities/schema';
 import { getDepartmentAppearance } from '@/features/departments/appearance';
 
-import { shortDateLabel } from '../view-utils';
 import { AssignmentPanel } from './AssignmentPanel';
 import { MobileDayUnsavedBar } from './MobileDayUnsavedBar';
 import { cellKey, isPublishedCell } from './shift-manager-utils';
@@ -71,32 +70,25 @@ export function ShiftDayView({
         >
           一覧
         </AppButton>
-        <Box className={classes.titleBlock}>
-          {tab === 'analysis' && (
-            <Title order={2} className={classes.dayTitle}>
-              {shortDateLabel(date)}の配置
-            </Title>
-          )}
-          <Box className={classes.contextRow}>
-            <span>{getDepartmentAppearance(controller.departmentCode).label}・</span>
-            <Select
-              aria-label="勤務種別"
-              variant="unstyled"
-              size="xs"
-              data={shiftTypes.map((type) => ({ value: type.id, label: type.name }))}
-              value={shiftTypeId || null}
-              disabled={controller.isAutoAssigning || !controller.formData.data}
-              allowDeselect={false}
-              // 文字だけの見た目にするため、選択中の種別名の長さに入力欄の幅を合わせる
-              w={`${Math.max(activeShiftTypeName.length, 1) * 13 + 20}px`}
-              rightSectionWidth={14}
-              rightSection={<IconChevronDown size={12} className={classes.contextChevron} />}
-              classNames={{ input: classes.contextInput }}
-              onChange={(value) => {
-                if (value && value !== shiftTypeId) controller.changeActiveShiftType(value);
-              }}
-            />
-          </Box>
+        <Box className={classes.contextRow}>
+          <span>{getDepartmentAppearance(controller.departmentCode).label}・</span>
+          <Select
+            aria-label="勤務種別"
+            variant="unstyled"
+            size="xs"
+            data={shiftTypes.map((type) => ({ value: type.id, label: type.name }))}
+            value={shiftTypeId || null}
+            disabled={controller.isAutoAssigning || !controller.formData.data}
+            allowDeselect={false}
+            // 文字だけの見た目にするため、選択中の種別名の長さに入力欄の幅を合わせる
+            w={`${Math.max(activeShiftTypeName.length, 1) * 13 + 20}px`}
+            rightSectionWidth={14}
+            rightSection={<IconChevronDown size={12} className={classes.contextChevron} />}
+            classNames={{ input: classes.contextInput }}
+            onChange={(value) => {
+              if (value && value !== shiftTypeId) controller.changeActiveShiftType(value);
+            }}
+          />
         </Box>
       </Box>
       <ShiftDayWeek

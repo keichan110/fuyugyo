@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 
 import { Container } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
@@ -38,6 +38,15 @@ function ShiftManagePage() {
   const dayDate = isMobile ? resolveShiftDayDate(parsedSearch) : undefined;
   // 一覧から日の画面を開いたときだけ履歴を追加している。戻る操作で一覧へ戻れるかの判断に使う
   const openedFromListRef = useRef(false);
+  // 人別分析の履歴を取り除いたあとに、置換で開く日。戻る操作は非同期のため URL の変化を待って反映する
+  const pendingDayRef = useRef<string | null>(null);
+  const isPersonEntry = dayDate !== undefined && parsedSearch.analysis === 'person';
+  useEffect(() => {
+    const pending = pendingDayRef.current;
+    if (pending === null || isPersonEntry || !department) return;
+    pendingDayRef.current = null;
+    void navigate({ search: { department, date: pending }, replace: true });
+  }, [isPersonEntry, department, navigate]);
 
   return (
     <Container
@@ -56,9 +65,15 @@ function ShiftManagePage() {
             void navigate({ search: { department, date } });
           }}
           onChangeDay={(date) => {
+            if (isPersonEntry) {
+              // 置換だと元の日が履歴に残るため、人別分析の履歴を戻して取り除いてから新しい日へ置換する
+              pendingDayRef.current = date;
+              router.history.back();
+              return;
+            }
             void navigate({ search: { department, date }, replace: true });
           }}
-          personEntryActive={dayDate !== undefined && parsedSearch.analysis === 'person'}
+          personEntryActive={isPersonEntry}
           onPushPersonEntry={() => {
             if (dayDate)
               void navigate({ search: { department, date: dayDate, analysis: 'person' } });

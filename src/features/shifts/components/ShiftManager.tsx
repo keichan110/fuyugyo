@@ -33,7 +33,7 @@ type ShiftManagerProps = {
   dayDate?: string | undefined;
   /** 一覧から日の画面を開く（履歴を追加する）。 */
   onOpenDay: (date: string) => void;
-  /** 日の画面の中で日を切り替える（履歴を置換する）。 */
+  /** 日の画面の中で日を切り替える（履歴を置換する。人別分析の履歴が残っていれば先に取り除く）。 */
   onChangeDay: (date: string) => void;
   /** 日の画面から一覧へ戻る。 */
   onExitDay: () => void;
@@ -119,7 +119,7 @@ export function ShiftManager({
         onOpenDay(date);
       }}
       onChangeDay={(date) => {
-        // 日が変わると履歴の目印は置換で消える。分析は開いたままにする
+        // 日が変わる前に履歴の目印は取り除かれる（戻ってから新しい日へ置換）。分析は開いたままにする
         if (personEntryActive) leavingEntryRef.current = true;
         onChangeDay(date);
       }}

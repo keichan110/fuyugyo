@@ -20,7 +20,10 @@ type Props = {
   assignmentsByDay: DayAssignments;
   nameById: ReadonlyMap<string, string>;
   disabled: boolean;
-  onSelectInstructor: (person: { id: string; name: string }) => void;
+  /** 個人分析への入口。渡さないときは分析ボタンを出さない（モバイルの日の画面）。 */
+  onSelectInstructor?: (person: { id: string; name: string }) => void;
+  /** true のとき、分布の前に人ごとの当月配置日数を一覧する。 */
+  showPersonList?: boolean;
 };
 
 /** 表示枠の候補者・配置者の勤務日数分布を示し、該当メンバーから個人分析へつなぐ。 */
@@ -49,6 +52,7 @@ export function MonthlyPlacementChart(props: Props) {
     props.nameById,
   ]);
   const { bins, median } = monthlyPlacementDistribution(data);
+  const { onSelectInstructor } = props;
   const selectedBin = bins.find((bin) => bin.days === selectedDays);
   if (!props.context)
     return (
@@ -75,6 +79,22 @@ export function MonthlyPlacementChart(props: Props) {
       <Text size="xs" c="dimmed">
         全部門・全種別 ／ 同日1日
       </Text>
+      {props.showPersonList && (
+        <Stack gap={4} component="ul" m={0} p={0} aria-label="人ごとの当月配置日数">
+          {data.map((person) => (
+            <Group
+              key={person.id}
+              component="li"
+              justify="space-between"
+              wrap="nowrap"
+              style={{ listStyle: 'none' }}
+            >
+              <Text size="sm">{person.name}</Text>
+              <Text size="sm">{person.total}日</Text>
+            </Group>
+          ))}
+        </Stack>
+      )}
       <ScrollArea type="auto" offsetScrollbars>
         <Box miw={Math.max(320, bins.length * 28)}>
           <BarChart
@@ -143,15 +163,17 @@ export function MonthlyPlacementChart(props: Props) {
             {selectedBin?.members.map((person) => (
               <Group key={person.id} gap="xs" wrap="nowrap">
                 <Text size="sm">{person.name}</Text>
-                <AppButton
-                  intent="secondary"
-                  size="compact-xs"
-                  aria-label={`${person.name}の分析を表示`}
-                  disabled={props.disabled}
-                  onClick={() => props.onSelectInstructor({ id: person.id, name: person.name })}
-                >
-                  分析
-                </AppButton>
+                {onSelectInstructor && (
+                  <AppButton
+                    intent="secondary"
+                    size="compact-xs"
+                    aria-label={`${person.name}の分析を表示`}
+                    disabled={props.disabled}
+                    onClick={() => onSelectInstructor({ id: person.id, name: person.name })}
+                  >
+                    分析
+                  </AppButton>
+                )}
               </Group>
             ))}
           </Stack>

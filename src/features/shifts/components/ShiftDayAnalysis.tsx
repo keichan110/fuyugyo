@@ -6,6 +6,7 @@ import { getDepartmentAppearance } from '@/features/departments/appearance';
 
 import { buildAssignmentReview } from './assignment-review';
 import { MonthlyAssignmentReview } from './MonthlyAssignmentReview';
+import { MonthlyPlacementChart } from './MonthlyPlacementChart';
 import { MonthlyStaffingSummary } from './MonthlyStaffingSummary';
 import { cellKey } from './shift-manager-utils';
 import { SelectedSlotAnalysis } from './ShiftAnalysis';
@@ -31,7 +32,7 @@ function monthDayLabel(date: string): string {
 
 /**
  * スマホの日の画面の分析。範囲は「月全体」と「選択日」を手動で切り替え、
- * 日の移動や候補者の分析ボタンでは変えない。個人別の分析は含めない。
+ * 日の移動や候補者の分析ボタンでは変えない。人ごとの配置日数と分布は出すが、個人別の分析（#540）は含めない。
  */
 export function ShiftDayAnalysis({
   controller,
@@ -126,6 +127,16 @@ export function ShiftDayAnalysis({
             }
             navigationDisabled={navigationDisabled}
             onSelectDate={onSelectReviewDate}
+          />
+          <MonthlyPlacementChart
+            context={controller.autoAssignContext.data}
+            shiftTypeId={controller.activeShiftTypeId}
+            savedAssignments={controller.detailedAssignments.saved}
+            stagedAssignments={controller.detailedAssignments.staged}
+            assignmentsByDay={controller.assignmentsByDay}
+            nameById={controller.nameById}
+            disabled={navigationDisabled}
+            showPersonList
           />
         </Stack>
       ) : (

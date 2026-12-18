@@ -15,16 +15,22 @@ import {
   Textarea,
   TextInput,
   Tooltip,
+  UnstyledButton,
   VisuallyHidden,
 } from '@mantine/core';
 import {
   IconAlertTriangleFilled,
   IconCalendarCheck,
+  IconChartBar,
+  IconChevronDown,
   IconCircleCheckFilled,
   IconCircleDashed,
   IconCircleXFilled,
   IconInfoCircle,
   IconMessage,
+  IconMinus,
+  IconPlus,
+  IconSearch,
 } from '@tabler/icons-react';
 
 import { ErrorAlert } from '@/components/AppAlert';
@@ -230,41 +236,60 @@ export function AssignmentPanel({
     );
 
   return (
-    <Stack gap={compact ? 'xs' : 'md'}>
+    <Stack gap={compact ? 0 : 'md'}>
       {compact ? (
         <Group className={dayClasses.summaryRow} wrap="nowrap" gap={6}>
-          <NumberInput
-            aria-label="必要人数"
-            className={dayClasses.requiredInput}
-            leftSection={<Text size="xs">必要</Text>}
-            leftSectionWidth={34}
-            hideControls
-            inputMode="numeric"
-            allowDecimal={false}
-            allowNegative={false}
-            min={0}
-            max={MAX_REQUIRED_COUNT}
-            clampBehavior="none"
-            isAllowed={createRequiredCountIsAllowed(onRequiredCountChange)}
-            disabled={readOnly || !requirementsReady}
-            value={requiredCount ?? ''}
-            onChange={(value) => onRequiredCountChange(normalizeRequiredCountInput(value))}
-          />
           <Popover width={260} position="bottom-start" withArrow shadow="md">
             <Popover.Target>
-              <ActionIcon
-                variant="subtle"
-                color="gray"
-                className={dayClasses.touchIcon}
-                aria-label="必要人数の説明"
-              >
-                <IconInfoCircle size={20} aria-hidden />
-              </ActionIcon>
+              <UnstyledButton className={dayClasses.requiredLabel} aria-label="必要人数の説明">
+                必要
+                <IconInfoCircle size={14} aria-hidden />
+              </UnstyledButton>
             </Popover.Target>
             <Popover.Dropdown>
               <Text size="sm">{REQUIRED_COUNT_DESCRIPTION}</Text>
             </Popover.Dropdown>
           </Popover>
+          <Box className={dayClasses.stepper}>
+            <ActionIcon
+              variant="subtle"
+              className={dayClasses.stepperButton}
+              aria-label="必要人数を減らす"
+              disabled={readOnly || !requirementsReady || (requiredCount ?? 0) <= 0}
+              onClick={() => onRequiredCountChange(Math.max((requiredCount ?? 0) - 1, 0))}
+            >
+              <IconMinus size={20} aria-hidden />
+            </ActionIcon>
+            <NumberInput
+              aria-label="必要人数"
+              className={dayClasses.stepperInput}
+              variant="unstyled"
+              hideControls
+              inputMode="numeric"
+              allowDecimal={false}
+              allowNegative={false}
+              min={0}
+              max={MAX_REQUIRED_COUNT}
+              clampBehavior="none"
+              isAllowed={createRequiredCountIsAllowed(onRequiredCountChange)}
+              disabled={readOnly || !requirementsReady}
+              value={requiredCount ?? ''}
+              onChange={(value) => onRequiredCountChange(normalizeRequiredCountInput(value))}
+            />
+            <ActionIcon
+              variant="subtle"
+              className={dayClasses.stepperButton}
+              aria-label="必要人数を増やす"
+              disabled={
+                readOnly || !requirementsReady || (requiredCount ?? 0) >= MAX_REQUIRED_COUNT
+              }
+              onClick={() =>
+                onRequiredCountChange(Math.min((requiredCount ?? 0) + 1, MAX_REQUIRED_COUNT))
+              }
+            >
+              <IconPlus size={20} aria-hidden />
+            </ActionIcon>
+          </Box>
           <StaffingCount assigned={selectedSet.size} required={requiredCount} />
           <Box className={dayClasses.publicationSlot}>{publicationSlot}</Box>
         </Group>
@@ -301,6 +326,7 @@ export function AssignmentPanel({
                 placeholder="名前を検索"
                 value={search}
                 onChange={(e) => setSearch(e.currentTarget.value)}
+                leftSection={<IconSearch size={18} className={dayClasses.searchIcon} aria-hidden />}
                 className={dayClasses.searchInput}
               />
               <Select
@@ -309,6 +335,7 @@ export function AssignmentPanel({
                 allowDeselect={false}
                 onChange={(value) => setSortMode(parseCandidateSortMode(value))}
                 data={CANDIDATE_SORT_OPTIONS}
+                rightSection={<IconChevronDown size={16} aria-hidden />}
                 className={dayClasses.sortSelect}
               />
             </Group>
@@ -333,13 +360,13 @@ export function AssignmentPanel({
           )}
 
           <Stack
-            gap={compact ? 'xs' : 'sm'}
-            className={compact ? undefined : classes.candidateList}
+            gap={compact ? 0 : 'sm'}
+            className={compact ? dayClasses.candidateList : classes.candidateList}
             role="group"
             aria-label="割り当て候補"
           >
             {candidateGroups.length === 0 ? (
-              <Text c="dimmed" size="sm">
+              <Text c="dimmed" size="sm" className={compact ? dayClasses.statusMessage : undefined}>
                 候補がありません
               </Text>
             ) : (
@@ -348,6 +375,7 @@ export function AssignmentPanel({
                   <CollapsedCandidateGroup
                     type="UNAVAILABLE"
                     key={group.type}
+                    compact={compact}
                     count={group.candidates.length}
                     expanded={
                       search.trim().length > 0 ||
@@ -360,18 +388,26 @@ export function AssignmentPanel({
                   <CollapsedCandidateGroup
                     key={group.type}
                     type="ASSIGNED"
+                    compact={compact}
                     count={group.candidates.length}
                     expanded={search.trim().length > 0}
                   >
                     {group.blocks.map((block) => (
                       <Stack
                         key={block.label}
-                        gap="xs"
-                        pl="xs"
+                        gap={compact ? 0 : 'xs'}
+                        pl={compact ? 0 : 'xs'}
                         role="group"
                         aria-label={`${block.label} ${block.candidates.length}名`}
                       >
-                        <Text component="h4" size="xs" fw={600} m={0} c="dimmed">
+                        <Text
+                          component="h4"
+                          size="xs"
+                          fw={600}
+                          m={0}
+                          c="dimmed"
+                          className={compact ? dayClasses.groupHeader : undefined}
+                        >
                           {block.label}（{block.candidates.length}名）
                         </Text>
                         {block.candidates.map(renderCandidate)}
@@ -381,14 +417,21 @@ export function AssignmentPanel({
                 ) : (
                   <Stack
                     key={group.type}
-                    gap="xs"
+                    gap={compact ? 0 : 'xs'}
                     role="group"
                     aria-label={`${group.label} ${group.candidates.length}名`}
                   >
-                    <Group gap={6} wrap="nowrap">
+                    <Group
+                      gap={6}
+                      wrap="nowrap"
+                      className={compact ? dayClasses.groupHeader : undefined}
+                      data-type={compact ? group.type : undefined}
+                    >
                       <CandidateGroupIcon type={group.type} />
                       <Text component="h3" size="sm" fw={700} m={0}>
-                        {group.label}（{group.candidates.length}名）
+                        {compact
+                          ? `${group.label} ${group.candidates.length}名`
+                          : `${group.label}（${group.candidates.length}名）`}
                       </Text>
                     </Group>
                     {group.candidates.map(renderCandidate)}
@@ -405,6 +448,7 @@ export function AssignmentPanel({
             onChange={(e) => changeDescription(e.currentTarget.value)}
             maxLength={500}
             rows={compact ? 2 : 3}
+            className={compact ? dayClasses.noteField : undefined}
           />
         </>
       )}
@@ -417,11 +461,14 @@ function CollapsedCandidateGroup({
   type,
   count,
   expanded,
+  compact,
   children,
 }: {
   type: 'UNAVAILABLE' | 'ASSIGNED';
   count: number;
   expanded: boolean;
+  /** スマホの日の画面向けに、区分見出しを淡い面にして罫線の行へつなげる。 */
+  compact: boolean;
   children: ReactNode;
 }) {
   const [opened, setOpened] = useState(false);
@@ -430,18 +477,28 @@ function CollapsedCandidateGroup({
       value={expanded || opened ? 'unavailable' : null}
       onChange={(value) => setOpened(value !== null)}
       variant="default"
+      {...(compact
+        ? {
+            classNames: {
+              item: dayClasses.collapsedGroup,
+              control: dayClasses.groupHeader,
+              content: dayClasses.collapsedContent,
+            },
+          }
+        : {})}
     >
       <Accordion.Item value="unavailable">
         <Accordion.Control>
           <Group gap={6}>
             <CandidateGroupIcon type={type} />
             <Text size="sm" fw={700}>
-              {type === 'UNAVAILABLE' ? '勤務不可' : '配置済み'}（{count}名）
+              {type === 'UNAVAILABLE' ? '勤務不可' : '配置済み'}
+              {compact ? ` ${count}名` : `（${count}名）`}
             </Text>
           </Group>
         </Accordion.Control>
         <Accordion.Panel>
-          <Stack gap="xs">{children}</Stack>
+          <Stack gap={compact ? 0 : 'xs'}>{children}</Stack>
         </Accordion.Panel>
       </Accordion.Item>
     </Accordion>
@@ -632,11 +689,11 @@ function CompactCandidateRow({
         disabled={isDisabled}
         aria-label={instructor.displayName}
         aria-describedby={descriptionId}
-        className={`${classes.instructorCard} ${dayClasses.candidateCard}`}
+        className={dayClasses.candidateCard}
       >
-        <Group gap={8} wrap="nowrap" align="center" h="100%">
-          <Checkbox.Indicator disabled={isDisabled} />
-          <Text size="sm" fw={500} truncate flex={1} miw={0}>
+        <Group gap={10} wrap="nowrap" align="center" h="100%">
+          <Checkbox.Indicator disabled={isDisabled} size={22} radius={5} />
+          <Text fw={500} truncate flex={1} miw={0} className={dayClasses.candidateName}>
             {instructor.displayName}
           </Text>
           {certifications && (
@@ -688,14 +745,15 @@ function CompactCandidateRow({
           </Popover.Dropdown>
         </Popover>
       )}
-      <AppButton
-        intent="secondary"
+      <ActionIcon
+        variant="subtle"
+        color="gray"
         className={dayClasses.analysisButton}
         aria-label={`${instructor.displayName}の分析を表示`}
         onClick={onAnalyze}
       >
-        分析
-      </AppButton>
+        <IconChartBar size={22} stroke={1.75} aria-hidden />
+      </ActionIcon>
     </Box>
   );
 }
@@ -716,7 +774,7 @@ function StaffingCount({ assigned, required }: { assigned: number; required: num
           : `配置${assigned}名、必要${required}名`
       }
     >
-      {assigned}/{required ?? '—'}名
+      {assigned}/{required ?? '—'}
     </Text>
   );
 }

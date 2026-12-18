@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 
-import { SegmentedControl, Stack, Text } from '@mantine/core';
+import { Box, SegmentedControl, Stack, Text } from '@mantine/core';
 
 import { getDepartmentAppearance } from '@/features/departments/appearance';
 
@@ -10,6 +10,7 @@ import { MonthlyPlacementChart } from './MonthlyPlacementChart';
 import { MonthlyStaffingSummary } from './MonthlyStaffingSummary';
 import { cellKey } from './shift-manager-utils';
 import { SelectedSlotAnalysis } from './ShiftAnalysis';
+import classes from './ShiftDayView.module.css';
 import type { useShiftManagerController } from './useShiftManagerController';
 
 /** 日の画面の分析で見る範囲。月全体か、選択している日。 */
@@ -82,7 +83,7 @@ export function ShiftDayAnalysis({
     controller.requirements.isError;
 
   return (
-    <Stack gap="sm" aria-label="配置の分析" component="section">
+    <Stack gap="sm" aria-label="配置の分析" component="section" className={classes.analysisPanel}>
       <SegmentedControl
         fullWidth
         value={scope}
@@ -140,16 +141,18 @@ export function ShiftDayAnalysis({
           />
         </Stack>
       ) : (
-        <SelectedSlotAnalysis
-          days={controller.days}
-          navigationDisabled={navigationDisabled}
-          selectedCell={selectedCell}
-          review={review.find((day) => day.date === date)}
-          assignmentsByDay={controller.assignmentsByDay}
-          requiredByDay={controller.requiredByDay}
-          compositionByDay={controller.compositionByDay}
-          selectedDescription={selectedDescription}
-        />
+        <Box className={classes.analysisCard}>
+          <SelectedSlotAnalysis
+            days={controller.days}
+            navigationDisabled={navigationDisabled}
+            selectedCell={selectedCell}
+            review={review.find((day) => day.date === date)}
+            assignmentsByDay={controller.assignmentsByDay}
+            requiredByDay={controller.requiredByDay}
+            compositionByDay={controller.compositionByDay}
+            selectedDescription={selectedDescription}
+          />
+        </Box>
       )}
     </Stack>
   );

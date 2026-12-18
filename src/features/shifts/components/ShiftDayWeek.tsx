@@ -55,7 +55,7 @@ export function ShiftDayWeek({
         disabled={disabled}
         onClick={() => onSelectDay(previousWeek)}
       >
-        <IconChevronLeft size={20} aria-hidden />
+        <IconChevronLeft size={18} aria-hidden />
       </ActionIcon>
       {weekDatesOf(date).map((day) => {
         const tone = dayTone(
@@ -76,17 +76,22 @@ export function ShiftDayWeek({
             aria-label={`${shortDateLabel(day)}${TONE_LABEL[tone] ? `、${TONE_LABEL[tone]}` : ''}`}
             onClick={() => onSelectDay(day)}
           >
-            <Text component="span" size="xs" c={color ?? 'dimmed'}>
+            <Text
+              component="span"
+              {...(selected ? {} : { c: color ?? 'dimmed' })}
+              className={classes.weekDayLabel}
+            >
               {WEEKDAY_LABELS[weekdayIndex(day)]}
             </Text>
             <Text
               component="span"
-              fw={selected ? 700 : 500}
-              c={color ?? 'inherit'}
+              fw={selected ? 700 : 600}
+              {...(selected ? {} : { c: color ?? 'inherit' })}
               className={classes.weekDayNumber}
             >
               {Number(day.slice(8))}
             </Text>
+            <span className={classes.weekDayBar} aria-hidden />
           </UnstyledButton>
         );
       })}
@@ -98,7 +103,7 @@ export function ShiftDayWeek({
         disabled={disabled || !isDayInSchedule(nextWeek)}
         onClick={() => onSelectDay(nextWeek)}
       >
-        <IconChevronRight size={20} aria-hidden />
+        <IconChevronRight size={18} aria-hidden />
       </ActionIcon>
     </Box>
   );

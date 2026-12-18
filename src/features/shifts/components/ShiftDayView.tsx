@@ -1,12 +1,12 @@
 import { Box, Select, Tabs, Text, Title } from '@mantine/core';
-import { IconChevronLeft } from '@tabler/icons-react';
+import { IconChevronDown, IconChevronLeft } from '@tabler/icons-react';
 
 import { ErrorAlert } from '@/components/AppAlert';
 import { AppButton } from '@/components/AppButton';
 import type { Availability } from '@/features/availabilities/schema';
 import { getDepartmentAppearance } from '@/features/departments/appearance';
 
-import { getCalendarDayColor, shortDateLabel } from '../view-utils';
+import { shortDateLabel } from '../view-utils';
 import { AssignmentPanel } from './AssignmentPanel';
 import { MobileDayUnsavedBar } from './MobileDayUnsavedBar';
 import { cellKey, isPublishedCell } from './shift-manager-utils';
@@ -52,14 +52,16 @@ export function ShiftDayView({
   onSelectDay,
   onExit,
 }: Props) {
-  const color = getCalendarDayColor(date);
   const shiftTypeId = controller.activeShiftTypeId;
   const published = isPublishedCell(controller.shiftByCell, cellKey(date, shiftTypeId));
   // 選択状態が URL の日に追いつく前は、別の日の編集内容を見せない
   const ready = controller.selectedCell?.date === date;
 
+  const shiftTypes = controller.formData.data?.shiftTypes ?? [];
+  const activeShiftTypeName = shiftTypes.find((type) => type.id === shiftTypeId)?.name ?? '';
+
   return (
-    <Box className={classes.dayView} data-shift-day-view>
+    <Box className={classes.dayView} data-shift-day-view data-tab={tab}>
       <Box className={classes.dayHeader}>
         <AppButton
           intent="tertiary"
@@ -69,27 +71,31 @@ export function ShiftDayView({
         >
           一覧
         </AppButton>
-        <Title order={2} className={classes.dayTitle} c={color ?? 'inherit'}>
-          {shortDateLabel(date)}の配置
-        </Title>
-      </Box>
-      <Box className={classes.dayContext}>
-        <Text size="sm" fw={600}>
-          {getDepartmentAppearance(controller.departmentCode).label}
-        </Text>
-        <Select
-          aria-label="勤務種別"
-          data={(controller.formData.data?.shiftTypes ?? []).map((type) => ({
-            value: type.id,
-            label: type.name,
-          }))}
-          value={shiftTypeId || null}
-          disabled={controller.isAutoAssigning || !controller.formData.data}
-          allowDeselect={false}
-          onChange={(value) => {
-            if (value && value !== shiftTypeId) controller.changeActiveShiftType(value);
-          }}
-        />
+        <Box className={classes.titleBlock}>
+          <Title order={2} className={classes.dayTitle}>
+            {shortDateLabel(date)}の配置
+          </Title>
+          <Box className={classes.contextRow}>
+            <span>{getDepartmentAppearance(controller.departmentCode).label}・</span>
+            <Select
+              aria-label="勤務種別"
+              variant="unstyled"
+              size="xs"
+              data={shiftTypes.map((type) => ({ value: type.id, label: type.name }))}
+              value={shiftTypeId || null}
+              disabled={controller.isAutoAssigning || !controller.formData.data}
+              allowDeselect={false}
+              // 文字だけの見た目にするため、選択中の種別名の長さに入力欄の幅を合わせる
+              w={`${Math.max(activeShiftTypeName.length, 1) * 13 + 20}px`}
+              rightSectionWidth={14}
+              rightSection={<IconChevronDown size={12} className={classes.contextChevron} />}
+              classNames={{ input: classes.contextInput }}
+              onChange={(value) => {
+                if (value && value !== shiftTypeId) controller.changeActiveShiftType(value);
+              }}
+            />
+          </Box>
+        </Box>
       </Box>
       <ShiftDayWeek
         date={date}
@@ -102,23 +108,33 @@ export function ShiftDayView({
       />
 
       {controller.formData.isLoading && (
-        <Text c="dimmed" size="sm">
+        <Text c="dimmed" size="sm" className={classes.statusMessage}>
           読み込み中…
         </Text>
       )}
-      {controller.formData.isError && <ErrorAlert>フォームデータの取得に失敗しました</ErrorAlert>}
+      {controller.formData.isError && (
+        <Box className={classes.statusMessage}>
+          <ErrorAlert>フォームデータの取得に失敗しました</ErrorAlert>
+        </Box>
+      )}
       {controller.requirements.isError && (
-        <ErrorAlert>
-          {controller.requirements.error?.message ?? '必要人数の取得に失敗しました'}
-        </ErrorAlert>
+        <Box className={classes.statusMessage}>
+          <ErrorAlert>
+            {controller.requirements.error?.message ?? '必要人数の取得に失敗しました'}
+          </ErrorAlert>
+        </Box>
       )}
       {controller.monthly.isError && (
-        <ErrorAlert>
-          {controller.monthly.error?.message ?? '月次シフトの取得に失敗しました'}
-        </ErrorAlert>
+        <Box className={classes.statusMessage}>
+          <ErrorAlert>
+            {controller.monthly.error?.message ?? '月次シフトの取得に失敗しました'}
+          </ErrorAlert>
+        </Box>
       )}
       {controller.upsertMonthly.isError && (
-        <ErrorAlert>{controller.upsertMonthly.error?.message ?? '保存に失敗しました'}</ErrorAlert>
+        <Box className={classes.statusMessage}>
+          <ErrorAlert>{controller.upsertMonthly.error?.message ?? '保存に失敗しました'}</ErrorAlert>
+        </Box>
       )}
 
       {controller.formData.data && (
@@ -126,13 +142,17 @@ export function ShiftDayView({
           value={tab}
           onChange={(value) => onTabChange(value === 'analysis' ? 'analysis' : 'placement')}
         >
-          <Tabs.List grow>
-            <Tabs.Tab value="placement">配置</Tabs.Tab>
-            <Tabs.Tab value="analysis">分析</Tabs.Tab>
+          <Tabs.List grow className={classes.tabsList}>
+            <Tabs.Tab value="placement" className={classes.tab}>
+              配置
+            </Tabs.Tab>
+            <Tabs.Tab value="analysis" className={classes.tab}>
+              分析
+            </Tabs.Tab>
           </Tabs.List>
-          <Tabs.Panel value="placement" pt="xs">
+          <Tabs.Panel value="placement">
             {published && (
-              <Text size="sm" c="dimmed" mb="xs">
+              <Text size="sm" c="dimmed" className={classes.statusMessage}>
                 公開済みのため編集できません。変更するには公開を取り消してください。
               </Text>
             )}
@@ -175,7 +195,7 @@ export function ShiftDayView({
               </Box>
             )}
           </Tabs.Panel>
-          <Tabs.Panel value="analysis" pt="xs">
+          <Tabs.Panel value="analysis">
             <ShiftDayAnalysis
               controller={controller}
               date={date}

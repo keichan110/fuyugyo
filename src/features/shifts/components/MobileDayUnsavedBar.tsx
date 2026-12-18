@@ -1,4 +1,4 @@
-import { Group, Paper, Text } from '@mantine/core';
+import { Box, Group, Text } from '@mantine/core';
 
 import { AppButton } from '@/components/AppButton';
 
@@ -12,14 +12,7 @@ type Props = { controller: ReturnType<typeof useShiftManagerController> };
 export function MobileDayUnsavedBar({ controller }: Props) {
   const busy = controller.upsertMonthly.isPending || controller.isAutoAssigning;
   return (
-    <Paper
-      className={classes.unsavedBar}
-      withBorder
-      shadow="lg"
-      role="region"
-      aria-label="未保存の変更"
-      aria-live="polite"
-    >
+    <Box className={classes.unsavedBar} role="region" aria-label="未保存の変更" aria-live="polite">
       <Group justify="space-between" wrap="nowrap" gap={6}>
         <Text fw={700} size="sm" className={classes.unsavedCount}>
           未保存 {controller.dirtyCount}件
@@ -32,12 +25,6 @@ export function MobileDayUnsavedBar({ controller }: Props) {
           <AppButton
             size="xs"
             intent="primary"
-            // 固定バーの主操作は Mint の塗りと Deep Teal の文字で目立たせる
-            style={{
-              '--button-bg': 'var(--mantine-color-accent-4)',
-              '--button-hover': 'var(--mantine-color-accent-3)',
-              '--button-color': 'var(--mantine-color-brand-6)',
-            }}
             onClick={controller.saveMonthly}
             loading={controller.upsertMonthly.isPending}
             disabled={busy}
@@ -46,6 +33,6 @@ export function MobileDayUnsavedBar({ controller }: Props) {
           </AppButton>
         </Group>
       </Group>
-    </Paper>
+    </Box>
   );
 }

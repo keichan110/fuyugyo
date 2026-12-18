@@ -4,8 +4,13 @@ import { Navigate, Outlet, useLocation } from '@tanstack/react-router';
 
 import { useMe } from '@/features/auth/queries';
 import { getUnauthenticatedRedirect } from '@/features/auth/route-policy';
+import { getDepartmentAppearance } from '@/features/departments/appearance';
 import { NotificationHeaderLink } from '@/features/notifications/components/NotificationHeaderLink';
-import { isShiftDayLocation, SHIFT_DAY_VIEWPORT_QUERY } from '@/features/shifts/shift-day-view';
+import {
+  isShiftDayLocation,
+  SHIFT_DAY_VIEWPORT_QUERY,
+  shiftListDepartment,
+} from '@/features/shifts/shift-day-view';
 
 import { AppLogo } from './AppLogo';
 import { GuideMenu } from './GuideMenu';
@@ -42,6 +47,10 @@ export function RootLayout() {
 
   // スマホのシフト管理の日の画面は、画面の高さを作業に使うためヘッダーと下部ナビを隠す
   const shiftDayView = isMobile && isShiftDayLocation(location.pathname, location.search);
+  // スマホのシフト管理の一覧では、部門の選択欄の代わりにロゴの隣へ部門名を出す
+  const shiftListDepartmentCode = isMobile
+    ? shiftListDepartment(location.pathname, location.search)
+    : undefined;
 
   return (
     <AppShell
@@ -79,6 +88,11 @@ export function RootLayout() {
                 color="var(--app-color-warm-white)"
               />
               <AppLogo />
+              {shiftListDepartmentCode && (
+                <span className={classes.headerContext}>
+                  {getDepartmentAppearance(shiftListDepartmentCode).label}
+                </span>
+              )}
             </Group>
             <Group gap="xs" wrap="nowrap">
               <NotificationHeaderLink />

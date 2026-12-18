@@ -86,7 +86,7 @@ export function ShiftMonthNavigator(props: Props) {
   );
 }
 
-/** 月移動と今日・表示の見方を同じ行に配置し、補助操作を右端に固定する。モバイルの月移動は上部の行に移る。 */
+/** 月移動と今日・表示の見方を同じ行に配置し、補助操作を右端に固定する。モバイルでは月移動と表示の見方が上部の行に移り、この行は使わない。 */
 export function ShiftCalendarHeader({ month, disabled, onMonthChange }: Props) {
   return (
     <ScheduleHeader className={classes.calendarHeader} labels={scheduleLabels}>
@@ -97,12 +97,11 @@ export function ShiftCalendarHeader({ month, disabled, onMonthChange }: Props) {
         className={classes.calendarMonthNav}
       />
       <ScheduleHeader.Today
-        className={classes.todayButton}
         disabled={disabled}
         px={6}
         onClick={() => onMonthChange(scheduleToday())}
       />
-      <Group ml="auto" wrap="nowrap" className={classes.displayKey}>
+      <Group ml="auto" wrap="nowrap">
         <CalendarDisplayKey />
       </Group>
     </ScheduleHeader>

@@ -1,3 +1,4 @@
+import type { DepartmentCode } from '@/features/departments/schema';
 import { addDays } from '@/lib/date';
 import { scheduleMaximumDate, scheduleToday } from '@/lib/schedule-date-range';
 
@@ -34,6 +35,20 @@ export function isShiftDayLocation(pathname: string, search: Record<string, unkn
     normalized === SHIFT_MANAGE_PATH &&
     resolveShiftDayDate(parseShiftManagerSearch(search)) !== undefined
   );
+}
+
+/**
+ * 現在地がシフト管理の一覧（部門を選択済みで、日の画面は開いていない）なら、その部門を返す。
+ * スマホのアプリヘッダーにロゴと並べて部門名を出す判定に使う。
+ */
+export function shiftListDepartment(
+  pathname: string,
+  search: Record<string, unknown>,
+): DepartmentCode | undefined {
+  const normalized = pathname.length > 1 ? pathname.replace(/\/$/, '') : pathname;
+  if (normalized !== SHIFT_MANAGE_PATH) return undefined;
+  const parsed = parseShiftManagerSearch(search);
+  return resolveShiftDayDate(parsed) === undefined ? parsed.department : undefined;
 }
 
 /**

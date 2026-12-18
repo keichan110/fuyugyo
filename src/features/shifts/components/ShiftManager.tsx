@@ -1,7 +1,6 @@
 import { useRef, useState } from 'react';
 
 import { Box, Select, Stack, Text, Title } from '@mantine/core';
-import { IconChevronDown } from '@tabler/icons-react';
 
 import { ErrorAlert } from '@/components/AppAlert';
 import { UnsavedChangesBar } from '@/components/UnsavedChangesBar';
@@ -13,6 +12,7 @@ import { WeatherAttribution } from '@/features/weather';
 import { isDayInSchedule } from '../shift-day-view';
 import { toMonth } from '../view-utils';
 import { AssignmentChangesControl } from './AssignmentChangesControl';
+import { CalendarDisplayKey } from './CalendarDisplayKey';
 import { cellKey } from './shift-manager-utils';
 import { ShiftAnalysis } from './ShiftAnalysis';
 import { ShiftAssignmentForm } from './ShiftAssignmentForm';
@@ -200,26 +200,21 @@ function ShiftManagerContent({
           }}
           className={classes.managerShiftType}
           classNames={{ label: classes.managerShiftTypeLabel }}
-          {...(isMobile
-            ? {
-                // スマホでは部門名を選択欄の先頭に置き、「スキー・一般レッスン」の一つの欄として見せる
-                leftSection: (
-                  <span className={classes.managerShiftTypePrefix}>{departmentLabel}・</span>
-                ),
-                leftSectionWidth: (departmentLabel.length + 1) * 16 + 16,
-                leftSectionPointerEvents: 'none' as const,
-                rightSection: <IconChevronDown size={16} aria-hidden />,
-              }
-            : {})}
         />
         {controller.formData.data && (
-          <ShiftMonthNavigator
-            month={controller.month}
-            disabled={controller.isAutoAssigning}
-            onMonthChange={(nextMonth) =>
-              controller.requestNavigation({ type: 'month', nextMonth: toMonth(nextMonth) })
-            }
-          />
+          <>
+            <ShiftMonthNavigator
+              month={controller.month}
+              disabled={controller.isAutoAssigning}
+              onMonthChange={(nextMonth) =>
+                controller.requestNavigation({ type: 'month', nextMonth: toMonth(nextMonth) })
+              }
+            />
+            {/* スマホでは今日・凡例の行をなくし、表示の見方を月切替の隣に置く */}
+            <Box className={classes.managerKey}>
+              <CalendarDisplayKey />
+            </Box>
+          </>
         )}
       </Box>
 

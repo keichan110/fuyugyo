@@ -40,6 +40,11 @@
   display: none;
 }
 
+/* スマホの月切替の隣に置く表示の見方。48em 以上ではカレンダーのヘッダーが担う。 */
+.managerKey {
+  display: none;
+}
+
 /* 表示の切り替えはすべて 48em を境に排他にする（min-width: 48em と width < 48em）。隙間も重なりも作らない。 */
 @media (width < 48em) {
   /* 見出し・操作欄・状況エリアの縦の間隔を詰める。 */
@@ -95,15 +100,15 @@
     font-weight: 700;
   }
 
-  .managerShiftTypePrefix {
+  .managerKey {
     display: block;
-    width: 100%;
-    padding-inline-start: 12px;
-    text-align: left;
-    color: var(--mantine-color-brand-6);
-    font-size: 16px;
-    font-weight: 700;
-    white-space: nowrap;
+    flex: 0 0 auto;
+  }
+
+  .managerKey button {
+    width: 40px;
+    height: 40px;
+    padding: 0;
   }
 
   .managerMonth {
@@ -415,7 +420,7 @@
 
 @media (width < 48em) {
   /*
-   * 一覧と状況エリアは枠のないカードにして二重枠を避ける。状況エリアと今日の行は並べ替え、
+   * 一覧と状況エリアは枠のないカードにして二重枠を避ける。
    * 一日ごとの行はページの余白を打ち消して全幅にする。
    */
   .calendarPanel {
@@ -427,26 +432,9 @@
     overflow: visible;
   }
 
-  /* 希望・配置・公開の状況を先頭に置き、その下に今日と表示の見方の行を置く。 */
+  /* 今日と表示の見方の行は使わない。表示の見方は月切替の隣に置き、今日はスマホの一覧から外す。 */
   .calendarHeader {
-    order: -1;
-    justify-content: space-between;
-    min-height: 36px;
-    margin-bottom: 4px;
-  }
-
-  .todayButton {
-    height: 36px;
-    padding-inline: 12px;
-    border-color: var(--app-color-card-border);
-    border-radius: 10px;
-    background-color: var(--mantine-color-white);
-    color: var(--mantine-color-brand-6);
-    font-weight: 700;
-  }
-
-  .displayKey {
-    margin: 0;
+    display: none;
   }
 
   /* モバイルの配置は日付リストで読む。リストはページと一緒にスクロールさせる。 */

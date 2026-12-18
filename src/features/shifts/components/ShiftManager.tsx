@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 
-import { Box, Group, Select, Stack, Text, Title } from '@mantine/core';
+import { Box, Select, Stack, Text, Title } from '@mantine/core';
 
 import { ErrorAlert } from '@/components/AppAlert';
 import { UnsavedChangesBar } from '@/components/UnsavedChangesBar';
@@ -9,10 +9,12 @@ import { getDepartmentAppearance } from '@/features/departments/appearance';
 import type { DepartmentCode } from '@/features/departments/schema';
 import { WeatherAttribution } from '@/features/weather';
 
+import { toMonth } from '../view-utils';
 import { AssignmentChangesControl } from './AssignmentChangesControl';
 import { cellKey } from './shift-manager-utils';
 import { ShiftAnalysis } from './ShiftAnalysis';
 import { ShiftAssignmentForm } from './ShiftAssignmentForm';
+import { ShiftMonthNavigator } from './ShiftCalendarHeader';
 import classes from './ShiftManager.module.css';
 import { ShiftManagerCalendar } from './ShiftManagerCalendar';
 import { ShiftManagerDialogs } from './ShiftManagerDialogs';
@@ -78,9 +80,10 @@ function ShiftManagerContent({ controller, myInstructorId }: ShiftManagerContent
 
   return (
     <Stack gap="md">
-      <Group justify="space-between" align="flex-end" wrap="wrap">
-        <Title order={2}>
-          {getDepartmentAppearance(controller.departmentCode).label}のシフト管理
+      <Box className={classes.managerHeader}>
+        <Title order={2} className={classes.managerTitle}>
+          {getDepartmentAppearance(controller.departmentCode).label}
+          <span className={classes.managerTitleSuffix}>のシフト管理</span>
         </Title>
         <Select
           label="勤務種別"
@@ -95,9 +98,18 @@ function ShiftManagerContent({ controller, myInstructorId }: ShiftManagerContent
             if (value && value !== controller.activeShiftTypeId)
               controller.changeActiveShiftType(value);
           }}
-          w={{ base: '100%', sm: 280 }}
+          className={classes.managerShiftType}
         />
-      </Group>
+        {controller.formData.data && (
+          <ShiftMonthNavigator
+            month={controller.month}
+            disabled={controller.isAutoAssigning}
+            onMonthChange={(nextMonth) =>
+              controller.requestNavigation({ type: 'month', nextMonth: toMonth(nextMonth) })
+            }
+          />
+        )}
+      </Box>
 
       {controller.formData.isLoading && (
         <Text c="dimmed" size="sm">

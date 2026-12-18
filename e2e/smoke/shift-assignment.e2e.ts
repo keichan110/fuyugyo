@@ -61,17 +61,21 @@ test.describe('シフト管理（手動割当）', () => {
           elements.filter((element) => element.getBoundingClientRect().bottom <= window.innerHeight)
             .length,
       );
-      expect(visibleCount).toBeGreaterThanOrEqual(6);
+      // 見出し（部門名＋「のシフト管理」）・勤務種別・月切替を含めた上部の後で、8行（実測）以上が見える
+      expect(visibleCount).toBeGreaterThanOrEqual(8);
 
-      // 部門・勤務種別・月切替は横一列に並ぶ
+      // 見出しは部門名＋「のシフト管理」を全文表示し、その下で勤務種別・月切替が横一列に並ぶ
+      const heading = page.getByRole('heading', { name: 'スキーのシフト管理' });
+      await expect(heading).toHaveText('スキーのシフト管理');
+      const headingBox = await heading.boundingBox();
       const tops = await Promise.all(
         [
-          page.getByRole('heading', { name: 'スキーのシフト管理' }),
           page.getByRole('combobox', { name: '勤務種別' }),
           page.getByRole('button', { name: '前月' }).first(),
         ].map(async (locator) => (await locator.boundingBox())?.y ?? Number.NaN),
       );
       expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(40);
+      expect(headingBox?.y ?? Number.NaN).toBeLessThan(Math.min(...tops));
 
       // 320px でも横スクロールしない
       await page.setViewportSize({ width: 320, height: 640 });
@@ -79,6 +83,34 @@ test.describe('シフト管理（手動割当）', () => {
         () => document.documentElement.scrollWidth - window.innerWidth,
       );
       expect(overflow).toBeLessThanOrEqual(0);
+    },
+  );
+
+  test(
+    '48em（768px）の境界でモバイルの日付リストとPCのカレンダーが排他に切り替わる',
+    {
+      tag: '@smoke',
+    },
+    async ({ page }) => {
+      await page.setViewportSize({ width: 767, height: 900 });
+      await page.goto('/shifts/manage');
+      await page.getByRole('button', { name: 'スキーのシフト管理を開く' }).click();
+      await expect(page.getByRole('heading', { name: 'スキーのシフト管理' })).toBeVisible();
+
+      const list = page.getByRole('group', { name: '月の配置日付リスト' });
+      const calendar = page.locator('[class*="calendarScrollArea"]');
+
+      // 48em 未満（767px）は日付リストのみ。見出しは部門名＋「のシフト管理」を全文表示する
+      await expect(list).toBeVisible();
+      await expect(calendar).toBeHidden();
+      await expect(page.getByRole('heading', { name: 'スキーのシフト管理' })).toHaveText(
+        'スキーのシフト管理',
+      );
+
+      // 48em ちょうど（768px）はPCのカレンダーのみ。日付リストとの隙間・重なりを作らない
+      await page.setViewportSize({ width: 768, height: 900 });
+      await expect(calendar).toBeVisible();
+      await expect(list).toBeHidden();
     },
   );
 });

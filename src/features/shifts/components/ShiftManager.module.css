@@ -34,34 +34,20 @@
   display: none;
 }
 
-/* モバイルでは部門名だけを見せる。幅0の文字として残し、見出しの読み上げ名は「〇〇のシフト管理」のまま保つ。 */
-.managerTitleSuffix {
-  font-size: 0;
-}
-
-@media (min-width: 48em) {
-  .managerTitleSuffix {
-    font-size: inherit;
-  }
-}
-
-@media (max-width: 47.99em) {
+/* 表示の切り替えはすべて 48em を境に排他にする（min-width: 48em と width < 48em）。隙間も重なりも作らない。 */
+@media (width < 48em) {
   .managerHeader {
-    flex-wrap: nowrap;
     gap: var(--mantine-spacing-xs);
   }
 
-  /* 長い部門名・種別名は省略し、選択肢では全文を読めるようにする。 */
+  /* 見出しは「〇〇のシフト管理」を全文表示する。高さを抑えるため一行に収め、勤務種別・月切替は次の一行に並べる。 */
   .managerTitle {
-    flex: 0 1 auto;
-    min-width: 0;
-    max-width: 30%;
-    overflow: hidden;
-    font-size: var(--mantine-font-size-md);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    flex: 0 0 100%;
+    font-size: var(--mantine-font-size-lg);
+    line-height: 1.2;
   }
 
+  /* 長い種別名は省略し、選択肢では全文を読めるようにする。 */
   .managerShiftType {
     flex: 1 1 0;
     width: auto;
@@ -205,7 +191,7 @@
   flex-shrink: 0;
 }
 
-@media (max-width: 48em) {
+@media (width < 48em) {
   .instructorEvent {
     padding-inline: 3px;
   }
@@ -306,7 +292,7 @@
   --min-day-width: 0px;
 }
 
-@media (max-width: 48em) {
+@media (width < 48em) {
   .headerLayer {
     padding-inline: 0 2px;
   }
@@ -356,7 +342,7 @@
   display: none;
 }
 
-@media (max-width: 48em) {
+@media (width < 48em) {
   /* モバイルの配置は日付リストで読む。リストはページと一緒にスクロールさせる。 */
   .calendarScrollArea {
     display: none;

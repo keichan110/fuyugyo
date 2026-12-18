@@ -82,8 +82,7 @@ function ShiftManagerContent({ controller, myInstructorId }: ShiftManagerContent
     <Stack gap="md">
       <Box className={classes.managerHeader}>
         <Title order={2} className={classes.managerTitle}>
-          {getDepartmentAppearance(controller.departmentCode).label}
-          <span className={classes.managerTitleSuffix}>のシフト管理</span>
+          {getDepartmentAppearance(controller.departmentCode).label}のシフト管理
         </Title>
         <Select
           label="勤務種別"

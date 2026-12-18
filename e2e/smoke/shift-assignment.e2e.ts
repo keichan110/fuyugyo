@@ -23,8 +23,12 @@ test.describe('シフト管理（手動割当）', () => {
       await page.getByRole('button', { name: '下書きを保存' }).click();
       await expect(page.getByText(/^未保存の変更 \d+件$/)).toBeHidden();
 
-      // リロード後も割り当てが保存されている（フォームの URL は部門を保持する）
+      // リロードしても URL の日付で日の画面が復元され、割り当てが保存されている
       await page.reload();
+      await expect(page.getByRole('checkbox', { name: '伊藤 二郎' })).toBeChecked();
+
+      // 一覧へ戻って、同じ日をもう一度開ける
+      await page.getByRole('button', { name: '一覧' }).click();
       await page.getByRole('button', { name: /1\/18（日）の割り当てを編集/ }).click();
       await expect(page.getByRole('checkbox', { name: '伊藤 二郎' })).toBeChecked();
     },

@@ -49,7 +49,7 @@ export function ShiftManagerDialogs({ controller }: ShiftManagerDialogsProps) {
       >
         <Stack gap="md">
           <Text size="sm">
-            表示中の部門・シフト種別・月の、必要人数が未設定の日にだけ設定します。設定済みの日は上書きしません。
+            表示中の部門・シフト種別・月の、明日以降で必要人数が未設定の日にだけ設定します。設定済みの日は上書きしません。
           </Text>
           <RequiredCountInputs
             weekday={controller.weekdayRequiredCount}

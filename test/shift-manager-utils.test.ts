@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { editableDays, isPublishedCell } from '@/features/shifts/components/shift-manager-utils';
+import {
+  bulkEditableDays,
+  editableDays,
+  isPublishedCell,
+} from '@/features/shifts/components/shift-manager-utils';
 
 const shiftByCell = new Map([
   ['2026-01-10:lesson', { status: 'DRAFT' as const }],
@@ -25,5 +29,13 @@ describe('editableDays', () => {
       '2026-01-12',
       '2026-01-13',
     ]);
+  });
+});
+
+describe('bulkEditableDays', () => {
+  it('今日以前を除き、明日以降の日付の順序を保つ', () => {
+    expect(
+      bulkEditableDays(['2026-01-09', '2026-01-10', '2026-01-11', '2026-01-12'], '2026-01-10'),
+    ).toEqual(['2026-01-11', '2026-01-12']);
   });
 });

@@ -106,3 +106,66 @@
   color: var(--mantine-color-yellow-8);
   font-weight: 600;
 }
+
+/*
+ * スマホでは閉じた一行を、リングなしの「ラベル 値」を細い罫線で区切る形にする。
+ */
+@media (width < 48em) {
+  .root {
+    order: -2;
+    margin-bottom: 4px;
+  }
+
+  .item {
+    border-color: var(--app-color-card-border);
+    border-radius: 10px;
+  }
+
+  .control {
+    min-height: 40px;
+    padding-inline: 10px 8px;
+  }
+
+  .summary {
+    justify-content: flex-start;
+    gap: 0;
+  }
+
+  .ring {
+    display: none;
+  }
+
+  .metric + .metric {
+    margin-inline-start: 10px;
+    padding-inline-start: 10px;
+    border-inline-start: 1px solid var(--app-color-card-border);
+  }
+
+  .metric {
+    min-height: 24px;
+  }
+
+  .metricText {
+    display: flex;
+    align-items: baseline;
+    gap: 5px;
+  }
+
+  .metricLabel {
+    color: var(--mantine-color-brand-4);
+  }
+
+  .metricValue {
+    color: var(--mantine-color-brand-6);
+    font-size: var(--mantine-font-size-sm);
+    font-weight: 700;
+  }
+
+  .metricValue[data-attention] {
+    color: light-dark(var(--mantine-color-orange-9), var(--mantine-color-orange-4));
+  }
+
+  .attention {
+    display: none;
+  }
+}

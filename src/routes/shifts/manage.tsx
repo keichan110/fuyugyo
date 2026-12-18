@@ -39,7 +39,11 @@ function ShiftManagePage() {
   const openedFromListRef = useRef(false);
 
   return (
-    <Container size="xl" py={{ base: 0, sm: 'md' }} {...(dayDate ? { px: 0 } : {})}>
+    <Container
+      size="xl"
+      py={{ base: 0, sm: 'md' }}
+      {...(dayDate ? { px: 0 } : department ? { px: { base: 0, sm: 'md' } } : {})}
+    >
       {department ? (
         <ShiftManager
           key={department}

@@ -15,6 +15,7 @@ import { describeStaffing } from '../staffing';
 import { getCalendarDayColor, shortDateLabel } from '../view-utils';
 import { AssignedAvailabilityIcon } from './AssignedAvailabilityIcon';
 import type { DayAssignments, HeaderEventPayload } from './calendar-events';
+import { weekdayLabel } from './shift-manager-utils';
 import classes from './ShiftManager.module.css';
 import { staffingRate } from './staffing-appearance';
 
@@ -78,6 +79,7 @@ export function ShiftDateList({
         const rate = staffingRate(required, assigned.length);
         const selected = autoAssignMode ? autoAssignDates.has(date) : selectedDate === date;
         const focused = assigned.some((person) => person.id === focusedInstructorId);
+        const dayColor = getCalendarDayColor(date);
         const published = header?.status === 'PUBLISHED';
         const hasStatus = header?.status !== undefined;
         // 資格構成の警告は、不足とは別に表示する（不足の日は人数の色で足りる）
@@ -126,12 +128,13 @@ export function ShiftDateList({
           >
             <Text
               component="span"
-              size="sm"
-              fw={600}
-              c={getCalendarDayColor(date) ?? 'inherit'}
+              c={dayColor ? `${dayColor}.7` : 'inherit'}
               className={classes.dateListDate}
             >
-              {shortDateLabel(date)}
+              <span className={classes.dateListNumber}>
+                {Number(date.slice(5, 7))}/{Number(date.slice(8, 10))}
+              </span>
+              <span className={classes.dateListWeekday}>{weekdayLabel(date)}</span>
               {header?.staged && <span className={classes.dateListStagedDot} aria-hidden />}
             </Text>
             <Box component="span" className={classes.dateListNames}>
@@ -176,16 +179,16 @@ export function ShiftDateList({
             <Box component="span" className={classes.dateListMarks} aria-hidden>
               {hasStatus &&
                 (published ? (
-                  <IconCircleFilled size={10} className={classes.dateListPublished} />
+                  <IconCircleFilled size={11} className={classes.dateListPublished} />
                 ) : (
-                  <IconCircle size={10} className={classes.dateListDraft} />
+                  <IconCircle size={11} stroke={2.5} className={classes.dateListDraft} />
                 ))}
             </Box>
             <Box component="span" className={classes.dateListMarks} aria-hidden>
               {header?.description && <IconMessage size={14} stroke={1.75} />}
             </Box>
             <Box component="span" className={classes.dateListChevron} aria-hidden>
-              {!autoAssignMode && <IconChevronRight size={16} />}
+              {!autoAssignMode && <IconChevronRight size={18} />}
             </Box>
             <VisuallyHidden id={`${descriptionId}-${date}`}>{summary}</VisuallyHidden>
           </UnstyledButton>

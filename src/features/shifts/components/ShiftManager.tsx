@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 
 import { Box, Select, Stack, Text, Title } from '@mantine/core';
+import { IconChevronDown } from '@tabler/icons-react';
 
 import { ErrorAlert } from '@/components/AppAlert';
 import { UnsavedChangesBar } from '@/components/UnsavedChangesBar';
@@ -176,11 +177,13 @@ function ShiftManagerContent({
     );
   }
 
+  const departmentLabel = getDepartmentAppearance(controller.departmentCode).label;
+
   return (
     <Stack gap="md" className={classes.managerStack}>
       <Box className={classes.managerHeader}>
         <Title order={2} className={classes.managerTitle}>
-          {getDepartmentAppearance(controller.departmentCode).label}のシフト管理
+          {departmentLabel}のシフト管理
         </Title>
         <Select
           label="勤務種別"
@@ -197,6 +200,17 @@ function ShiftManagerContent({
           }}
           className={classes.managerShiftType}
           classNames={{ label: classes.managerShiftTypeLabel }}
+          {...(isMobile
+            ? {
+                // スマホでは部門名を選択欄の先頭に置き、「スキー・一般レッスン」の一つの欄として見せる
+                leftSection: (
+                  <span className={classes.managerShiftTypePrefix}>{departmentLabel}・</span>
+                ),
+                leftSectionWidth: (departmentLabel.length + 1) * 16 + 16,
+                leftSectionPointerEvents: 'none' as const,
+                rightSection: <IconChevronDown size={16} aria-hidden />,
+              }
+            : {})}
         />
         {controller.formData.data && (
           <ShiftMonthNavigator

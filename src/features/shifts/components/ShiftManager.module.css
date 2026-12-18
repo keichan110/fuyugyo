@@ -43,33 +43,67 @@
 /* 表示の切り替えはすべて 48em を境に排他にする（min-width: 48em と width < 48em）。隙間も重なりも作らない。 */
 @media (width < 48em) {
   /* 見出し・操作欄・状況エリアの縦の間隔を詰める。 */
+  /* アプリのヘッダーとの余白を詰め、見える日数を増やす。 */
   .managerStack {
     gap: 4px;
+    margin-top: -8px;
   }
 
   .managerHeader {
-    gap: 4px var(--mantine-spacing-xs);
+    align-items: center;
+    gap: 0 8px;
   }
 
-  /* 見出しと選択欄を近づけるため、ラベルの行間と下余白を詰める（文字サイズは維持）。 */
-  .managerShiftTypeLabel {
-    display: block;
-    margin-bottom: 2px;
-    line-height: 1.2;
-  }
-
-  /* 見出しは「〇〇のシフト管理」を全文表示する。高さを抑えるため一行に収め、勤務種別・月切替は次の一行に並べる。 */
+  /*
+   * 見出しと「勤務種別」のラベルは視覚的に隠し、読み上げと検索のために残す。
+   * 見出しは1pxの行として先頭に置き、部門・勤務種別の選択欄が同じ行の先頭に並ぶ。
+   */
   .managerTitle {
     flex: 0 0 100%;
-    font-size: var(--mantine-font-size-lg);
-    line-height: 1.2;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    color: transparent;
+    font-size: 1px;
+    line-height: 1;
   }
 
-  /* 長い種別名は省略し、選択肢では全文を読めるようにする。 */
+  .managerShiftTypeLabel {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* 部門と勤務種別を一つの白い選択欄にし、長い種別名は省略して選択肢では全文を読めるようにする。 */
   .managerShiftType {
     flex: 1 1 0;
     width: auto;
     min-width: 0;
+  }
+
+  .managerShiftType input {
+    height: 40px;
+    min-height: 40px;
+    border-color: var(--app-color-card-border);
+    border-radius: 10px;
+    background-color: var(--mantine-color-white);
+    color: var(--mantine-color-brand-6);
+    font-weight: 700;
+  }
+
+  .managerShiftTypePrefix {
+    display: block;
+    width: 100%;
+    padding-inline-start: 12px;
+    text-align: left;
+    color: var(--mantine-color-brand-6);
+    font-size: 16px;
+    font-weight: 700;
+    white-space: nowrap;
   }
 
   .managerMonth {
@@ -79,6 +113,26 @@
     margin: 0;
     /* ScheduleHeader は inline-size コンテナのため、そのままでは幅0になる */
     container-type: normal;
+  }
+
+  /* 月移動は白い角丸の前後ボタンと、枠のない月の文字にする。 */
+  .managerMonth :global(.mantine-HeaderControl-headerControl) {
+    height: 40px;
+    border: 1px solid var(--app-color-card-border);
+    border-radius: 10px;
+    background-color: var(--mantine-color-white);
+    color: var(--mantine-color-brand-6);
+  }
+
+  .managerMonth :global(.mantine-HeaderControl-headerControl[data-square]) {
+    width: 36px;
+  }
+
+  .managerMonth :global(.mantine-MonthYearSelect-monthYearSelectTarget) {
+    border-color: transparent;
+    background-color: transparent;
+    font-size: var(--mantine-font-size-md);
+    font-weight: 700;
   }
 
   /* 月切替は上部の行へ移すため、カレンダー側の月移動はモバイルでは隠す。 */
@@ -101,9 +155,8 @@
   cursor: not-allowed;
 }
 
-/* 公開は枠線、充足率は背景に分け、状態を同時に読めるようにする。 */
-.calendarDay[data-published],
-.dateListDay[data-published] {
+/* 公開は枠線、充足率は背景に分け、状態を同時に読めるようにする（日付リストは公開を丸の印で示す）。 */
+.calendarDay[data-published] {
   box-shadow: inset 0 0 0 1px
     color-mix(in srgb, var(--mantine-color-teal-4) 40%, var(--mantine-color-default-border));
 }
@@ -361,9 +414,39 @@
 }
 
 @media (width < 48em) {
-  /* 一覧と状況エリアの周りの余白を詰め、見える日数を増やす。 */
+  /*
+   * 一覧と状況エリアは枠のないカードにして二重枠を避ける。状況エリアと今日の行は並べ替え、
+   * 一日ごとの行はページの余白を打ち消して全幅にする。
+   */
   .calendarPanel {
-    padding: 4px 6px 6px;
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    overflow: visible;
+  }
+
+  /* 希望・配置・公開の状況を先頭に置き、その下に今日と表示の見方の行を置く。 */
+  .calendarHeader {
+    order: -1;
+    justify-content: space-between;
+    min-height: 36px;
+    margin-bottom: 4px;
+  }
+
+  .todayButton {
+    height: 36px;
+    padding-inline: 12px;
+    border-color: var(--app-color-card-border);
+    border-radius: 10px;
+    background-color: var(--mantine-color-white);
+    color: var(--mantine-color-brand-6);
+    font-weight: 700;
+  }
+
+  .displayKey {
+    margin: 0;
   }
 
   /* モバイルの配置は日付リストで読む。リストはページと一緒にスクロールさせる。 */
@@ -373,25 +456,32 @@
 
   .dateList {
     display: block;
-    margin-top: 0;
-    border: 1px solid var(--mantine-color-default-border);
-    border-radius: var(--mantine-radius-sm);
+    margin-top: 2px;
+    margin-inline: calc(-1 * var(--mantine-spacing-md));
+    border-block: 1px solid var(--app-color-card-border);
   }
 }
 
-/* 一日一行（高さ44〜48px）。日付・配置者・人数・公開・備考・矢印を横に並べる。 */
+/*
+ * 一日一行（高さ46px）。日付・配置者・人数・公開・備考・矢印を、薄い罫線で区切って横に並べる。
+ * 不足の日は淡いオレンジの面にして、充足の日の白と見分ける。
+ */
 .dateListDay {
   position: relative;
   display: grid;
-  grid-template-columns: 4.6em minmax(0, 1fr) auto 12px 14px 16px;
+  grid-template-columns: 4.4em minmax(0, 1fr) auto 12px 14px 18px;
   gap: 6px;
   align-items: center;
   width: 100%;
-  min-height: 44px;
+  min-height: 46px;
   max-height: 48px;
-  padding: 0 var(--mantine-spacing-xs);
-  border-bottom: 1px solid var(--mantine-color-default-border);
+  padding: 0 var(--mantine-spacing-md);
+  border-bottom: 1px solid var(--app-color-card-border);
   background-color: light-dark(var(--mantine-color-white), var(--mantine-color-body));
+}
+
+.dateListDay[data-staffing-tone='SHORT'] {
+  background-color: light-dark(var(--mantine-color-orange-0), var(--mantine-color-dark-6));
 }
 
 .dateListDay:last-of-type {
@@ -413,9 +503,19 @@
 
 .dateListDate {
   display: inline-flex;
-  align-items: center;
+  align-items: baseline;
   gap: 3px;
   white-space: nowrap;
+}
+
+.dateListNumber {
+  font-size: 18px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.dateListWeekday {
+  font-size: var(--mantine-font-size-xs);
 }
 
 .dateListStagedDot {
@@ -434,8 +534,8 @@
   white-space: nowrap;
 }
 
-.dateListName {
-  margin-inline-end: 0.6em;
+.dateListName:not(:last-child)::after {
+  content: '・';
 }
 
 .dateListName > svg {
@@ -452,11 +552,15 @@
   opacity: 0.7;
 }
 
+/* 人数は丸い札で示す。不足はオレンジ、充足はミント、過員は黄。 */
 .dateListCount {
   display: inline-flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: center;
   gap: 2px;
+  min-width: 3.4em;
+  padding: 3px 10px;
+  border-radius: 999px;
   color: var(--mantine-color-dimmed);
   font-size: var(--mantine-font-size-sm);
   font-variant-numeric: tabular-nums;
@@ -464,17 +568,20 @@
 }
 
 .dateListCount[data-tone='SHORT'] {
-  color: light-dark(var(--mantine-color-orange-8), var(--mantine-color-orange-4));
+  background-color: light-dark(#fbddc2, var(--mantine-color-orange-9));
+  color: light-dark(var(--mantine-color-orange-9), var(--mantine-color-orange-2));
   font-weight: 700;
 }
 
 .dateListCount[data-tone='FILLED'] {
-  color: light-dark(var(--mantine-color-teal-8), var(--mantine-color-teal-4));
+  background-color: light-dark(var(--mantine-color-accent-1), var(--mantine-color-accent-9));
+  color: light-dark(var(--mantine-color-accent-9), var(--mantine-color-accent-2));
   font-weight: 700;
 }
 
 .dateListCount[data-tone='OVER'] {
-  color: light-dark(var(--mantine-color-yellow-8), var(--mantine-color-yellow-5));
+  background-color: light-dark(var(--mantine-color-yellow-1), var(--mantine-color-yellow-9));
+  color: light-dark(var(--mantine-color-yellow-9), var(--mantine-color-yellow-3));
   font-weight: 700;
 }
 
@@ -491,11 +598,11 @@
 }
 
 .dateListPublished {
-  color: var(--mantine-color-teal-6);
+  color: var(--mantine-color-accent-6);
 }
 
 .dateListDraft {
-  color: var(--mantine-color-gray-6);
+  color: #b8b0a2;
 }
 
 .dateListChevron {

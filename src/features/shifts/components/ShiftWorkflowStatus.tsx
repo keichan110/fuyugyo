@@ -272,6 +272,7 @@ function SummaryItem({
         thickness={3}
         sections={[{ value: metric.percent, color: 'accent.4' }]}
         rootColor="brand.0"
+        className={classes.ring}
         aria-hidden
       />
       <span className={classes.metricText}>
@@ -284,7 +285,9 @@ function SummaryItem({
             </>
           )}
         </span>
-        <span className={classes.metricValue}>{metric.value}</span>
+        <span className={classes.metricValue} data-attention={attention || undefined}>
+          {metric.value}
+        </span>
       </span>
     </span>
   );

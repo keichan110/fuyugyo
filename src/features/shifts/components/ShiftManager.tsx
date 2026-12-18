@@ -79,7 +79,7 @@ function ShiftManagerContent({ controller, myInstructorId }: ShiftManagerContent
   };
 
   return (
-    <Stack gap="md">
+    <Stack gap="md" className={classes.managerStack}>
       <Box className={classes.managerHeader}>
         <Title order={2} className={classes.managerTitle}>
           {getDepartmentAppearance(controller.departmentCode).label}のシフト管理
@@ -98,6 +98,7 @@ function ShiftManagerContent({ controller, myInstructorId }: ShiftManagerContent
               controller.changeActiveShiftType(value);
           }}
           className={classes.managerShiftType}
+          classNames={{ label: classes.managerShiftTypeLabel }}
         />
         {controller.formData.data && (
           <ShiftMonthNavigator

@@ -24,7 +24,7 @@ function ShiftManagePage() {
   const { department } = Route.useSearch();
   const navigate = Route.useNavigate();
   return (
-    <Container size="xl" py="md">
+    <Container size="xl" py={{ base: 0, sm: 'md' }}>
       {department ? (
         <ShiftManager key={department} departmentCode={department} />
       ) : (

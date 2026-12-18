@@ -53,15 +53,15 @@ test.describe('シフト管理（手動割当）', () => {
         expect(height).toBeLessThanOrEqual(48);
       }
 
-      // 一覧は内側でスクロールせず、初期表示で約10日が見える
+      // 一覧は内側でスクロールせず、下部ナビに隠れずに8日以上が初期表示で見える（375×667の実測は8日）
       const overflowY = await list.evaluate((element) => getComputedStyle(element).overflowY);
       expect(overflowY).toBe('visible');
-      const visibleCount = await rows.evaluateAll(
-        (elements) =>
-          elements.filter((element) => element.getBoundingClientRect().bottom <= window.innerHeight)
-            .length,
-      );
-      // 見出し（部門名＋「のシフト管理」）・勤務種別・月切替を含めた上部の後で、8行（実測）以上が見える
+      const visibleCount = await rows.evaluateAll((elements) => {
+        const navigationTop = document.querySelector('footer')?.getBoundingClientRect().top;
+        const bottom = navigationTop ?? window.innerHeight;
+        return elements.filter((element) => element.getBoundingClientRect().bottom <= bottom)
+          .length;
+      });
       expect(visibleCount).toBeGreaterThanOrEqual(8);
 
       // 見出しは部門名＋「のシフト管理」を全文表示し、その下で勤務種別・月切替が横一列に並ぶ

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { Box, Select, Stack, Text, Title } from '@mantine/core';
 
@@ -18,6 +18,7 @@ import { ShiftAnalysis } from './ShiftAnalysis';
 import { ShiftAssignmentForm } from './ShiftAssignmentForm';
 import { ShiftMonthNavigator } from './ShiftCalendarHeader';
 import type { ShiftDayAnalysisScope } from './ShiftDayAnalysis';
+import type { AnalysisPerson } from './ShiftDayPersonAnalysis';
 import { ShiftDayView, type ShiftDayTab } from './ShiftDayView';
 import classes from './ShiftManager.module.css';
 import { ShiftManagerCalendar } from './ShiftManagerCalendar';
@@ -36,6 +37,12 @@ type ShiftManagerProps = {
   onChangeDay: (date: string) => void;
   /** 日の画面から一覧へ戻る。 */
   onExitDay: () => void;
+  /** 候補者から人別分析を開いたときの履歴（URL の目印）が残っているか。 */
+  personEntryActive: boolean;
+  /** 人別分析の履歴を1件積む。 */
+  onPushPersonEntry: () => void;
+  /** 積んだ履歴を取り除いて、同じ日の配置へ戻る。 */
+  onPopPersonEntry: () => void;
 };
 
 /** シフト枠（日付 × 部門 × シフト種別）を月間シフト表で編集する管理コンポーネント。 */
@@ -46,12 +53,48 @@ export function ShiftManager({
   onOpenDay,
   onChangeDay,
   onExitDay,
+  personEntryActive,
+  onPushPersonEntry,
+  onPopPersonEntry,
 }: ShiftManagerProps) {
   const controller = useShiftManagerController(departmentCode, dayDate);
   const me = useMe();
   // 月や勤務種別の切り替えで中身が作り直されても、日の画面の状態は保つ
   const [dayTab, setDayTab] = useState<ShiftDayTab>('placement');
   const [analysisScope, setAnalysisScope] = useState<ShiftDayAnalysisScope>('month');
+  const [analysisPerson, setAnalysisPerson] = useState<AnalysisPerson | null>(null);
+  // 目印を自分で外す操作（取り除く・日の切替で置換）の間は、戻る操作と見なして配置へ戻さない
+  const leavingEntryRef = useRef(false);
+  const previousEntryActiveRef = useRef(personEntryActive);
+  useEffect(() => {
+    // ブラウザーの戻る操作で目印が消えたら、同じ日の配置へ戻す
+    if (previousEntryActiveRef.current && !personEntryActive && !leavingEntryRef.current) {
+      setDayTab('placement');
+    }
+    if (!personEntryActive) leavingEntryRef.current = false;
+    previousEntryActiveRef.current = personEntryActive;
+  }, [personEntryActive]);
+
+  /**
+   * 配置タブへ戻る。候補者から開いて積んだ履歴が残っていれば取り除き、
+   * 同じ日の画面が履歴に重複して残らないようにする。
+   */
+  const returnToPlacement = () => {
+    setDayTab('placement');
+    if (personEntryActive) {
+      leavingEntryRef.current = true;
+      onPopPersonEntry();
+    }
+  };
+  const changeDayTab = (tab: ShiftDayTab) => {
+    if (tab === 'placement') returnToPlacement();
+    else setDayTab(tab);
+  };
+  const selectAnalysisPerson = (person: AnalysisPerson) => {
+    setAnalysisPerson(person);
+    setAnalysisScope('person');
+    setDayTab('analysis');
+  };
 
   return (
     <ShiftManagerContent
@@ -61,14 +104,25 @@ export function ShiftManager({
       isMobile={isMobile}
       dayDate={dayDate}
       dayTab={dayTab}
-      onDayTabChange={setDayTab}
+      onDayTabChange={changeDayTab}
       analysisScope={analysisScope}
       onAnalysisScopeChange={setAnalysisScope}
+      analysisPerson={analysisPerson}
+      onSelectAnalysisPerson={selectAnalysisPerson}
+      onAnalyzeCandidate={(person) => {
+        selectAnalysisPerson(person);
+        if (!personEntryActive) onPushPersonEntry();
+      }}
+      onPersonStaged={returnToPlacement}
       onOpenDay={(date) => {
         setDayTab('placement');
         onOpenDay(date);
       }}
-      onChangeDay={onChangeDay}
+      onChangeDay={(date) => {
+        // 日が変わると履歴の目印は置換で消える。分析は開いたままにする
+        if (personEntryActive) leavingEntryRef.current = true;
+        onChangeDay(date);
+      }}
       onExitDay={onExitDay}
     />
   );
@@ -83,6 +137,10 @@ type ShiftManagerContentProps = {
   onDayTabChange: (tab: ShiftDayTab) => void;
   analysisScope: ShiftDayAnalysisScope;
   onAnalysisScopeChange: (scope: ShiftDayAnalysisScope) => void;
+  analysisPerson: AnalysisPerson | null;
+  onSelectAnalysisPerson: (person: AnalysisPerson) => void;
+  onAnalyzeCandidate: (person: AnalysisPerson) => void;
+  onPersonStaged: () => void;
   onOpenDay: (date: string) => void;
   onChangeDay: (date: string) => void;
   onExitDay: () => void;
@@ -98,6 +156,10 @@ function ShiftManagerContent({
   onDayTabChange,
   analysisScope,
   onAnalysisScopeChange,
+  analysisPerson,
+  onSelectAnalysisPerson,
+  onAnalyzeCandidate,
+  onPersonStaged,
   onOpenDay,
   onChangeDay,
   onExitDay,
@@ -169,6 +231,10 @@ function ShiftManagerContent({
           onTabChange={onDayTabChange}
           analysisScope={analysisScope}
           onAnalysisScopeChange={onAnalysisScopeChange}
+          analysisPerson={analysisPerson}
+          onSelectAnalysisPerson={onSelectAnalysisPerson}
+          onAnalyzeCandidate={onAnalyzeCandidate}
+          onPersonStaged={onPersonStaged}
           onSelectDay={changeDay}
           onExit={onExitDay}
         />

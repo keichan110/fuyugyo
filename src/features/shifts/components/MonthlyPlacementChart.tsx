@@ -21,7 +21,7 @@ type Props = {
   assignmentsByDay: DayAssignments;
   nameById: ReadonlyMap<string, string>;
   disabled: boolean;
-  /** 個人分析への入口。渡さないときは分析ボタンを出さない（モバイルの日の画面）。 */
+  /** 個人分析への入口。渡さないときは分析ボタンを出さない。スマホの日の画面では人ごとの行を押して開く。 */
   onSelectInstructor?: (person: { id: string; name: string }) => void;
   /** true のとき、人ごとの当月配置日数を横棒で先に示し、分布は開いて見る形にする（スマホの日の画面）。 */
   showPersonList?: boolean;
@@ -185,18 +185,40 @@ export function MonthlyPlacementChart(props: Props) {
             </Text>
           </Text>
           <ul className={dayClasses.personBars} aria-label="人ごとの当月配置日数">
-            {data.map((person) => (
-              <li key={person.id} className={dayClasses.personBar}>
-                <span className={dayClasses.personBarName}>{person.name}</span>
-                <span className={dayClasses.personBarTrack} aria-hidden>
-                  <span
-                    className={dayClasses.personBarFill}
-                    style={{ width: `${(person.total / maxTotal) * 100}%` }}
-                  />
-                </span>
-                <span className={dayClasses.personBarValue}>{person.total}日</span>
-              </li>
-            ))}
+            {data.map((person) => {
+              const content = (
+                <>
+                  <span className={dayClasses.personBarName}>{person.name}</span>
+                  <span className={dayClasses.personBarTrack} aria-hidden>
+                    <span
+                      className={dayClasses.personBarFill}
+                      style={{ width: `${(person.total / maxTotal) * 100}%` }}
+                    />
+                  </span>
+                  <span className={dayClasses.personBarValue}>{person.total}日</span>
+                </>
+              );
+              return (
+                <li
+                  key={person.id}
+                  className={onSelectInstructor ? undefined : dayClasses.personBar}
+                >
+                  {onSelectInstructor ? (
+                    <button
+                      type="button"
+                      className={`${dayClasses.personRowButton} ${dayClasses.personBar} ${dayClasses.personBarButton}`}
+                      aria-label={`${person.name}、${person.total}日。分析を表示`}
+                      disabled={props.disabled}
+                      onClick={() => onSelectInstructor({ id: person.id, name: person.name })}
+                    >
+                      {content}
+                    </button>
+                  ) : (
+                    content
+                  )}
+                </li>
+              );
+            })}
           </ul>
         </Box>
         <Accordion variant="default">

@@ -34,7 +34,8 @@ function ShiftManagePage() {
   });
   // 日の画面はスマホだけ。PC では URL に日付があっても月間カレンダーと割当パネルを使う
   // ルーターは検証前の未知のキーも search に残すため、日付は改めて検証してから使う
-  const dayDate = isMobile ? resolveShiftDayDate(parseShiftManagerSearch(search)) : undefined;
+  const parsedSearch = parseShiftManagerSearch(search);
+  const dayDate = isMobile ? resolveShiftDayDate(parsedSearch) : undefined;
   // 一覧から日の画面を開いたときだけ履歴を追加している。戻る操作で一覧へ戻れるかの判断に使う
   const openedFromListRef = useRef(false);
 
@@ -57,10 +58,19 @@ function ShiftManagePage() {
           onChangeDay={(date) => {
             void navigate({ search: { department, date }, replace: true });
           }}
+          personEntryActive={dayDate !== undefined && parsedSearch.analysis === 'person'}
+          onPushPersonEntry={() => {
+            if (dayDate)
+              void navigate({ search: { department, date: dayDate, analysis: 'person' } });
+          }}
+          onPopPersonEntry={() => {
+            router.history.back();
+          }}
           onExitDay={() => {
             if (openedFromListRef.current) {
               openedFromListRef.current = false;
-              router.history.back();
+              // 候補者から人別分析を開いていれば、その履歴の分も戻って一覧へ出る
+              router.history.go(parsedSearch.analysis === 'person' ? -2 : -1);
               return;
             }
             // URL を直接開いた場合は戻り先がないため、日付を除いた同じ部門の一覧を開く

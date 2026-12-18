@@ -492,7 +492,7 @@ type WorkloadMetricsProps = {
 };
 
 /** 現在案の勤務量と連続勤務を、数値中心のカードで表示する。 */
-function WorkloadMetrics({ summary, seasonRange, month }: WorkloadMetricsProps) {
+export function WorkloadMetrics({ summary, seasonRange, month }: WorkloadMetricsProps) {
   const unselected = summary.selectedDate === null;
   const metrics = [
     { label: '当月', value: `${summary.monthDays}日`, detail: `${Number(month.slice(5, 7))}月` },

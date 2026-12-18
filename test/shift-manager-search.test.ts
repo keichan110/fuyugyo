@@ -43,4 +43,16 @@ describe('シフト管理の部門入口', () => {
     expect(parseShiftManagerSearch({ date: '2026-12-03' })).toEqual({});
     expect(parseShiftManagerSearch({ department: 'unknown', date: '2026-12-03' })).toEqual({});
   });
+
+  it('候補者から人別分析を開いた履歴の目印は、有効な日付があるときだけ復元する', () => {
+    expect(
+      parseShiftManagerSearch({ department: 'ski', date: '2026-12-03', analysis: 'person' }),
+    ).toEqual({ department: 'ski', date: '2026-12-03', analysis: 'person' });
+    expect(parseShiftManagerSearch({ department: 'ski', analysis: 'person' })).toEqual({
+      department: 'ski',
+    });
+    expect(
+      parseShiftManagerSearch({ department: 'ski', date: '2026-12-03', analysis: 'other' }),
+    ).toEqual({ department: 'ski', date: '2026-12-03' });
+  });
 });

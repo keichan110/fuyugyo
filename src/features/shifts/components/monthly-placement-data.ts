@@ -41,3 +41,14 @@ export function monthlyPlacementDistribution(
   });
   return { bins, median };
 }
+
+/**
+ * 当月の勤務日のうち、指定日が何日目にあたるかを返す。
+ * 同日の複数枠は1日と数え、指定日に勤務がなければ null。
+ * @param workDates - 当月の勤務日（{@link composeInstructorMonthWork} のキーなど）
+ */
+export function monthWorkOrdinal(workDates: Iterable<string>, date: string): number | null {
+  const dates = new Set(workDates);
+  if (!dates.has(date)) return null;
+  return [...dates].filter((workDate) => workDate <= date).length;
+}

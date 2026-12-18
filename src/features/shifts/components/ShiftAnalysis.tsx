@@ -257,23 +257,16 @@ type SelectedSlotAnalysisProps = Pick<
   ShiftAnalysisProps,
   | 'days'
   | 'navigationDisabled'
+  | 'onChangeDate'
+  | 'onClearDate'
   | 'assignmentsByDay'
   | 'requiredByDay'
   | 'compositionByDay'
   | 'selectedDescription'
-> & {
-  selectedCell: SelectedCell;
-  review: AssignmentReviewDay | undefined;
-  /** 日付の移動・解除操作。省略すると、日の指定は呼び出し側に任せて操作欄を出さない。 */
-  onChangeDate?: ShiftAnalysisProps['onChangeDate'];
-  onClearDate?: ShiftAnalysisProps['onClearDate'];
-};
+> & { selectedCell: SelectedCell; review: AssignmentReviewDay | undefined };
 
-/**
- * 選択枠の現在案の充足と要確認事項を示す。
- * スマホの日の画面では日付の指定を週の操作に任せるため、日付操作欄を省いて使う。
- */
-export function SelectedSlotAnalysis({
+/** 選択枠の現在案の充足と要確認事項を示す。 */
+function SelectedSlotAnalysis({
   days,
   navigationDisabled,
   onChangeDate,
@@ -290,15 +283,13 @@ export function SelectedSlotAnalysis({
   const composition = compositionByDay?.get(selectedCell.date);
   return (
     <Stack gap="xs">
-      {onChangeDate && onClearDate && (
-        <AnalysisDateControls
-          date={selectedCell.date}
-          days={days}
-          disabled={navigationDisabled}
-          onChangeDate={onChangeDate}
-          onClearDate={onClearDate}
-        />
-      )}
+      <AnalysisDateControls
+        date={selectedCell.date}
+        days={days}
+        disabled={navigationDisabled}
+        onChangeDate={onChangeDate}
+        onClearDate={onClearDate}
+      />
       {review && review.issues.length > 0 && (
         <WarningAlert title="要確認">
           <AssignmentReviewIssues issues={review.issues} />

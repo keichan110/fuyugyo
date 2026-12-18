@@ -28,3 +28,30 @@ export function monthlyStaffingDistribution(
     count: counts.get(item.status) ?? 0,
   }));
 }
+
+/**
+ * スマホの月分析に出す「充足・不足・未設定」の日数と、不足の延べ人数を求める。
+ * 充足は必要人数を満たす日（過員を含む）で、開講予定なしの日はどれにも数えない。
+ */
+export function monthlyStaffingTiles(
+  days: readonly { required: number | null; assigned: number }[],
+) {
+  const distribution = monthlyStaffingDistribution(days);
+  const countOf = (status: string) =>
+    distribution.find((item) => item.status === status)?.count ?? 0;
+  // 不足の延べ人数は、必要人数に満たない日ごとの差を合計する
+  const shortfallHeadcount = days.reduce(
+    (sum, day) =>
+      day.required !== null && day.assigned < day.required
+        ? sum + day.required - day.assigned
+        : sum,
+    0,
+  );
+  return {
+    total: days.length,
+    filled: countOf('filled') + countOf('over'),
+    short: countOf('short'),
+    unset: countOf('unset'),
+    shortfallHeadcount,
+  };
+}

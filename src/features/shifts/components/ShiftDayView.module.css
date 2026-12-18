@@ -431,14 +431,6 @@
   background-color: var(--mantine-color-white);
 }
 
-/* 選択日の分析は、一つの白いカードにまとめる。 */
-.analysisCard {
-  padding: 14px;
-  border: 1px solid var(--day-line);
-  border-radius: 12px;
-  background-color: var(--mantine-color-white);
-}
-
 /* 未保存の変更は、配置・分析のどちらでも画面下に一行で出す。 */
 .unsavedBar {
   --button-height-xs: 40px;
@@ -459,4 +451,164 @@
   min-width: 0;
   white-space: nowrap;
   color: light-dark(var(--mantine-color-orange-9), var(--mantine-color-orange-4));
+}
+
+/* 月分析の充足・不足・未設定。3つの数値タイルを横に並べ、不足だけオレンジで示す。 */
+.staffingTiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.staffingTile {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--day-line);
+  border-radius: 12px;
+  background-color: var(--mantine-color-white);
+  line-height: 1.25;
+}
+
+.staffingTile[data-kind='short'] .staffingTileCount {
+  color: light-dark(var(--mantine-color-orange-8), var(--mantine-color-orange-4));
+}
+
+.staffingTileLabel,
+.staffingTileNote {
+  color: var(--mantine-color-dimmed);
+  font-size: var(--mantine-font-size-sm);
+}
+
+.staffingTileCount {
+  font-size: 24px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.staffingTileCount span {
+  margin-inline-start: 1px;
+  font-size: var(--mantine-font-size-md);
+}
+
+/* 人ごとの配置日数。名前・細い横棒・日数を一行に並べる。 */
+.personCard {
+  padding: 14px;
+  border: 1px solid var(--day-line);
+  border-radius: 12px;
+  background-color: var(--mantine-color-white);
+}
+
+.personCardTitle {
+  margin-bottom: 8px;
+  color: var(--mantine-color-brand-6);
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 700;
+}
+
+.personBars {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.personBar {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr) 36px;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+}
+
+.personBarName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--mantine-font-size-sm);
+}
+
+.personBarTrack {
+  display: block;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 4px;
+  background-color: light-dark(#ebe7de, var(--mantine-color-dark-5));
+}
+
+.personBarFill {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background-color: var(--mantine-color-accent-6);
+}
+
+.personBarValue {
+  font-size: var(--mantine-font-size-sm);
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 日の分析。要確認は黄色の帯、資格構成と配置済みは独立した白いカードにする。 */
+.reviewBand {
+  padding: 12px 14px;
+  border-radius: 12px;
+  color: light-dark(var(--mantine-color-yellow-9), var(--mantine-color-yellow-2));
+  background-color: light-dark(var(--mantine-color-yellow-0), var(--mantine-color-dark-6));
+}
+
+.reviewBandTitle {
+  margin-bottom: 4px;
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 700;
+}
+
+.slotCard {
+  padding: 14px;
+  border: 1px solid var(--day-line);
+  border-radius: 12px;
+  background-color: var(--mantine-color-white);
+}
+
+.slotCardHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.slotCardTitle {
+  margin-bottom: 6px;
+  color: var(--mantine-color-brand-6);
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 700;
+}
+
+.slotRows {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.slotRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 32px;
+}
+
+.slotRowValue {
+  font-variant-numeric: tabular-nums;
+}
+
+.slotRowNote {
+  color: var(--mantine-color-dimmed);
+  font-size: var(--mantine-font-size-sm);
 }

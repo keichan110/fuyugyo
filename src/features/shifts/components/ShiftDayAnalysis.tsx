@@ -1,15 +1,17 @@
 import { useMemo } from 'react';
 
-import { Box, SegmentedControl, Stack, Text } from '@mantine/core';
+import { SegmentedControl, Stack, Text } from '@mantine/core';
 
 import { getDepartmentAppearance } from '@/features/departments/appearance';
 
+import { composeInstructorMonthWork } from '../workload';
 import { buildAssignmentReview } from './assignment-review';
+import { monthWorkOrdinal } from './monthly-placement-data';
 import { MonthlyAssignmentReview } from './MonthlyAssignmentReview';
 import { MonthlyPlacementChart } from './MonthlyPlacementChart';
-import { MonthlyStaffingSummary } from './MonthlyStaffingSummary';
+import { MonthlyStaffingTiles } from './MonthlyStaffingTiles';
 import { cellKey } from './shift-manager-utils';
-import { SelectedSlotAnalysis } from './ShiftAnalysis';
+import { ShiftDaySlotSummary } from './ShiftDaySlotSummary';
 import classes from './ShiftDayView.module.css';
 import type { useShiftManagerController } from './useShiftManagerController';
 
@@ -33,7 +35,7 @@ function monthDayLabel(date: string): string {
 
 /**
  * スマホの日の画面の分析。範囲は「月全体」と「選択日」を手動で切り替え、
- * 日の移動や候補者の分析ボタンでは変えない。人ごとの配置日数と分布は出すが、個人別の分析（#540）は含めない。
+ * 日の移動や候補者の分析ボタンでは変えない。人ごとの配置日数は出すが、個人別の分析（#540）は含めない。
  */
 export function ShiftDayAnalysis({
   controller,
@@ -72,7 +74,39 @@ export function ShiftDayAnalysis({
   );
   const navigationDisabled = controller.autoAssignMode || controller.isAutoAssigning;
   const month = controller.month;
-  const selectedCell = { date, shiftTypeId: controller.activeShiftTypeId };
+  const assigned = controller.assignmentsByDay.get(date) ?? [];
+  // 「今月 N日目」は、当月の保存済み（全部門）と未保存の編集から同日を1日と数えて求める。月次データの取得前は出さない
+  const workOrdinalById = useMemo(() => {
+    if (controller.monthly.data === undefined || !date.startsWith(controller.month)) return null;
+    const ordinals = new Map<string, number>();
+    for (const person of controller.assignmentsByDay.get(date) ?? []) {
+      const workDates = composeInstructorMonthWork(
+        controller.detailedAssignments.saved,
+        controller.detailedAssignments.staged,
+        person.id,
+      ).keys();
+      const ordinal = monthWorkOrdinal(workDates, date);
+      if (ordinal !== null) ordinals.set(person.id, ordinal);
+    }
+    return ordinals;
+  }, [
+    controller.monthly.data,
+    controller.month,
+    controller.assignmentsByDay,
+    controller.detailedAssignments,
+    date,
+  ]);
+  // 人数不足の行に添える「配置/必要」
+  const staffingRatioByDate = useMemo(() => {
+    const ratios = new Map<string, string>();
+    for (const day of controller.days) {
+      const required = controller.requiredByDay?.get(day);
+      if (required != null) {
+        ratios.set(day, `${controller.assignmentsByDay.get(day)?.length ?? 0}/${required}`);
+      }
+    }
+    return ratios;
+  }, [controller.days, controller.requiredByDay, controller.assignmentsByDay]);
   const selectedDescription =
     controller.stagedCells.get(cellKey(date, controller.activeShiftTypeId))?.description ??
     controller.shiftByCell.get(cellKey(date, controller.activeShiftTypeId))?.description ??
@@ -106,7 +140,7 @@ export function ShiftDayAnalysis({
         </Text>
       ) : scope === 'month' ? (
         <Stack gap="md">
-          <MonthlyStaffingSummary
+          <MonthlyStaffingTiles
             days={controller.days}
             requiredByDay={controller.requiredByDay}
             assignmentsByDay={controller.assignmentsByDay}
@@ -128,6 +162,8 @@ export function ShiftDayAnalysis({
             }
             navigationDisabled={navigationDisabled}
             onSelectDate={onSelectReviewDate}
+            compact
+            staffingRatioByDate={staffingRatioByDate}
           />
           <MonthlyPlacementChart
             context={controller.autoAssignContext.data}
@@ -141,18 +177,15 @@ export function ShiftDayAnalysis({
           />
         </Stack>
       ) : (
-        <Box className={classes.analysisCard}>
-          <SelectedSlotAnalysis
-            days={controller.days}
-            navigationDisabled={navigationDisabled}
-            selectedCell={selectedCell}
-            review={review.find((day) => day.date === date)}
-            assignmentsByDay={controller.assignmentsByDay}
-            requiredByDay={controller.requiredByDay}
-            compositionByDay={controller.compositionByDay}
-            selectedDescription={selectedDescription}
-          />
-        </Box>
+        <ShiftDaySlotSummary
+          review={review.find((day) => day.date === date)}
+          assigned={assigned}
+          required={controller.requiredByDay?.get(date) ?? null}
+          requirementsReady={controller.requiredByDay !== null}
+          composition={controller.compositionByDay?.get(date)}
+          workOrdinalById={workOrdinalById}
+          description={selectedDescription}
+        />
       )}
     </Stack>
   );

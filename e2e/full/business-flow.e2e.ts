@@ -5,7 +5,12 @@ import {
 import { shiftListSchema } from '../../src/features/shifts/schema.ts';
 import { authStatePath } from '../fixtures/auth-state.ts';
 import { readBusinessShifts, resetBusinessData } from '../fixtures/business-data.ts';
-import { BUSINESS_DATE, BUSINESS_DATE_LABEL, BUSINESS_MONTH } from '../fixtures/business-date.ts';
+import {
+  BUSINESS_DATE,
+  BUSINESS_DATE_LABEL,
+  BUSINESS_MONTH,
+  businessDateOffset,
+} from '../fixtures/business-date.ts';
 import { blockExternalRequests } from '../fixtures/network.ts';
 import { expect, test } from '../fixtures/test.ts';
 import { E2E_LINKED_INSTRUCTOR_IDS } from '../fixtures/users.ts';
@@ -27,7 +32,7 @@ test(
     try {
       await blockExternalRequests(member);
       const memberPage = await member.newPage();
-      await memberPage.clock.setFixedTime(`${BUSINESS_DATE}T09:00:00+09:00`);
+      await memberPage.clock.setFixedTime(`${businessDateOffset(-1)}T09:00:00+09:00`);
       await page.clock.setFixedTime(`${BUSINESS_DATE}T09:00:00+09:00`);
 
       // 自社APIをモックせず、申告した状態とメモがD1に保存されることを確認する。

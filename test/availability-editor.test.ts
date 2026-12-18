@@ -58,10 +58,12 @@ describe('buildAvailabilityChanges', () => {
 
 describe('getDateEditability', () => {
   it.each([
-    ['2027-05-31', '2026-05-01', [], 'editable'],
-    ['2027-06-01', '2026-05-01', [], 'future'],
-    ['2026-05-10', '2026-05-01', [], 'editable'],
+    ['2026-08-31', '2026-05-01', [], 'editable'],
+    ['2026-09-01', '2026-05-01', [], 'future'],
+    ['2026-05-02', '2026-05-01', [], 'editable'],
+    ['2026-05-01', '2026-05-01', [], 'past'],
     ['2025-12-01', '2025-12-02', [], 'past'],
+    ['2025-12-02', '2025-12-02', ['2025-12-02'], 'locked'],
     ['2025-12-03', '2025-12-02', ['2025-12-03'], 'locked'],
     ['2025-12-03', '2025-12-02', [], 'editable'],
   ] as const)('%s を %s 時点で判定する', (date, today, lockedDates, expected) => {
@@ -110,9 +112,8 @@ describe('一括設定', () => {
       type: 'AVAILABLE',
       getCurrent: none,
     });
-    // 2026-11: 土 7,14,21,28 / 日 1,8,15,22,29 / 祝 3,23
+    // 2026-11: 土 7,14,21,28 / 日 1,8,15,22,29 / 祝 3,23。1日は当日以前のため除外。
     expect(plan.targetDates).toEqual([
-      '2026-11-01',
       '2026-11-03',
       '2026-11-07',
       '2026-11-08',
@@ -145,7 +146,7 @@ describe('一括設定', () => {
     expect(next.get('2026-11-21')).toEqual({ type: 'AVAILABLE', note: null });
   });
 
-  it('過去日・locked 日を理由別に除外し、staged を変化させない', () => {
+  it('当日以前・locked 日を理由別に除外し、staged を変化させない', () => {
     const plan = planBulkAvailability({
       ...base,
       today: '2026-11-10',

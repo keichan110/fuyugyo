@@ -1,5 +1,5 @@
 import { addDays, isJapaneseHoliday, weekdayIndex } from '@/features/shifts/view-utils';
-import { scheduleMaximumDate } from '@/lib/schedule-date-range';
+import { availabilityMaximumDate } from '@/lib/schedule-date-range';
 
 import type { Availability, UpdateMyAvailabilitiesInput } from './schema';
 
@@ -39,8 +39,9 @@ export function getDateEditability(
   lockedDates: ReadonlySet<string>,
 ): DateEditability {
   if (date < today) return 'past';
-  if (date > scheduleMaximumDate(today)) return 'future';
+  if (date > availabilityMaximumDate(today)) return 'future';
   if (lockedDates.has(date)) return 'locked';
+  if (date === today) return 'past';
   return 'editable';
 }
 

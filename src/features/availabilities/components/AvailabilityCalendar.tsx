@@ -19,7 +19,11 @@ import { UnsavedChangesBar } from '@/components/UnsavedChangesBar';
 import { MyAvailabilityRequests } from '@/features/availability-requests/components/MyAvailabilityRequests';
 import { useMyAvailabilityRequests } from '@/features/availability-requests/queries';
 import { addDays, addMonths, getCalendarDayColor, toMonth } from '@/features/shifts/view-utils';
-import { clampScheduleMonth, scheduleMaximumDate, scheduleToday } from '@/lib/schedule-date-range';
+import {
+  availabilityMaximumDate,
+  clampAvailabilityMonth,
+  scheduleToday,
+} from '@/lib/schedule-date-range';
 
 import {
   applyBulkAvailability,
@@ -39,7 +43,7 @@ import { AvailabilityDayModal } from './AvailabilityDayModal';
 /** 本人が月間カレンダー上で勤務可・要調整・勤務不可をまとめて申告する画面。 */
 export function AvailabilityCalendar({ initialMonth }: { initialMonth?: string }) {
   const [month, setMonth] = useState(() =>
-    clampScheduleMonth(initialMonth ?? scheduleToday().slice(0, 7), scheduleToday()),
+    clampAvailabilityMonth(initialMonth ?? scheduleToday().slice(0, 7), scheduleToday()),
   );
   const availabilityQuery = useMyAvailabilities(month);
   const requestsQuery = useMyAvailabilityRequests();
@@ -102,7 +106,7 @@ export function AvailabilityCalendar({ initialMonth }: { initialMonth?: string }
     setMonth(nextMonth);
   };
   const requestMonthChange = (requestedMonth: string) => {
-    const nextMonth = clampScheduleMonth(requestedMonth, scheduleToday());
+    const nextMonth = clampAvailabilityMonth(requestedMonth, scheduleToday());
     if (nextMonth === month) return;
     if (hasChanges) {
       setPendingMonth(nextMonth);
@@ -310,7 +314,7 @@ function AvailabilityMonthView({
   onOpenBulk: () => void;
 }) {
   const today = scheduleToday();
-  const maximumMonth = scheduleMaximumDate(today).slice(0, 7);
+  const maximumMonth = availabilityMaximumDate(today).slice(0, 7);
   // 可否表示と、公開済みシフト日の日付見出しへ重ねるロック表示を同じ MonthView のイベントとして合成する。
   const events = useMemo<ScheduleEventData<AvailabilityEventPayload>[]>(() => {
     const calendarEvents: ScheduleEventData<AvailabilityEventPayload>[] = [];
@@ -363,7 +367,7 @@ function AvailabilityMonthView({
             locale="ja"
             endYear={Number(maximumMonth.slice(0, 4))}
             getYearControlProps={(nextYear) => ({
-              disabled: `${nextYear}-${String(monthNumber).padStart(2, '0')}` > maximumMonth,
+              disabled: `${nextYear}-01` > maximumMonth,
             })}
             getMonthControlProps={(nextMonthIndex) => ({
               disabled: `${year}-${String(nextMonthIndex + 1).padStart(2, '0')}` > maximumMonth,
@@ -415,9 +419,9 @@ function AvailabilityMonthView({
             editability === 'locked'
               ? '割り当て済みのため変更できません'
               : editability === 'future'
-                ? '翌年の同じ月まで入力できます'
+                ? '3か月先の月末まで入力できます'
                 : editability === 'past'
-                  ? '過去日は編集できません'
+                  ? '当日以前は変更できません'
                   : undefined;
           const requested = requestedDates.has(date);
           const joins = requested ? getRequestedJoins(date, requestedDates) : undefined;

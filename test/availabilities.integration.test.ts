@@ -102,9 +102,10 @@ describe('PUT /api/availabilities/me', () => {
   });
 
   it.each([
-    ['2026-11-13', 200],
-    ['2027-11-30', 200],
-    ['2027-12-01', 400],
+    ['2026-11-13', 400],
+    ['2026-11-14', 200],
+    ['2027-02-28', 200],
+    ['2027-03-01', 400],
     ['9999-12-31', 400],
   ])('%s の更新は %i を返す', async (date, status) => {
     vi.useFakeTimers({ toFake: ['Date'] });
@@ -117,7 +118,7 @@ describe('PUT /api/availabilities/me', () => {
         method: 'PUT',
         ...authJsonRequest(token, {
           changes: [
-            { date: '2026-11-14', type: 'AVAILABLE' },
+            { date: '2026-11-15', type: 'AVAILABLE' },
             { date, type: 'AVOID' },
           ],
         }),
@@ -233,7 +234,9 @@ describe('PUT /api/availabilities/me', () => {
     ]);
   });
 
-  it('過去日と本人の割当済み日は拒否し、書き込みを残さない', async () => {
+  it('当日以前と本人の割当済み日は拒否し、書き込みを残さない', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-12T15:00:00Z'));
     const instructorId = await seedInstructor();
     const token = await seedToken({ role: 'MEMBER', instructorId: instructorId });
     const lockedDate = dateOffset(5);
@@ -243,7 +246,7 @@ describe('PUT /api/availabilities/me', () => {
       '/api/availabilities/me',
       {
         method: 'PUT',
-        ...authJsonRequest(token, { changes: [{ date: dateOffset(-1), type: 'AVOID' }] }),
+        ...authJsonRequest(token, { changes: [{ date: '2026-11-13', type: 'AVOID' }] }),
       },
       envWith({}),
     );
@@ -378,7 +381,7 @@ describe('PUT /api/availabilities/me', () => {
     }
   });
 
-  it('UTC 15時を境に日本時間の前日を過去日として拒否する', async () => {
+  it('UTC 15時を境にそれまで明日だった日を当日として拒否する', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-07-17T14:59:59.999Z'));
     const instructorId = await seedInstructor();
@@ -389,7 +392,7 @@ describe('PUT /api/availabilities/me', () => {
       {
         method: 'PUT',
         ...authJsonRequest(token, {
-          changes: [{ date: '2026-07-17', type: 'AVOID' }],
+          changes: [{ date: '2026-07-18', type: 'AVOID' }],
         }),
       },
       envWith({}),
@@ -402,7 +405,7 @@ describe('PUT /api/availabilities/me', () => {
       {
         method: 'PUT',
         ...authJsonRequest(token, {
-          changes: [{ date: '2026-07-17', type: 'UNAVAILABLE' }],
+          changes: [{ date: '2026-07-18', type: 'UNAVAILABLE' }],
         }),
       },
       envWith({}),
@@ -691,29 +694,45 @@ describe('GET /api/availabilities/status', () => {
     ]);
   });
 
-  it('日本時間の当日から終了日までを数え、0日の人も返す', async () => {
+  it('今日と明日が未入力なら明日だけを数え、明日を申告済みなら0日で返す', async () => {
     const token = await seedToken({ role: 'MANAGER' });
     const ski = await seedCertification('ski');
     const instructorId = await seedMember({}, [ski]);
-    await declare(instructorId, '2026-12-03');
-    await declare(instructorId, '2026-12-04');
+    const answeredId = await seedMember({}, [ski]);
+    await declare(answeredId, '2026-12-04');
 
     const body = await fetchStatus(token, '2026-12-01', '2026-12-04');
 
     expect(body).toMatchObject({
-      countFrom: '2026-12-03',
+      countFrom: '2026-12-04',
       to: '2026-12-04',
-      instructors: [{ instructorId, unansweredCount: 0, unansweredDates: [] }],
+      instructors: [
+        { instructorId, unansweredCount: 1, unansweredDates: ['2026-12-04'] },
+        { instructorId: answeredId, unansweredCount: 0, unansweredDates: [] },
+      ],
     });
   });
 
-  it('期間がすべて過去なら集計対象日なしを返す', async () => {
+  it('当日だけの期間は集計対象日なしを返す', async () => {
     const token = await seedToken({ role: 'MANAGER' });
     await seedMember({}, [await seedCertification('ski')]);
 
-    const body = await fetchStatus(token, '2026-12-01', '2026-12-02');
+    const body = await fetchStatus(token, '2026-12-03', '2026-12-03');
 
-    expect(body).toEqual({ countFrom: null, to: '2026-12-02', instructors: [] });
+    expect(body).toEqual({ countFrom: null, to: '2026-12-03', instructors: [] });
+  });
+
+  it('入力上限より先の既存回答も回答済みとして数える', async () => {
+    const token = await seedToken({ role: 'MANAGER' });
+    const instructorId = await seedMember({}, [await seedCertification('ski')]);
+    await declare(instructorId, '2027-04-01');
+
+    const body = await fetchStatus(token, '2027-04-01', '2027-04-01');
+
+    expect(body).toMatchObject({
+      countFrom: '2027-04-01',
+      instructors: [{ instructorId, unansweredCount: 0, unansweredDates: [] }],
+    });
   });
 
   it('有効ユーザーが紐づく場合だけ LINE 連携済みにする', async () => {

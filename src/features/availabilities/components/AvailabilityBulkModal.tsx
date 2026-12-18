@@ -68,7 +68,7 @@ function BulkForm({
   const excludedReasons = plan
     ? [
         plan.excluded.future > 0 ? `入力期間外 ${plan.excluded.future}` : null,
-        plan.excluded.past > 0 ? `過去日 ${plan.excluded.past}` : null,
+        plan.excluded.past > 0 ? `当日以前 ${plan.excluded.past}` : null,
         plan.excluded.locked > 0 ? `公開済みシフト ${plan.excluded.locked}` : null,
       ].filter((reason) => reason !== null)
     : [];

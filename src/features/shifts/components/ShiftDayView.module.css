@@ -1,0 +1,601 @@
+/*
+ * スマホ（48em 未満）の日の画面。アプリ枠を隠すため、ページ全体のスクロールで読み進める。
+ * 濃紺の全幅ヘッダーの下に、白い面（配置）か Warm White の地に白いカードを置く面（分析）が続く。
+ */
+.dayView {
+  --day-line: var(--app-color-card-border);
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+
+.dayView[data-tab='placement'] {
+  background-color: light-dark(var(--mantine-color-white), var(--mantine-color-body));
+}
+
+/* 全幅の Deep Teal ヘッダー。戻る操作を左、部門・勤務種別を中央に置く。 */
+.dayHeader {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  min-height: 56px;
+  padding: env(safe-area-inset-top, 0px) 6px 0;
+  color: var(--app-color-warm-white);
+  background-color: var(--mantine-color-brand-6);
+}
+
+/* 暗い面では主色のフォーカスリングが見えないため、Warm White にする。 */
+.dayHeader :focus-visible {
+  outline: 2px solid var(--app-color-warm-white);
+  outline-offset: 2px;
+}
+
+.dayHeader .backButton {
+  --button-height: 44px;
+  --button-padding-x: 6px;
+  --button-hover: color-mix(in srgb, var(--app-color-warm-white) 14%, transparent);
+  justify-self: start;
+  color: var(--app-color-warm-white);
+  min-width: 44px;
+  font-size: var(--mantine-font-size-md);
+}
+
+/* 部門と勤務種別を表示し、勤務種別の選択操作を保つ。 */
+.contextRow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  line-height: 1.3;
+  min-width: 0;
+  padding-block: 6px;
+  font-weight: 700;
+}
+
+.contextRow input.contextInput {
+  min-height: 26px;
+  height: 26px;
+  padding-inline: 0 14px;
+  color: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.3;
+  cursor: pointer;
+}
+
+.contextRow .contextChevron {
+  color: inherit;
+}
+
+/* 日付の週。両端に週送りを置き、日付は7等分する。通常日は枠を持たず、選択日だけ濃紺で示す。 */
+.week {
+  display: grid;
+  grid-template-columns: 28px repeat(7, minmax(0, 1fr)) 28px;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 4px 6px;
+  background-color: light-dark(var(--mantine-color-white), var(--mantine-color-body));
+}
+
+.weekNav {
+  align-self: center;
+  width: 28px;
+  height: 44px;
+  color: var(--mantine-color-brand-4);
+}
+
+.weekDay {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 56px;
+  padding: 4px 0;
+  border-radius: 10px;
+  line-height: 1.2;
+}
+
+.weekDay[data-selected] {
+  color: var(--app-color-warm-white);
+  background-color: var(--mantine-color-brand-6);
+}
+
+.weekDay[data-outside] {
+  opacity: 0.7;
+}
+
+.weekDay:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.weekDayLabel {
+  font-size: 12px;
+}
+
+.weekDayNumber {
+  font-size: 19px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 選択日は濃紺の地に載るため、曜日の色分けをやめて Warm White にそろえる。 */
+.weekDay[data-selected] .weekDayLabel,
+.weekDay[data-selected] .weekDayNumber {
+  color: var(--app-color-warm-white);
+}
+
+/* 充足の短い下線。充足はミント、不足はオレンジ。月次データが未取得の日は出さない。 */
+.weekDayBar {
+  width: 20px;
+  height: 4px;
+  border-radius: 2px;
+  background-color: transparent;
+}
+
+.weekDay[data-tone='FILLED'] .weekDayBar {
+  background-color: var(--mantine-color-accent-6);
+}
+
+.weekDay[data-tone='SHORT'] .weekDayBar {
+  background-color: var(--mantine-color-orange-5);
+}
+
+/* 配置｜分析。罫線の上に、選択中だけ濃紺の太い下線を引く。 */
+.tabsList {
+  flex-wrap: nowrap;
+  border-block: 1px solid var(--day-line);
+  background-color: light-dark(var(--mantine-color-white), var(--mantine-color-body));
+}
+
+.tabsList::before {
+  display: none;
+}
+
+.tab {
+  height: 46px;
+  color: var(--mantine-color-dimmed);
+  font-size: var(--mantine-font-size-md);
+  border-bottom: 3px solid transparent;
+  margin-bottom: -1px;
+}
+
+.tab[data-active] {
+  color: var(--mantine-color-brand-6);
+  font-weight: 700;
+  border-bottom-color: var(--mantine-color-brand-6);
+}
+
+.statusMessage {
+  padding: 8px 14px;
+}
+
+/* 必要人数・充足・公開を一行に収める。 */
+.summaryRow {
+  min-height: 56px;
+  padding: 6px 14px;
+}
+
+.requiredLabel {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 3px;
+  min-width: 44px;
+  min-height: 44px;
+  color: var(--mantine-color-brand-4);
+  font-size: var(--mantine-font-size-sm);
+}
+
+/* 必要人数は常時見える大きい −/+ で増減する。直接入力もできる。 */
+.stepper {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  height: 44px;
+  border: 1px solid var(--day-line);
+  border-radius: 10px;
+  background-color: var(--mantine-color-white);
+  overflow: hidden;
+}
+
+.stepperButton {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 100%;
+  border-radius: 0;
+  color: var(--mantine-color-brand-6);
+}
+
+.stepperButton:disabled {
+  color: var(--mantine-color-gray-5);
+  background-color: transparent;
+}
+
+.stepperInput {
+  width: 36px;
+}
+
+.stepperInput input:disabled {
+  background-color: transparent;
+  opacity: 1;
+  color: var(--mantine-color-dimmed);
+  -webkit-text-fill-color: var(--mantine-color-dimmed);
+}
+
+.stepperInput input {
+  height: 42px;
+  min-height: 42px;
+  padding: 0;
+  color: var(--mantine-color-text);
+  font-size: 19px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.staffingCount {
+  flex: 0 0 auto;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background-color: light-dark(var(--mantine-color-gray-1), var(--mantine-color-dark-6));
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+}
+
+.staffingCount[data-tone='SHORT'] {
+  color: light-dark(var(--mantine-color-orange-9), var(--mantine-color-orange-4));
+  background-color: light-dark(var(--mantine-color-orange-1), var(--mantine-color-orange-9));
+}
+
+.staffingCount[data-tone='FILLED'] {
+  color: light-dark(var(--mantine-color-accent-9), var(--mantine-color-accent-3));
+  background-color: light-dark(var(--mantine-color-accent-1), var(--mantine-color-accent-9));
+}
+
+.publicationSlot {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  justify-content: flex-end;
+  color: var(--mantine-color-dimmed);
+}
+
+/* 検索と並べ替えを一行に置く。 */
+.controlsRow {
+  padding: 4px 14px 10px;
+}
+
+.searchInput {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.sortSelect {
+  flex: 0 0 128px;
+  width: 128px;
+}
+
+.searchInput input,
+.sortSelect input {
+  height: 44px;
+  min-height: 44px;
+  border-color: var(--day-line);
+  border-radius: 10px;
+  background-color: var(--mantine-color-white);
+}
+
+.searchInput input {
+  padding-inline-start: 38px;
+}
+
+.searchIcon {
+  color: var(--mantine-color-dimmed);
+}
+
+/* 区分見出しは淡い面で区切る。候補者の行は薄い罫線だけで全幅に並べる。 */
+.groupHeader {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  background-color: light-dark(var(--app-color-warm-white), var(--mantine-color-dark-6));
+}
+
+.groupHeader[data-type='AVAILABLE'] {
+  color: light-dark(var(--mantine-color-accent-9), var(--mantine-color-accent-3));
+  background-color: light-dark(var(--mantine-color-accent-0), var(--mantine-color-dark-6));
+}
+
+.groupHeader h3,
+.groupHeader h4 {
+  margin: 0;
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 700;
+}
+
+.candidateList {
+  display: flex;
+  flex-direction: column;
+}
+
+/* 候補者は約46pxの一行。分析は44px角のアイコンボタンにして押し間違いを防ぐ。 */
+.candidateRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  min-height: 46px;
+  padding-inline-end: 8px;
+  border-bottom: 1px solid var(--day-line);
+}
+
+.candidateRow:has(.touchIcon) {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
+.candidateRow:has([data-checked]) {
+  background-color: light-dark(var(--mantine-color-brand-0), var(--mantine-color-dark-5));
+}
+
+.candidateCard {
+  height: 46px;
+  padding: 0 4px 0 14px;
+  border: 0;
+  border-radius: 0;
+  background-color: transparent;
+}
+
+.candidateCard:disabled {
+  color: var(--mantine-color-text);
+  cursor: not-allowed;
+}
+
+.candidateName {
+  font-size: 16px;
+}
+
+.touchIcon {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 44px;
+  color: var(--mantine-color-dimmed);
+}
+
+.analysisButton {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  color: var(--mantine-color-dimmed);
+}
+
+.noteField {
+  padding: 12px 14px 16px;
+}
+
+.collapsedGroup {
+  border-bottom: 1px solid var(--day-line);
+}
+
+.collapsedContent {
+  padding: 0;
+}
+
+.collapsedContent > div {
+  padding: 0;
+}
+
+/* 分析の面。Warm White の地に、控えめな罫線の白いカードを置く。 */
+.analysisPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 14px 16px;
+  min-height: 0;
+}
+
+.analysisPanel :global(.mantine-SegmentedControl-root) {
+  border-radius: 12px;
+  background-color: light-dark(#ebe7de, var(--mantine-color-dark-6));
+}
+
+.analysisPanel :global(.mantine-SegmentedControl-indicator) {
+  border-radius: 10px;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 12%);
+}
+
+.analysisPanel :global(.mantine-SegmentedControl-label) {
+  font-size: var(--mantine-font-size-md);
+}
+
+.analysisPanel :global(.mantine-SegmentedControl-label[data-active]) {
+  color: var(--mantine-color-brand-6);
+  font-weight: 700;
+}
+
+.analysisPanel :global(.mantine-Card-root),
+.analysisPanel :global(.mantine-Paper-root) {
+  border-color: var(--day-line);
+  border-radius: 12px;
+  background-color: var(--mantine-color-white);
+}
+
+/* 未保存の変更は、配置・分析のどちらでも画面下に一行で出す。 */
+.unsavedBar {
+  --button-height-xs: 40px;
+  --button-height-sm: 40px;
+  --button-padding-x-xs: 12px;
+  --button-padding-x-sm: 12px;
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  margin-top: auto;
+  padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--day-line);
+  background-color: light-dark(var(--mantine-color-white), var(--mantine-color-body));
+}
+
+.unsavedCount {
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  color: light-dark(var(--mantine-color-orange-9), var(--mantine-color-orange-4));
+}
+
+/* 月分析の充足・不足・未設定。3つの数値タイルを横に並べ、不足だけオレンジで示す。 */
+.staffingTiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.staffingTile {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--day-line);
+  border-radius: 12px;
+  background-color: var(--mantine-color-white);
+  line-height: 1.25;
+}
+
+.staffingTile[data-kind='short'] .staffingTileCount {
+  color: light-dark(var(--mantine-color-orange-8), var(--mantine-color-orange-4));
+}
+
+.staffingTileLabel,
+.staffingTileNote {
+  color: var(--mantine-color-dimmed);
+  font-size: var(--mantine-font-size-sm);
+}
+
+.staffingTileCount {
+  font-size: 24px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.staffingTileCount span {
+  margin-inline-start: 1px;
+  font-size: var(--mantine-font-size-md);
+}
+
+/* 人ごとの配置日数。名前・細い横棒・日数を一行に並べる。 */
+.personCard {
+  padding: 14px;
+  border: 1px solid var(--day-line);
+  border-radius: 12px;
+  background-color: var(--mantine-color-white);
+}
+
+.personCardTitle {
+  margin-bottom: 8px;
+  color: var(--mantine-color-brand-6);
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 700;
+}
+
+.personBars {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.personBar {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr) 36px;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+}
+
+.personBarName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--mantine-font-size-sm);
+}
+
+.personBarTrack {
+  display: block;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 4px;
+  background-color: light-dark(#ebe7de, var(--mantine-color-dark-5));
+}
+
+.personBarFill {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background-color: var(--mantine-color-accent-6);
+}
+
+.personBarValue {
+  font-size: var(--mantine-font-size-sm);
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 日の分析。要確認は黄色の帯、資格構成と配置済みは独立した白いカードにする。 */
+.reviewBand {
+  padding: 12px 14px;
+  border-radius: 12px;
+  color: light-dark(var(--mantine-color-yellow-9), var(--mantine-color-yellow-2));
+  background-color: light-dark(var(--mantine-color-yellow-0), var(--mantine-color-dark-6));
+}
+
+.reviewBandTitle {
+  margin-bottom: 4px;
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 700;
+}
+
+.slotCard {
+  padding: 14px;
+  border: 1px solid var(--day-line);
+  border-radius: 12px;
+  background-color: var(--mantine-color-white);
+}
+
+.slotCardHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.slotCardTitle {
+  margin-bottom: 6px;
+  color: var(--mantine-color-brand-6);
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 700;
+}
+
+.slotRows {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.slotRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 32px;
+}
+
+.slotRowValue {
+  font-variant-numeric: tabular-nums;
+}
+
+.slotRowNote {
+  color: var(--mantine-color-dimmed);
+  font-size: var(--mantine-font-size-sm);
+}

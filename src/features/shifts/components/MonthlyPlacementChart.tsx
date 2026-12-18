@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 
 import { BarChart } from '@mantine/charts';
-import { Box, Group, ScrollArea, Stack, Text } from '@mantine/core';
+import { Accordion, Box, Group, ScrollArea, Stack, Text } from '@mantine/core';
 
 import { AppButton } from '@/components/AppButton';
 
@@ -10,6 +10,7 @@ import type { DetailedCellAssignment } from '../workload';
 import type { DayAssignments } from './calendar-events';
 import { candidatePeople } from './candidate-people';
 import { monthlyPlacementData, monthlyPlacementDistribution } from './monthly-placement-data';
+import dayClasses from './ShiftDayView.module.css';
 import classes from './ShiftManager.module.css';
 
 type Props = {
@@ -20,7 +21,10 @@ type Props = {
   assignmentsByDay: DayAssignments;
   nameById: ReadonlyMap<string, string>;
   disabled: boolean;
-  onSelectInstructor: (person: { id: string; name: string }) => void;
+  /** 個人分析への入口。渡さないときは分析ボタンを出さない（モバイルの日の画面）。 */
+  onSelectInstructor?: (person: { id: string; name: string }) => void;
+  /** true のとき、人ごとの当月配置日数を横棒で先に示し、分布は開いて見る形にする（スマホの日の画面）。 */
+  showPersonList?: boolean;
 };
 
 /** 表示枠の候補者・配置者の勤務日数分布を示し、該当メンバーから個人分析へつなぐ。 */
@@ -49,6 +53,7 @@ export function MonthlyPlacementChart(props: Props) {
     props.nameById,
   ]);
   const { bins, median } = monthlyPlacementDistribution(data);
+  const { onSelectInstructor } = props;
   const selectedBin = bins.find((bin) => bin.days === selectedDays);
   if (!props.context)
     return (
@@ -62,16 +67,18 @@ export function MonthlyPlacementChart(props: Props) {
         比較対象の候補者・配置者はいません。
       </Text>
     );
-  return (
-    <Stack gap="sm" mt="lg">
-      <Group justify="space-between">
-        <Text size="sm" fw={600}>
-          当月勤務日数の分布
-        </Text>
-        <Text size="sm">
-          対象 {data.length}名 ／ 中央値 {median}日
-        </Text>
-      </Group>
+  const summary = (
+    <Group justify="space-between">
+      <Text size="sm" fw={600}>
+        当月勤務日数の分布
+      </Text>
+      <Text size="sm">
+        対象 {data.length}名 ／ 中央値 {median}日
+      </Text>
+    </Group>
+  );
+  const distribution = (
+    <>
       <Text size="xs" c="dimmed">
         全部門・全種別 ／ 同日1日
       </Text>
@@ -143,15 +150,17 @@ export function MonthlyPlacementChart(props: Props) {
             {selectedBin?.members.map((person) => (
               <Group key={person.id} gap="xs" wrap="nowrap">
                 <Text size="sm">{person.name}</Text>
-                <AppButton
-                  intent="secondary"
-                  size="compact-xs"
-                  aria-label={`${person.name}の分析を表示`}
-                  disabled={props.disabled}
-                  onClick={() => props.onSelectInstructor({ id: person.id, name: person.name })}
-                >
-                  分析
-                </AppButton>
+                {onSelectInstructor && (
+                  <AppButton
+                    intent="secondary"
+                    size="compact-xs"
+                    aria-label={`${person.name}の分析を表示`}
+                    disabled={props.disabled}
+                    onClick={() => onSelectInstructor({ id: person.id, name: person.name })}
+                  >
+                    分析
+                  </AppButton>
+                )}
               </Group>
             ))}
           </Stack>
@@ -162,6 +171,53 @@ export function MonthlyPlacementChart(props: Props) {
           )}
         </Stack>
       )}
+    </>
+  );
+  if (props.showPersonList) {
+    const maxTotal = Math.max(1, ...data.map((person) => person.total));
+    return (
+      <Stack gap="sm">
+        <Box className={dayClasses.personCard}>
+          <Text className={dayClasses.personCardTitle}>
+            人ごとの配置日数
+            <Text component="span" size="xs" c="dimmed" ml={6}>
+              全部門・全種別 ／ 同日1日
+            </Text>
+          </Text>
+          <ul className={dayClasses.personBars} aria-label="人ごとの当月配置日数">
+            {data.map((person) => (
+              <li key={person.id} className={dayClasses.personBar}>
+                <span className={dayClasses.personBarName}>{person.name}</span>
+                <span className={dayClasses.personBarTrack} aria-hidden>
+                  <span
+                    className={dayClasses.personBarFill}
+                    style={{ width: `${(person.total / maxTotal) * 100}%` }}
+                  />
+                </span>
+                <span className={dayClasses.personBarValue}>{person.total}日</span>
+              </li>
+            ))}
+          </ul>
+        </Box>
+        <Accordion variant="default">
+          <Accordion.Item value="distribution">
+            <Accordion.Control>
+              <Text size="sm" fw={600}>
+                当月勤務日数の分布（中央値 {median}日）
+              </Text>
+            </Accordion.Control>
+            <Accordion.Panel>
+              <Stack gap="sm">{distribution}</Stack>
+            </Accordion.Panel>
+          </Accordion.Item>
+        </Accordion>
+      </Stack>
+    );
+  }
+  return (
+    <Stack gap="sm" mt="lg">
+      {summary}
+      {distribution}
     </Stack>
   );
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useBlocker } from '@tanstack/react-router';
 
@@ -20,6 +20,7 @@ import {
   useUpsertAssignments,
 } from '../queries';
 import type { ShiftViewItem } from '../schema';
+import { isSameShiftManagerWorkspace } from '../shift-day-view';
 import { summarizeStaffing } from '../staffing';
 import { toMonth } from '../view-utils';
 import { countCurrentMonthWorkDays, type DetailedCellAssignment } from '../workload';
@@ -64,10 +65,13 @@ import {
  */
 const autoAssignSolver: AutoAssignSolver = createWorkerSolver();
 
-/** ShiftManager の編集状態、データ取得、副作用、操作ハンドラーをまとめて提供する。 */
-export function useShiftManagerController(departmentCode: DepartmentCode) {
+/**
+ * ShiftManager の編集状態、データ取得、副作用、操作ハンドラーをまとめて提供する。
+ * `dayDate` はスマホの日の画面で開いている日。指定があれば初期の表示月と選択日をその日に揃える。
+ */
+export function useShiftManagerController(departmentCode: DepartmentCode, dayDate?: string) {
   const today = scheduleToday();
-  const [month, setMonth] = useState(() => toMonth(today));
+  const [month, setMonth] = useState(() => toMonth(dayDate ?? today));
   const [selectedCell, setSelectedCell] = useState<SelectedCell | null>(null);
   const [assignmentPanelOpened, setAssignmentPanelOpened] = useState(false);
   const [stagedCells, setStagedCells] = useState<Map<string, StagedCell>>(new Map());
@@ -114,7 +118,8 @@ export function useShiftManagerController(departmentCode: DepartmentCode) {
     [stagedCells, stagedRequirements],
   );
   const blocker = useBlocker({
-    shouldBlockFn: () => isDirty,
+    // 同じ部門のシフト管理内の移動（一覧と日の画面の往復・日の切り替え）では未保存の変更を保持する
+    shouldBlockFn: ({ current, next }) => isDirty && !isSameShiftManagerWorkspace(current, next),
     enableBeforeUnload: () => isDirty,
     withResolver: true,
   });
@@ -170,10 +175,24 @@ export function useShiftManagerController(departmentCode: DepartmentCode) {
     });
   }, [days, formData.data]);
 
+  // 月をまたぐ日の移動で、URL の更新が反映されるまでの対象日。反映前の URL との食い違いを無視するために持つ。
+  const pendingDayRef = useRef<string | null>(null);
+  const requestedDayRef = useRef<string | null>(null);
+
   const applyNavigation = useCallback(
     (nav: PendingNavigation) => {
-      if (nav.type === 'month') setMonth(nav.nextMonth);
-      else {
+      const selectedDate = nav.type === 'month' ? nav.selectedDate : undefined;
+      if (nav.type === 'month') {
+        setMonth(nav.nextMonth);
+        if (selectedDate) {
+          pendingDayRef.current = selectedDate;
+          setSelectedCell((current) => ({
+            date: selectedDate,
+            shiftTypeId: current?.shiftTypeId ?? '',
+          }));
+        }
+        nav.onApplied?.();
+      } else {
         setSelectedCell((current) => ({
           date: current?.date ?? days[0] ?? scheduleToday(),
           shiftTypeId: nav.nextShiftTypeId,
@@ -183,7 +202,7 @@ export function useShiftManagerController(departmentCode: DepartmentCode) {
       setStagedRequirements(new Map());
       setShortageByCell(new Map());
       setAutoAssignMetrics(null);
-      setAssignmentPanelOpened(false);
+      setAssignmentPanelOpened(selectedDate !== undefined);
       // 日付選択は表示中の部門・種別・月が前提なので、切り替えたら終了する
       setAutoAssignMode(false);
     },
@@ -206,6 +225,26 @@ export function useShiftManagerController(departmentCode: DepartmentCode) {
     },
     [applyNavigation, isDirty, isAutoAssigning, month],
   );
+
+  // URL の日（スマホの日の画面）を選択状態へ反映する。同じ月なら選択日を揃え、別の月なら
+  // 既存の確認経路で月ごと切り替える（ブラウザの戻る・進むで別の月の日へ移ったとき）。
+  useEffect(() => {
+    if (!dayDate) return;
+    if (pendingDayRef.current === dayDate) pendingDayRef.current = null;
+    if (toMonth(dayDate) === month) {
+      setSelectedCell((current) =>
+        current?.date === dayDate
+          ? current
+          : { date: dayDate, shiftTypeId: current?.shiftTypeId ?? '' },
+      );
+      setAssignmentPanelOpened(true);
+      return;
+    }
+    // 自分で月を切り替えた直後や、確認で取り消した日は繰り返し要求しない
+    if (pendingDayRef.current !== null || requestedDayRef.current === dayDate) return;
+    requestedDayRef.current = dayDate;
+    requestNavigation({ type: 'month', nextMonth: toMonth(dayDate), selectedDate: dayDate });
+  }, [dayDate, month, requestNavigation]);
 
   const confirmNavigation = () => {
     if (blocker.status === 'blocked') blocker.proceed?.();

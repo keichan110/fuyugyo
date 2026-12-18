@@ -1,0 +1,99 @@
+import type { DepartmentCode } from '@/features/departments/schema';
+import { addDays } from '@/lib/date';
+import { scheduleMaximumDate, scheduleToday } from '@/lib/schedule-date-range';
+
+import { parseShiftManagerSearch, type ShiftManagerSearch } from './manager-search';
+import { toMonth, weekdayIndex } from './view-utils';
+
+/** スマホ（48em 未満）だけで日の画面を使うためのメディアクエリ。CSS の `width < 48em` と揃える。 */
+export const SHIFT_DAY_VIEWPORT_QUERY = '(width < 48em)';
+
+/** シフト管理の画面パス。 */
+const SHIFT_MANAGE_PATH = '/shifts/manage';
+
+/** 入力上限（翌年同月末）の月以前で、シフトを扱える日か。 */
+export function isDayInSchedule(date: string, today: string = scheduleToday()): boolean {
+  return toMonth(date) <= toMonth(scheduleMaximumDate(today));
+}
+
+/**
+ * URL の search から、日の画面で開く日を決める。
+ * 部門が未選択、または扱える期間を超える日は日の画面の対象にしない。
+ */
+export function resolveShiftDayDate(
+  search: ShiftManagerSearch,
+  today: string = scheduleToday(),
+): string | undefined {
+  if (!search.department || !search.date) return undefined;
+  return isDayInSchedule(search.date, today) ? search.date : undefined;
+}
+
+/** 現在地がシフト管理の日の画面（日付つき）を指すか。アプリ枠を隠す判定に使う。 */
+export function isShiftDayLocation(pathname: string, search: Record<string, unknown>): boolean {
+  const normalized = pathname.length > 1 ? pathname.replace(/\/$/, '') : pathname;
+  return (
+    normalized === SHIFT_MANAGE_PATH &&
+    resolveShiftDayDate(parseShiftManagerSearch(search)) !== undefined
+  );
+}
+
+/**
+ * 現在地がシフト管理の一覧（部門を選択済みで、日の画面は開いていない）なら、その部門を返す。
+ * スマホのアプリヘッダーにロゴと並べて部門名を出す判定に使う。
+ */
+export function shiftListDepartment(
+  pathname: string,
+  search: Record<string, unknown>,
+): DepartmentCode | undefined {
+  const normalized = pathname.length > 1 ? pathname.replace(/\/$/, '') : pathname;
+  if (normalized !== SHIFT_MANAGE_PATH) return undefined;
+  const parsed = parseShiftManagerSearch(search);
+  return resolveShiftDayDate(parsed) === undefined ? parsed.department : undefined;
+}
+
+/**
+ * 2つの現在地が、同じ部門のシフト管理（日の画面と一覧の行き来を含む）かどうか。
+ * 同じ作業の中での移動では、未保存の変更を破棄しないため確認を出さない。
+ */
+export function isSameShiftManagerWorkspace(
+  current: { pathname: string; search: unknown },
+  next: { pathname: string; search: unknown },
+): boolean {
+  const departmentOf = (location: { pathname: string; search: unknown }) => {
+    const pathname =
+      location.pathname.length > 1 ? location.pathname.replace(/\/$/, '') : location.pathname;
+    if (pathname !== SHIFT_MANAGE_PATH) return undefined;
+    if (typeof location.search !== 'object' || location.search === null) return undefined;
+    return parseShiftManagerSearch(Object.fromEntries(Object.entries(location.search))).department;
+  };
+  const currentDepartment = departmentOf(current);
+  return currentDepartment !== undefined && currentDepartment === departmentOf(next);
+}
+
+/** 指定日を含む月曜始まりの7日間を返す。 */
+export function weekDatesOf(date: string): string[] {
+  const offsetFromMonday = (weekdayIndex(date) + 6) % 7;
+  const monday = addDays(date, -offsetFromMonday);
+  return Array.from({ length: 7 }, (_, index) => addDays(monday, index));
+}
+
+/** 週送り。曜日を維持するため、前後の週の同じ曜日（±7日）を返す。 */
+export function shiftWeek(date: string, direction: -1 | 1): string {
+  return addDays(date, direction * 7);
+}
+
+/** 週の日付ボタンの充足表示。FILLED=ミント、SHORT=オレンジ、NEUTRAL=中立。 */
+export type DayTone = 'FILLED' | 'SHORT' | 'NEUTRAL';
+
+/**
+ * 必要人数と配置数から週の日付ボタンの色を決める。
+ * 月次データが未取得（undefined）・必要人数が未設定・開講予定なしで配置なしの日は中立にする。
+ */
+export function dayTone(
+  required: number | null | undefined,
+  assigned: number | undefined,
+): DayTone {
+  if (required === null || required === undefined || assigned === undefined) return 'NEUTRAL';
+  if (required === 0 && assigned === 0) return 'NEUTRAL';
+  return assigned < required ? 'SHORT' : 'FILLED';
+}

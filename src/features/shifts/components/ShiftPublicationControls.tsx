@@ -39,8 +39,11 @@ type Props = PublicationScopeProps;
 
 type MonthDraft = { through: string | null; saved: ReadonlyMap<string, ShiftViewItem> };
 
-/** 選択枠の公開トグルを表示する。 */
-export function ShiftPublicationControls(props: Props & { date: string }) {
+/**
+ * 選択枠の公開トグルを表示する。
+ * `compact` はスマホの日の画面向けで、補足文を省いてスイッチだけを一行に収める。
+ */
+export function ShiftPublicationControls(props: Props & { date: string; compact?: boolean }) {
   return <SinglePublicationControl {...props} />;
 }
 
@@ -332,7 +335,8 @@ function SinglePublicationControl({
   stagedCells,
   stagedRequirements,
   disabled,
-}: Props & { date: string }) {
+  compact = false,
+}: Props & { date: string; compact?: boolean }) {
   const [confirmation, setConfirmation] = useState<PublishShiftsInput | null>(null);
   const publication = usePublishShifts();
   const shift = shiftByCell.get(cellKey(date, shiftTypeId));
@@ -366,12 +370,15 @@ function SinglePublicationControl({
           disabled={disabled || hasUnsaved || publication.isPending}
           onChange={open}
           aria-label="この枠をメンバーに公開"
+          title={compact && hasUnsaved ? '公開するには先に保存してください' : undefined}
         />
-        <Text size="xs" c="dimmed">
-          {published ? '確定・編集ロック中' : 'メンバーには非表示'}
-        </Text>
+        {!compact && (
+          <Text size="xs" c="dimmed">
+            {published ? '確定・編集ロック中' : 'メンバーには非表示'}
+          </Text>
+        )}
       </Group>
-      {hasUnsaved && (
+      {hasUnsaved && !compact && (
         <Text size="xs" c="dimmed">
           公開するには先に保存してください。
         </Text>

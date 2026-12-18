@@ -90,3 +90,118 @@
   width: 1.25em;
   font-weight: 600;
 }
+
+/* スマホの日の画面の要確認日。白いカードに、見出し・分類・日付の行を罫線で区切って積む。 */
+.compactCard {
+  overflow: hidden;
+  border: 1px solid var(--app-color-card-border);
+  border-radius: 12px;
+  background-color: var(--mantine-color-white);
+}
+
+.compactHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px var(--mantine-spacing-xs);
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--app-color-card-border);
+}
+
+.compactHead[data-problem] {
+  color: light-dark(var(--mantine-color-yellow-9), var(--mantine-color-yellow-2));
+  background-color: light-dark(var(--mantine-color-yellow-0), var(--mantine-color-dark-6));
+}
+
+/* 分類は4等分の絞り込みボタン。押した分類だけを下の日付に残す。 */
+.compactChips {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-bottom: 1px solid var(--app-color-card-border);
+}
+
+.compactChip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 4px 2px;
+  line-height: 1.2;
+}
+
+.compactChip + .compactChip {
+  border-inline-start: 1px solid var(--app-color-card-border);
+}
+
+.compactChip[aria-pressed='true'] {
+  background-color: var(--mantine-color-brand-0);
+  box-shadow: inset 0 -2px 0 var(--mantine-primary-color-filled);
+}
+
+.compactChipLabel {
+  color: var(--mantine-color-dimmed);
+  font-size: 11px;
+}
+
+.compactChipCount {
+  font-size: var(--mantine-font-size-md);
+  font-weight: 700;
+}
+
+.compactChip[data-warning] .compactChipCount {
+  color: light-dark(var(--mantine-color-orange-8), var(--mantine-color-orange-4));
+}
+
+.compactDay {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--mantine-spacing-xs);
+  width: 100%;
+  min-height: 48px;
+  padding: 4px 12px 4px 14px;
+  border-bottom: 1px solid var(--app-color-card-border);
+}
+
+.compactDay:last-child {
+  border-bottom: 0;
+}
+
+.compactDay:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.compactDateNumber {
+  font-size: var(--mantine-font-size-lg);
+  font-weight: 700;
+}
+
+.compactDateWeekday {
+  margin-inline-start: 3px;
+  font-size: var(--mantine-font-size-xs);
+}
+
+.compactKinds {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.compactEmpty {
+  padding: 12px 14px;
+}
+
+.compactMore {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 44px;
+  border-top: 1px solid var(--app-color-card-border);
+  color: var(--mantine-color-brand-6);
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 700;
+}

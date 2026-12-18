@@ -23,4 +23,24 @@ describe('シフト管理の部門入口', () => {
       department: 'ski',
     });
   });
+
+  it('部門が選択済みで実在する日付だけを日の画面の対象日として復元する', () => {
+    expect(parseShiftManagerSearch({ department: 'ski', date: '2026-12-03' })).toEqual({
+      department: 'ski',
+      date: '2026-12-03',
+    });
+  });
+
+  it.each(
+    ['2026-02-30', '2026-13-01', '2026-1-1', '20261203', '', 20261203, ['2026-12-03']].map(
+      (value) => [value],
+    ),
+  )('実在しない日付%sは対象日にしない', (date) => {
+    expect(parseShiftManagerSearch({ department: 'ski', date })).toEqual({ department: 'ski' });
+  });
+
+  it('部門が未選択なら日付だけでは日の画面を開かない', () => {
+    expect(parseShiftManagerSearch({ date: '2026-12-03' })).toEqual({});
+    expect(parseShiftManagerSearch({ department: 'unknown', date: '2026-12-03' })).toEqual({});
+  });
 });

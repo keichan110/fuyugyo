@@ -28,8 +28,14 @@ function MonthControls({
   disabled,
   onMonthChange,
   className,
-}: Props & { className?: string | undefined }) {
+  omitCurrentYear = false,
+}: Props & {
+  className?: string | undefined;
+  /** 当年は年を省いて「12月」と表示する。スマホの月切替向け。 */
+  omitCurrentYear?: boolean;
+}) {
   const date = dayjs(`${month}-01`);
+  const currentYear = scheduleToday().slice(0, 4);
   const maximumMonth = scheduleMaximumDate(scheduleToday()).slice(0, 7);
   return (
     <Group gap={4} wrap="nowrap" className={className}>
@@ -50,11 +56,15 @@ function MonthControls({
         monthValue={date.month()}
         onYearChange={(year) => onMonthChange(date.year(year).format('YYYY-MM-DD'))}
         onMonthChange={(nextMonth) => onMonthChange(date.month(nextMonth).format('YYYY-MM-DD'))}
-        labelFormat={(value) => `${value.slice(0, 4)}年${Number(value.slice(5, 7))}月`}
+        labelFormat={(value) =>
+          omitCurrentYear && value.slice(0, 4) === currentYear
+            ? `${Number(value.slice(5, 7))}月`
+            : `${value.slice(0, 4)}年${Number(value.slice(5, 7))}月`
+        }
         monthsListFormat={(value) => `${Number(value.slice(5, 7))}月`}
         disabled={disabled}
         miw={0}
-        w={{ base: 92, sm: 140 }}
+        {...(omitCurrentYear ? { miw: 44 } : { w: { base: 92, sm: 140 } })}
       />
       <ScheduleHeader.Next
         disabled={disabled || month >= maximumMonth}
@@ -71,12 +81,12 @@ function MonthControls({
 export function ShiftMonthNavigator(props: Props) {
   return (
     <ScheduleHeader className={classes.managerMonth} labels={scheduleLabels}>
-      <MonthControls {...props} />
+      <MonthControls {...props} omitCurrentYear />
     </ScheduleHeader>
   );
 }
 
-/** 月移動と今日・表示の見方を同じ行に配置し、補助操作を右端に固定する。モバイルの月移動は上部の行に移る。 */
+/** 月移動と今日・表示の見方を同じ行に配置し、補助操作を右端に固定する。モバイルでは月移動と表示の見方が上部の行に移り、この行は使わない。 */
 export function ShiftCalendarHeader({ month, disabled, onMonthChange }: Props) {
   return (
     <ScheduleHeader className={classes.calendarHeader} labels={scheduleLabels}>

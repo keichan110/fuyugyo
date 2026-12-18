@@ -12,6 +12,16 @@
   outline-offset: 2px;
 }
 
+/* スマホのシフト管理の一覧で、ロゴの隣に出す部門名 */
+.headerContext {
+  padding-inline-start: 10px;
+  border-inline-start: 1px solid color-mix(in srgb, var(--app-color-warm-white) 40%, transparent);
+  font-size: var(--mantine-font-size-md);
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
 @media print {
   .header.header {
     display: none;

@@ -1,5 +1,5 @@
 import { Box, Group, Popover, SimpleGrid, Stack, Text } from '@mantine/core';
-import { IconInfoCircle } from '@tabler/icons-react';
+import { IconCircleFilled, IconInfoCircle } from '@tabler/icons-react';
 
 import { AppButton } from '@/components/AppButton';
 import type { Availability } from '@/features/availabilities/schema';
@@ -44,7 +44,20 @@ export function CalendarDisplayKey() {
                 <Text size="xs">{item.label}</Text>
               </Group>
             ))}
-            <Group gap={6}>
+            {/* 公開済みの見本は、スマホの日付リストの丸印と PC のカレンダーの枠線で表示を分ける */}
+            <Group gap={6} hiddenFrom="sm">
+              <Box
+                w={16}
+                h={16}
+                display="flex"
+                c="accent.6"
+                style={{ alignItems: 'center', justifyContent: 'center' }}
+              >
+                <IconCircleFilled size={11} aria-hidden />
+              </Box>
+              <Text size="xs">公開済み</Text>
+            </Group>
+            <Group gap={6} visibleFrom="sm">
               <Box w={16} h={16} style={{ border: '1px solid var(--mantine-color-teal-3)' }} />
               <Text size="xs">公開済み</Text>
             </Group>

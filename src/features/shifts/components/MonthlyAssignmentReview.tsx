@@ -9,16 +9,18 @@ import {
   Text,
   ThemeIcon,
   UnstyledButton,
+  VisuallyHidden,
 } from '@mantine/core';
 import { IconAlertTriangle, IconCheck, IconChevronRight } from '@tabler/icons-react';
 
 import { AppButton } from '@/components/AppButton';
 
-import { shortDateLabel } from '../view-utils';
+import { getCalendarDayColor, shortDateLabel } from '../view-utils';
 import type { AssignmentReviewDay, ReviewKind } from './assignment-review';
 import { REVIEW_CATEGORIES } from './assignment-review-categories';
 import classes from './assignment-review.module.css';
 import { AssignmentReviewIssues } from './AssignmentReviewIssues';
+import { weekdayLabel } from './shift-manager-utils';
 
 type Props = {
   review: AssignmentReviewDay[];
@@ -28,7 +30,17 @@ type Props = {
   requirementUnset: boolean;
   navigationDisabled: boolean;
   onSelectDate: (date: string) => void;
+  /**
+   * true のとき、スマホの日の画面向けに、件数の絞り込みと日付の行を短くまとめる。
+   * 分類・絞り込み・日の詳細へ移る操作は同じ。
+   */
+  compact?: boolean;
+  /** compact のとき、人数不足の行に添える「配置/必要」。日付 → 文字列。 */
+  staffingRatioByDate?: ReadonlyMap<string, string>;
 };
+
+/** compact で最初に見せる要確認日の数。残りは展開して見る。 */
+const COMPACT_VISIBLE_DAYS = 5;
 
 /** 問題別の件数と日別の要確認一覧を表示し、対象枠の編集へつなぐ。 */
 export function MonthlyAssignmentReview({
@@ -39,15 +51,106 @@ export function MonthlyAssignmentReview({
   requirementUnset,
   navigationDisabled,
   onSelectDate,
+  compact = false,
+  staffingRatioByDate,
 }: Props) {
   const [opened, setOpened] = useState<string | null>(null);
   const [filter, setFilter] = useState<ReviewKind | null>(null);
+  const [expanded, setExpanded] = useState(false);
   const problemDays = review.filter((day) => day.issues.length > 0);
   const visibleDays = problemDays.filter(
     (day) => !filter || day.issues.some((issue) => issue.kind === filter),
   );
   const allReady =
     Object.values(ready).every(Boolean) && !requirementUnset && unsetCount === 0 && !failed;
+  if (compact) {
+    const shownDays = expanded ? visibleDays : visibleDays.slice(0, COMPACT_VISIBLE_DAYS);
+    return (
+      <Stack gap="sm">
+        <Box className={classes.compactCard}>
+          <Box className={classes.compactHead} data-problem={problemDays.length > 0 || undefined}>
+            <Text component="span" fw={700}>
+              {problemDays.length
+                ? `要確認の日 ${problemDays.length}件`
+                : allReady
+                  ? '検出された要確認事項はありません'
+                  : '未判定の項目があります'}
+            </Text>
+            {problemDays.length > 0 && (
+              <Text component="span" size="xs" c="dimmed">
+                タップでその日へ
+              </Text>
+            )}
+          </Box>
+          <Box className={classes.compactChips} role="group" aria-label="要確認の分類">
+            {REVIEW_CATEGORIES.map((category) => {
+              const kind = category.kind;
+              const count = problemDays.filter((day) =>
+                day.issues.some((issue) => issue.kind === kind),
+              ).length;
+              const unavailable = !ready[kind] || (kind === 'qualification' && requirementUnset);
+              const display = reviewMetricDisplay({
+                category,
+                count,
+                unavailable,
+                partial: kind === 'shortage' && unsetCount !== 0,
+                unsetCount: kind === 'shortage' ? unsetCount : null,
+                selected: filter === kind,
+                onClick: () => undefined,
+              });
+              return (
+                <UnstyledButton
+                  key={kind}
+                  className={classes.compactChip}
+                  data-warning={display.warning}
+                  aria-pressed={filter === kind}
+                  aria-label={display.ariaLabel}
+                  onClick={() => {
+                    setFilter((current) => (current === kind ? null : kind));
+                    setExpanded(false);
+                  }}
+                >
+                  <span className={classes.compactChipLabel}>{category.label}</span>
+                  <span className={classes.compactChipCount}>{display.countText}</span>
+                </UnstyledButton>
+              );
+            })}
+          </Box>
+          {shownDays.map((day) => (
+            <CompactReviewDay
+              key={day.date}
+              day={day}
+              filter={filter}
+              ratio={staffingRatioByDate?.get(day.date)}
+              navigationDisabled={navigationDisabled}
+              onSelectDate={onSelectDate}
+            />
+          ))}
+          {visibleDays.length === 0 && (
+            <Text size="sm" c="dimmed" className={classes.compactEmpty}>
+              {filter
+                ? 'この項目の要確認事項は検出されていません。'
+                : '取得済みの情報に要確認事項はありません。'}
+            </Text>
+          )}
+          {visibleDays.length > COMPACT_VISIBLE_DAYS && (
+            <UnstyledButton
+              className={classes.compactMore}
+              aria-expanded={expanded}
+              onClick={() => setExpanded((current) => !current)}
+            >
+              {expanded ? '閉じる' : `ほか${visibleDays.length - COMPACT_VISIBLE_DAYS}日を表示`}
+            </UnstyledButton>
+          )}
+        </Box>
+        <ReviewNotice ready={ready} failed={failed} requirementUnset={requirementUnset} />
+        <Accordion variant="default">
+          <ReviewScopeNotes />
+        </Accordion>
+      </Stack>
+    );
+  }
+
   return (
     <Stack gap="md">
       <Group justify="space-between" align="center">
@@ -140,23 +243,30 @@ export function MonthlyAssignmentReview({
             </Stack>
           </Accordion.Panel>
         </Accordion.Item>
-        <Accordion.Item value="scope">
-          <Accordion.Control>
-            <Text size="xs" c="dimmed">
-              集計条件
-            </Text>
-          </Accordion.Control>
-          <Accordion.Panel>
-            <Text size="xs" c="dimmed">
-              同じ枠は複数項目に該当する場合があります。勤務可否は要調整・勤務不可の配置、連勤は稼働日で数え、同部門・全種別の月外勤務を含みます。
-            </Text>
-            <Text size="xs" c="dimmed">
-              勤務日数の分布は、表示枠の候補者・配置者の全部門・全種別の勤務を集計します。同日は1日、1人は1つの階級に含みます。破線は中央値です。勤務可能日数・希望日数は考慮していないため、分布だけで公平性は判断できません。
-            </Text>
-          </Accordion.Panel>
-        </Accordion.Item>
+        <ReviewScopeNotes />
       </Accordion>
     </Stack>
+  );
+}
+
+/** 集計条件の説明。件数や分布の数え方を、必要なときだけ開いて読む。 */
+function ReviewScopeNotes() {
+  return (
+    <Accordion.Item value="scope">
+      <Accordion.Control>
+        <Text size="xs" c="dimmed">
+          集計条件
+        </Text>
+      </Accordion.Control>
+      <Accordion.Panel>
+        <Text size="xs" c="dimmed">
+          同じ枠は複数項目に該当する場合があります。勤務可否は要調整・勤務不可の配置、連勤は稼働日で数え、同部門・全種別の月外勤務を含みます。
+        </Text>
+        <Text size="xs" c="dimmed">
+          勤務日数の分布は、表示枠の候補者・配置者の全部門・全種別の勤務を集計します。同日は1日、1人は1つの階級に含みます。破線は中央値です。勤務可能日数・希望日数は考慮していないため、分布だけで公平性は判断できません。
+        </Text>
+      </Accordion.Panel>
+    </Accordion.Item>
   );
 }
 
@@ -287,6 +397,53 @@ function ReviewDay({
         </Stack>
         <IconChevronRight size={18} className={classes.arrow} aria-hidden="true" />
       </Group>
+    </UnstyledButton>
+  );
+}
+
+/** スマホの要確認日の行。日付と該当する分類だけを一行で示し、押すとその日の詳細へ移る。 */
+function CompactReviewDay({
+  day,
+  filter,
+  ratio,
+  navigationDisabled,
+  onSelectDate,
+}: Pick<Props, 'navigationDisabled' | 'onSelectDate'> & {
+  day: AssignmentReviewDay;
+  filter: ReviewKind | null;
+  ratio: string | undefined;
+}) {
+  const color = getCalendarDayColor(day.date);
+  const kinds = REVIEW_CATEGORIES.filter(
+    ({ kind }) => (!filter || filter === kind) && day.issues.some((issue) => issue.kind === kind),
+  );
+  const detailId = `review-detail-${day.date}`;
+  return (
+    <UnstyledButton
+      className={classes.compactDay}
+      disabled={navigationDisabled}
+      onClick={() => onSelectDate(day.date)}
+      aria-label={`${shortDateLabel(day.date)}の要確認事項を確認・編集`}
+      aria-describedby={detailId}
+    >
+      <Text component="span" c={color ? `${color}.7` : 'inherit'} className={classes.compactDate}>
+        <span className={classes.compactDateNumber}>
+          {Number(day.date.slice(5, 7))}/{Number(day.date.slice(8))}
+        </span>
+        <span className={classes.compactDateWeekday}>{weekdayLabel(day.date)}</span>
+      </Text>
+      <Text component="span" size="sm" className={classes.compactKinds}>
+        {kinds
+          .map(({ kind, label }) => (kind === 'shortage' && ratio ? `${label} ${ratio}` : label))
+          .join('・')}
+      </Text>
+      <IconChevronRight size={18} className={classes.arrow} aria-hidden="true" />
+      <VisuallyHidden id={detailId}>
+        {day.issues
+          .filter((issue) => !filter || issue.kind === filter)
+          .map((issue) => issue.text)
+          .join('。')}
+      </VisuallyHidden>
     </UnstyledButton>
   );
 }

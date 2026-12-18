@@ -1,16 +1,20 @@
+import { useRef } from 'react';
+
 import { Container } from '@mantine/core';
-import { createFileRoute } from '@tanstack/react-router';
+import { useMediaQuery } from '@mantine/hooks';
+import { createFileRoute, useRouter } from '@tanstack/react-router';
 
 import { requireMinimumRole } from '@/features/auth/auth-guard';
 import { ShiftDepartmentEntry } from '@/features/shifts/components/ShiftDepartmentEntry';
 import { ShiftManager } from '@/features/shifts/components/ShiftManager';
 import { parseShiftManagerSearch } from '@/features/shifts/manager-search';
+import { resolveShiftDayDate, SHIFT_DAY_VIEWPORT_QUERY } from '@/features/shifts/shift-day-view';
 
 /**
  * `/shifts/manage` — シフト管理画面。
  *
  * 認証は親レイアウト（`shifts/route.tsx`）で担保済み。ここでは MANAGER 以上の
- * ロールチェックのみを行う。
+ * ロールチェックのみを行う。スマホでは `date` を指定した日の画面を同じルートで開く。
  */
 export const Route = createFileRoute('/shifts/manage')({
   validateSearch: parseShiftManagerSearch,
@@ -21,12 +25,48 @@ export const Route = createFileRoute('/shifts/manage')({
 });
 
 function ShiftManagePage() {
-  const { department } = Route.useSearch();
+  const search = Route.useSearch();
+  const { department } = search;
   const navigate = Route.useNavigate();
+  const router = useRouter();
+  const isMobile = useMediaQuery(SHIFT_DAY_VIEWPORT_QUERY, false, {
+    getInitialValueInEffect: false,
+  });
+  // 日の画面はスマホだけ。PC では URL に日付があっても月間カレンダーと割当パネルを使う
+  // ルーターは検証前の未知のキーも search に残すため、日付は改めて検証してから使う
+  const dayDate = isMobile ? resolveShiftDayDate(parseShiftManagerSearch(search)) : undefined;
+  // 一覧から日の画面を開いたときだけ履歴を追加している。戻る操作で一覧へ戻れるかの判断に使う
+  const openedFromListRef = useRef(false);
+
   return (
-    <Container size="xl" py={{ base: 0, sm: 'md' }}>
+    <Container
+      size="xl"
+      py={{ base: 0, sm: 'md' }}
+      {...(dayDate ? { px: 0 } : department ? { px: { base: 0, sm: 'md' } } : {})}
+    >
       {department ? (
-        <ShiftManager key={department} departmentCode={department} />
+        <ShiftManager
+          key={department}
+          departmentCode={department}
+          isMobile={isMobile}
+          dayDate={dayDate}
+          onOpenDay={(date) => {
+            openedFromListRef.current = true;
+            void navigate({ search: { department, date } });
+          }}
+          onChangeDay={(date) => {
+            void navigate({ search: { department, date }, replace: true });
+          }}
+          onExitDay={() => {
+            if (openedFromListRef.current) {
+              openedFromListRef.current = false;
+              router.history.back();
+              return;
+            }
+            // URL を直接開いた場合は戻り先がないため、日付を除いた同じ部門の一覧を開く
+            void navigate({ search: { department }, replace: true });
+          }}
+        />
       ) : (
         <ShiftDepartmentEntry
           onSelect={(selected) => {

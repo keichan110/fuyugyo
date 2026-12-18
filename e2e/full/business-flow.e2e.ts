@@ -37,7 +37,12 @@ test(
 
       // 自社APIをモックせず、申告した状態とメモがD1に保存されることを確認する。
       await memberPage.goto(`/availabilities?month=${BUSINESS_MONTH}`);
-      await memberPage.getByRole('button', { name: BUSINESS_DATE_LABEL, exact: true }).click();
+      // 回答依頼の対象日には補足が付くため、どちらの表示でも同じ編集可能日を選ぶ。
+      const requestLabel = '(?:（回答依頼の対象日）)?';
+      const availabilityDay = memberPage.getByRole('button', {
+        name: new RegExp(`^${BUSINESS_DATE_LABEL}${requestLabel}$`),
+      });
+      await availabilityDay.click();
       await memberPage.getByRole('combobox', { name: '状態', exact: true }).click();
       await memberPage.getByRole('option', { name: '勤務可', exact: false }).click();
       await memberPage.getByRole('textbox', { name: 'メモ', exact: true }).fill('E2E勤務希望');
@@ -45,9 +50,7 @@ test(
       await memberPage.getByRole('button', { name: '変更を保存', exact: true }).click();
       await expect(memberPage.getByText('未保存の変更')).toBeHidden();
       await memberPage.reload();
-      await expect(
-        memberPage.getByRole('button', { name: BUSINESS_DATE_LABEL, exact: true }),
-      ).toHaveAttribute('data-availability', 'AVAILABLE');
+      await expect(availabilityDay).toHaveAttribute('data-availability', 'AVAILABLE');
       const range = { from: BUSINESS_DATE, to: BUSINESS_DATE };
       const own = await member.request.get('/api/availabilities/me', { params: range });
       expect(own.ok()).toBe(true);
@@ -127,8 +130,9 @@ test(
       await memberPage.goto(`/availabilities?month=${BUSINESS_MONTH}`);
       await expect(
         memberPage.getByRole('button', {
-          name: `${BUSINESS_DATE_LABEL}（公開済みシフトのため編集不可）`,
-          exact: true,
+          name: new RegExp(
+            `^${BUSINESS_DATE_LABEL}（公開済みシフトのため編集不可）${requestLabel}$`,
+          ),
         }),
       ).toBeDisabled();
     } finally {

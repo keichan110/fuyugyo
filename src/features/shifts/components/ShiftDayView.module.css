@@ -76,6 +76,15 @@
   cursor: pointer;
 }
 
+.dayView[data-tab='placement'] .contextRow {
+  color: var(--app-color-warm-white);
+}
+
+.dayView[data-tab='placement'] .contextRow,
+.dayView[data-tab='placement'] .contextRow input.contextInput {
+  font-weight: 700;
+}
+
 .contextRow .contextChevron {
   color: inherit;
 }

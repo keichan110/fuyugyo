@@ -72,9 +72,11 @@ export function ShiftDayView({
           一覧
         </AppButton>
         <Box className={classes.titleBlock}>
-          <Title order={2} className={classes.dayTitle}>
-            {shortDateLabel(date)}の配置
-          </Title>
+          {tab === 'analysis' && (
+            <Title order={2} className={classes.dayTitle}>
+              {shortDateLabel(date)}の配置
+            </Title>
+          )}
           <Box className={classes.contextRow}>
             <span>{getDepartmentAppearance(controller.departmentCode).label}・</span>
             <Select

@@ -365,79 +365,75 @@ function ShiftManagerContent({
               />
             )}
           </Box>
-          <ShiftAnalysis
-            headingRef={analysisHeadingRef}
-            opened={analysisOpened}
-            onOpenedChange={setAnalysisOpened}
-            tab={analysisTab}
-            onTabChange={setAnalysisTab}
-            month={controller.month}
-            departmentCode={controller.departmentCode}
-            shiftTypeName={controller.activeShiftTypeName ?? ''}
-            activeShiftTypeId={controller.activeShiftTypeId}
-            context={controller.autoAssignContext.data}
-            operatingDays={controller.operatingDays}
-            availabilities={controller.availabilities.data}
-            reviewFailed={
-              controller.autoAssignContext.isError ||
-              controller.availabilities.isError ||
-              controller.requirements.isError
-            }
-            nameById={controller.nameById}
-            savedAssignments={controller.detailedAssignments.saved}
-            stagedAssignments={controller.detailedAssignments.staged}
-            days={controller.days}
-            assignmentsByDay={controller.assignmentsByDay}
-            assignmentsReady={controller.monthly.data !== undefined}
-            staffingSummary={controller.staffingSummary}
-            compositionByDay={controller.compositionByDay}
-            navigationDisabled={controller.autoAssignMode || controller.isAutoAssigning}
-            requiredByDay={controller.requiredByDay}
-            selectedCell={!isMobile && controller.assignmentPanelOpened ? selectedCell : null}
-            streakBaseDate={
-              !isMobile && controller.assignmentPanelOpened ? (selectedCell?.date ?? null) : null
-            }
-            selectedDescription={
-              controller.selectedStagedCell?.description ??
-              controller.shiftByCell.get(
-                cellKey(selectedCell?.date ?? '', controller.activeShiftTypeId),
-              )?.description ??
-              ''
-            }
-            focusedInstructor={focusedInstructor}
-            onClearInstructor={clearInstructor}
-            onChangeDate={(date) =>
-              openAssignmentPanelWithAnalysis({ date, shiftTypeId: controller.activeShiftTypeId })
-            }
-            onClearDate={() => {
-              controller.setAssignmentPanelOpened(false);
-              setAnalysisTab(focusedInstructor ? 'person' : 'month');
-            }}
-            onSelectInstructor={(person) => {
-              setFocusedInstructor(person);
-              setAnalysisTab('person');
-            }}
-            onInspectDate={(date) =>
-              isMobile
-                ? onOpenDay(date)
-                : controller.openAssignmentPanel({
-                    date,
-                    shiftTypeId: controller.activeShiftTypeId,
-                  })
-            }
-            onSelectDate={(date) => {
-              if (isMobile) {
-                onOpenDay(date);
-                return;
+          {!isMobile && (
+            <ShiftAnalysis
+              headingRef={analysisHeadingRef}
+              opened={analysisOpened}
+              onOpenedChange={setAnalysisOpened}
+              tab={analysisTab}
+              onTabChange={setAnalysisTab}
+              month={controller.month}
+              departmentCode={controller.departmentCode}
+              shiftTypeName={controller.activeShiftTypeName ?? ''}
+              activeShiftTypeId={controller.activeShiftTypeId}
+              context={controller.autoAssignContext.data}
+              operatingDays={controller.operatingDays}
+              availabilities={controller.availabilities.data}
+              reviewFailed={
+                controller.autoAssignContext.isError ||
+                controller.availabilities.isError ||
+                controller.requirements.isError
               }
-              controller.openAssignmentPanel({ date, shiftTypeId: controller.activeShiftTypeId });
-              setAnalysisTab('slot');
-              requestAnimationFrame(() => {
-                assignmentHeadingRef.current?.focus({ preventScroll: true });
-                assignmentHeadingRef.current?.scrollIntoView({ block: 'start' });
-              });
-            }}
-          />
+              nameById={controller.nameById}
+              savedAssignments={controller.detailedAssignments.saved}
+              stagedAssignments={controller.detailedAssignments.staged}
+              days={controller.days}
+              assignmentsByDay={controller.assignmentsByDay}
+              assignmentsReady={controller.monthly.data !== undefined}
+              staffingSummary={controller.staffingSummary}
+              compositionByDay={controller.compositionByDay}
+              navigationDisabled={controller.autoAssignMode || controller.isAutoAssigning}
+              requiredByDay={controller.requiredByDay}
+              selectedCell={controller.assignmentPanelOpened ? selectedCell : null}
+              streakBaseDate={
+                controller.assignmentPanelOpened ? (selectedCell?.date ?? null) : null
+              }
+              selectedDescription={
+                controller.selectedStagedCell?.description ??
+                controller.shiftByCell.get(
+                  cellKey(selectedCell?.date ?? '', controller.activeShiftTypeId),
+                )?.description ??
+                ''
+              }
+              focusedInstructor={focusedInstructor}
+              onClearInstructor={clearInstructor}
+              onChangeDate={(date) =>
+                openAssignmentPanelWithAnalysis({ date, shiftTypeId: controller.activeShiftTypeId })
+              }
+              onClearDate={() => {
+                controller.setAssignmentPanelOpened(false);
+                setAnalysisTab(focusedInstructor ? 'person' : 'month');
+              }}
+              onSelectInstructor={(person) => {
+                setFocusedInstructor(person);
+                setAnalysisTab('person');
+              }}
+              onInspectDate={(date) =>
+                controller.openAssignmentPanel({
+                  date,
+                  shiftTypeId: controller.activeShiftTypeId,
+                })
+              }
+              onSelectDate={(date) => {
+                controller.openAssignmentPanel({ date, shiftTypeId: controller.activeShiftTypeId });
+                setAnalysisTab('slot');
+                requestAnimationFrame(() => {
+                  assignmentHeadingRef.current?.focus({ preventScroll: true });
+                  assignmentHeadingRef.current?.scrollIntoView({ block: 'start' });
+                });
+              }}
+            />
+          )}
         </>
       )}
 

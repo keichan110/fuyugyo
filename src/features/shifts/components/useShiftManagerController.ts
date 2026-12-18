@@ -49,6 +49,7 @@ import type {
   StagedCell,
 } from './shift-manager-types';
 import {
+  bulkEditableDays,
   cellKey,
   editableDays,
   isPublishedCell,
@@ -65,7 +66,8 @@ const autoAssignSolver: AutoAssignSolver = createWorkerSolver();
 
 /** ShiftManager の編集状態、データ取得、副作用、操作ハンドラーをまとめて提供する。 */
 export function useShiftManagerController(departmentCode: DepartmentCode) {
-  const [month, setMonth] = useState(() => toMonth(scheduleToday()));
+  const today = scheduleToday();
+  const [month, setMonth] = useState(() => toMonth(today));
   const [selectedCell, setSelectedCell] = useState<SelectedCell | null>(null);
   const [assignmentPanelOpened, setAssignmentPanelOpened] = useState(false);
   const [stagedCells, setStagedCells] = useState<Map<string, StagedCell>>(new Map());
@@ -322,8 +324,8 @@ export function useShiftManagerController(departmentCode: DepartmentCode) {
 
   // 一括設定の対象にできる（公開済みでない）日。件数表示と適用で共用する
   const editableDates = useMemo(
-    () => editableDays(days, activeShiftTypeId, shiftByCell),
-    [days, activeShiftTypeId, shiftByCell],
+    () => bulkEditableDays(editableDays(days, activeShiftTypeId, shiftByCell), today),
+    [days, activeShiftTypeId, shiftByCell, today],
   );
   const bulkTargetDates = useMemo(
     () =>
@@ -364,7 +366,7 @@ export function useShiftManagerController(departmentCode: DepartmentCode) {
     // 手動の配置を残し、未保存の編集を含めて担当者がいない日だけを初期選択する。
     setAutoAssignDates(
       new Set(
-        days.filter(
+        bulkEditableDays(days, today).filter(
           (date) => isAutoAssignSelectableDate(date) && !assignmentsByDay.get(date)?.length,
         ),
       ),

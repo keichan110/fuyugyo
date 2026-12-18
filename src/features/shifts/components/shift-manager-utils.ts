@@ -66,3 +66,8 @@ export function editableDays(
 ): string[] {
   return days.filter((date) => !isPublishedCell(shiftByCell, cellKey(date, shiftTypeId)));
 }
+
+/** 今日より後の日だけを、渡された順序のまま返す。 */
+export function bulkEditableDays(days: readonly string[], today: string): string[] {
+  return days.filter((date) => date > today);
+}

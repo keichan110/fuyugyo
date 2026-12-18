@@ -599,3 +599,79 @@
   color: var(--mantine-color-dimmed);
   font-size: var(--mantine-font-size-sm);
 }
+
+/* 人別分析の月間カレンダー。配置済み・勤務可・表示中の日は重なるため、記号と枠線で別々に示す。 */
+.personCalendar {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  text-align: center;
+}
+
+.personCalendarHead {
+  color: var(--mantine-color-dimmed);
+  font-size: var(--mantine-font-size-xs);
+}
+
+.personCalendarDay {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.personCalendarDay[data-assigned] {
+  background-color: light-dark(var(--mantine-color-brand-0), var(--mantine-color-dark-6));
+}
+
+.personCalendarDay[data-selected] {
+  border-color: var(--mantine-color-brand-6);
+  font-weight: 700;
+}
+
+.personCalendarNumber {
+  font-size: var(--mantine-font-size-sm);
+  line-height: 1.2;
+}
+
+.personCalendarMarks {
+  min-height: 14px;
+  color: var(--mantine-color-brand-6);
+  font-size: var(--mantine-font-size-xs);
+  line-height: 14px;
+}
+
+/* 人の行を押して分析を開く。行の見た目は変えず、押せることだけを足す。 */
+.personRowButton {
+  width: 100%;
+  min-height: 32px;
+  padding: 0;
+  text-align: start;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.personRowButton:disabled {
+  cursor: default;
+}
+
+.personBarButton {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr) 36px;
+  align-items: center;
+  gap: 10px;
+}
+
+.slotRowButton {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}

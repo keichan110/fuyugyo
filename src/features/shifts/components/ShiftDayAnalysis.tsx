@@ -11,12 +11,13 @@ import { MonthlyAssignmentReview } from './MonthlyAssignmentReview';
 import { MonthlyPlacementChart } from './MonthlyPlacementChart';
 import { MonthlyStaffingTiles } from './MonthlyStaffingTiles';
 import { cellKey } from './shift-manager-utils';
+import { ShiftDayPersonAnalysis, type AnalysisPerson } from './ShiftDayPersonAnalysis';
 import { ShiftDaySlotSummary } from './ShiftDaySlotSummary';
 import classes from './ShiftDayView.module.css';
 import type { useShiftManagerController } from './useShiftManagerController';
 
-/** 日の画面の分析で見る範囲。月全体か、選択している日。 */
-export type ShiftDayAnalysisScope = 'month' | 'day';
+/** 日の画面の分析で見る範囲。月全体か、選択している日か、人。 */
+export type ShiftDayAnalysisScope = 'month' | 'day' | 'person';
 
 type Props = {
   controller: ReturnType<typeof useShiftManagerController>;
@@ -24,6 +25,12 @@ type Props = {
   date: string;
   scope: ShiftDayAnalysisScope;
   onScopeChange: (scope: ShiftDayAnalysisScope) => void;
+  /** 分析する人。未選択は null。 */
+  person: AnalysisPerson | null;
+  /** 人の行から分析を開く、または分析する人を切り替える。 */
+  onSelectPerson: (person: AnalysisPerson) => void;
+  /** 人別分析で配置・解除を未保存の変更にしたあと、配置タブへ戻る。 */
+  onPersonStaged: () => void;
   /** 月全体の要確認日を押したときに、その日の配置へ移る。 */
   onSelectReviewDate: (date: string) => void;
 };
@@ -34,14 +41,17 @@ function monthDayLabel(date: string): string {
 }
 
 /**
- * スマホの日の画面の分析。範囲は「月全体」と「選択日」を手動で切り替え、
- * 日の移動や候補者の分析ボタンでは変えない。人ごとの配置日数は出すが、個人別の分析（#540）は含めない。
+ * スマホの日の画面の分析。範囲は「月全体」「選択日」「人」を切り替え、日の移動では変えない。
+ * 「人」は候補者の分析アイコン、配置済みの行、月全体の人ごとの配置日数からも開ける。
  */
 export function ShiftDayAnalysis({
   controller,
   date,
   scope,
   onScopeChange,
+  person,
+  onSelectPerson,
+  onPersonStaged,
   onSelectReviewDate,
 }: Props) {
   const review = useMemo(
@@ -121,11 +131,14 @@ export function ShiftDayAnalysis({
       <SegmentedControl
         fullWidth
         value={scope}
-        onChange={(value) => onScopeChange(value === 'day' ? 'day' : 'month')}
+        onChange={(value) =>
+          onScopeChange(value === 'day' ? 'day' : value === 'person' ? 'person' : 'month')
+        }
         aria-label="分析する範囲"
         data={[
           { value: 'month', label: '月全体' },
           { value: 'day', label: monthDayLabel(date) },
+          { value: 'person', label: '人' },
         ]}
       />
       <Text size="xs" c="dimmed">
@@ -173,9 +186,18 @@ export function ShiftDayAnalysis({
             assignmentsByDay={controller.assignmentsByDay}
             nameById={controller.nameById}
             disabled={navigationDisabled}
+            onSelectInstructor={onSelectPerson}
             showPersonList
           />
         </Stack>
+      ) : scope === 'person' ? (
+        <ShiftDayPersonAnalysis
+          controller={controller}
+          date={date}
+          person={person}
+          onPersonChange={onSelectPerson}
+          onStaged={onPersonStaged}
+        />
       ) : (
         <ShiftDaySlotSummary
           review={review.find((day) => day.date === date)}
@@ -185,6 +207,8 @@ export function ShiftDayAnalysis({
           composition={controller.compositionByDay?.get(date)}
           workOrdinalById={workOrdinalById}
           description={selectedDescription}
+          onSelectPerson={onSelectPerson}
+          navigationDisabled={navigationDisabled}
         />
       )}
     </Stack>

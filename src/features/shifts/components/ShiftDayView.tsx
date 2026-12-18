@@ -10,6 +10,7 @@ import { AssignmentPanel } from './AssignmentPanel';
 import { MobileDayUnsavedBar } from './MobileDayUnsavedBar';
 import { cellKey, isPublishedCell } from './shift-manager-utils';
 import { ShiftDayAnalysis, type ShiftDayAnalysisScope } from './ShiftDayAnalysis';
+import type { AnalysisPerson } from './ShiftDayPersonAnalysis';
 import classes from './ShiftDayView.module.css';
 import { ShiftDayWeek } from './ShiftDayWeek';
 import { ShiftPublicationControls, type PublicationScopeProps } from './ShiftPublicationControls';
@@ -30,6 +31,14 @@ type Props = {
   onTabChange: (tab: ShiftDayTab) => void;
   analysisScope: ShiftDayAnalysisScope;
   onAnalysisScopeChange: (scope: ShiftDayAnalysisScope) => void;
+  /** 人別分析で選んでいる人。未選択は null。 */
+  analysisPerson: AnalysisPerson | null;
+  /** 配置済みの行・人ごとの配置日数から人別分析を開く。履歴は積まない。 */
+  onSelectAnalysisPerson: (person: AnalysisPerson) => void;
+  /** 候補者の分析アイコンから人別分析を開く。戻る操作で配置へ戻れるよう履歴を1件積む。 */
+  onAnalyzeCandidate: (person: AnalysisPerson) => void;
+  /** 人別分析で配置・解除したあと、配置タブへ戻る。 */
+  onPersonStaged: () => void;
   /** 週や分析から別の日へ移る。月をまたぐ場合の確認は呼び出し側が担う。 */
   onSelectDay: (date: string) => void;
   /** 一覧へ戻る。 */
@@ -48,6 +57,10 @@ export function ShiftDayView({
   onTabChange,
   analysisScope,
   onAnalysisScopeChange,
+  analysisPerson,
+  onSelectAnalysisPerson,
+  onAnalyzeCandidate,
+  onPersonStaged,
   onSelectDay,
   onExit,
 }: Props) {
@@ -175,8 +188,7 @@ export function ShiftDayView({
                   currentMonthWorkDays={controller.currentMonthWorkDays}
                   availabilities={controller.availabilities.data ?? NO_AVAILABILITIES}
                   focusedInstructorId={null}
-                  // 分析ボタンは分析タブを開くだけで、選択済みの範囲は変えない
-                  onAnalyzeInstructor={() => onTabChange('analysis')}
+                  onAnalyzeInstructor={onAnalyzeCandidate}
                   publicationSlot={
                     <ShiftPublicationControls
                       key={`single:${date}:${controller.departmentCode}:${shiftTypeId}`}
@@ -195,6 +207,9 @@ export function ShiftDayView({
               date={date}
               scope={analysisScope}
               onScopeChange={onAnalysisScopeChange}
+              person={analysisPerson}
+              onSelectPerson={onSelectAnalysisPerson}
+              onPersonStaged={onPersonStaged}
               onSelectReviewDate={(reviewDate) => {
                 onSelectDay(reviewDate);
                 onTabChange('placement');

@@ -15,6 +15,10 @@ type Props = {
   /** 配置者ID → 当月の勤務で数えた「N日目」。正確に求められない間は null。 */
   workOrdinalById: ReadonlyMap<string, number> | null;
   description: string;
+  /** 配置済みの人を押して、その人の分析を開く。 */
+  onSelectPerson: (person: { id: string; name: string }) => void;
+  /** 自動配置の実行中など、分析への移動を止めるとき。 */
+  navigationDisabled: boolean;
 };
 
 /**
@@ -29,6 +33,8 @@ export function ShiftDaySlotSummary({
   composition,
   workOrdinalById,
   description,
+  onSelectPerson,
+  navigationDisabled,
 }: Props) {
   const issues = review?.issues ?? [];
   const hasShortage = issues.some((issue) => issue.kind === 'shortage');
@@ -89,11 +95,19 @@ export function ShiftDaySlotSummary({
             {assigned.map((person) => {
               const ordinal = workOrdinalById?.get(person.id);
               return (
-                <li key={person.id} className={classes.slotRow}>
-                  <span>{person.name}</span>
-                  {ordinal !== undefined && (
-                    <span className={classes.slotRowNote}>今月 {ordinal}日目</span>
-                  )}
+                <li key={person.id}>
+                  <button
+                    type="button"
+                    className={`${classes.personRowButton} ${classes.slotRow} ${classes.slotRowButton}`}
+                    aria-label={`${person.name}の分析を表示`}
+                    disabled={navigationDisabled}
+                    onClick={() => onSelectPerson({ id: person.id, name: person.name })}
+                  >
+                    <span>{person.name}</span>
+                    {ordinal !== undefined && (
+                      <span className={classes.slotRowNote}>今月 {ordinal}日目</span>
+                    )}
+                  </button>
                 </li>
               );
             })}

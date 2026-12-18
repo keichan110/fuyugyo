@@ -7,6 +7,12 @@
   margin-bottom: var(--mantine-spacing-xs);
 }
 
+@media (width < 48em) {
+  .calendarHeader {
+    margin-bottom: 2px;
+  }
+}
+
 @media (min-width: 48em) {
   .calendarHeader {
     gap: 8px;
@@ -15,6 +21,70 @@
 
 .calendarScrollArea {
   scrollbar-width: thin;
+}
+
+/* 部門・勤務種別（・モバイルでは月切替）の行。モバイルは折り返さず一列にする。 */
+.managerHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--mantine-spacing-md);
+}
+
+.managerShiftType {
+  width: 280px;
+}
+
+.managerMonth {
+  display: none;
+}
+
+/* 表示の切り替えはすべて 48em を境に排他にする（min-width: 48em と width < 48em）。隙間も重なりも作らない。 */
+@media (width < 48em) {
+  /* 見出し・操作欄・状況エリアの縦の間隔を詰める。 */
+  .managerStack {
+    gap: 4px;
+  }
+
+  .managerHeader {
+    gap: 4px var(--mantine-spacing-xs);
+  }
+
+  /* 見出しと選択欄を近づけるため、ラベルの行間と下余白を詰める（文字サイズは維持）。 */
+  .managerShiftTypeLabel {
+    display: block;
+    margin-bottom: 2px;
+    line-height: 1.2;
+  }
+
+  /* 見出しは「〇〇のシフト管理」を全文表示する。高さを抑えるため一行に収め、勤務種別・月切替は次の一行に並べる。 */
+  .managerTitle {
+    flex: 0 0 100%;
+    font-size: var(--mantine-font-size-lg);
+    line-height: 1.2;
+  }
+
+  /* 長い種別名は省略し、選択肢では全文を読めるようにする。 */
+  .managerShiftType {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+  }
+
+  .managerMonth {
+    display: block;
+    flex: 0 0 auto;
+    width: auto;
+    margin: 0;
+    /* ScheduleHeader は inline-size コンテナのため、そのままでは幅0になる */
+    container-type: normal;
+  }
+
+  /* 月切替は上部の行へ移すため、カレンダー側の月移動はモバイルでは隠す。 */
+  .calendarMonthNav {
+    display: none;
+  }
 }
 
 .calendarWeekday:nth-child(6) {
@@ -139,7 +209,7 @@
   flex-shrink: 0;
 }
 
-@media (max-width: 48em) {
+@media (width < 48em) {
   .instructorEvent {
     padding-inline: 3px;
   }
@@ -240,7 +310,7 @@
   --min-day-width: 0px;
 }
 
-@media (max-width: 48em) {
+@media (width < 48em) {
   .headerLayer {
     padding-inline: 0 2px;
   }
@@ -290,36 +360,41 @@
   display: none;
 }
 
-@media (max-width: 48em) {
-  /* 月移動のヘッダーは共有し、モバイルの配置は日付リストで読む。 */
+@media (width < 48em) {
+  /* 一覧と状況エリアの周りの余白を詰め、見える日数を増やす。 */
+  .calendarPanel {
+    padding: 4px 6px 6px;
+  }
+
+  /* モバイルの配置は日付リストで読む。リストはページと一緒にスクロールさせる。 */
   .calendarScrollArea {
     display: none;
   }
 
   .dateList {
-    display: flex;
-    max-height: 560px;
-    overflow-y: auto;
-    scrollbar-width: thin;
-    margin-top: var(--mantine-spacing-xs);
+    display: block;
+    margin-top: 0;
     border: 1px solid var(--mantine-color-default-border);
     border-radius: var(--mantine-radius-sm);
   }
 }
 
+/* 一日一行（高さ44〜48px）。日付・配置者・人数・公開・備考・矢印を横に並べる。 */
 .dateListDay {
+  position: relative;
   display: grid;
-  grid-template-columns: 76px minmax(0, 1fr);
-  gap: var(--mantine-spacing-xs);
-  align-items: start;
-  flex-shrink: 0;
+  grid-template-columns: 4.6em minmax(0, 1fr) auto 12px 14px 16px;
+  gap: 6px;
+  align-items: center;
   width: 100%;
-  min-height: 64px;
-  padding: var(--mantine-spacing-sm) var(--mantine-spacing-xs);
+  min-height: 44px;
+  max-height: 48px;
+  padding: 0 var(--mantine-spacing-xs);
   border-bottom: 1px solid var(--mantine-color-default-border);
+  background-color: light-dark(var(--mantine-color-white), var(--mantine-color-body));
 }
 
-.dateListDay:last-child {
+.dateListDay:last-of-type {
   border-bottom: 0;
 }
 
@@ -336,14 +411,35 @@
   box-shadow: inset 0 0 0 2px var(--mantine-color-brand-6);
 }
 
+.dateListDate {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+.dateListStagedDot {
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: var(--mantine-color-orange-6);
+}
+
+/* 名前は一行で末尾を省略する。勤務申告の印は各名前の直後に置き、名前欄の中に収める。 */
 .dateListNames {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px var(--mantine-spacing-xs);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .dateListName {
-  overflow-wrap: anywhere;
+  margin-inline-end: 0.6em;
+}
+
+.dateListName > svg {
+  margin-inline-start: 2px;
 }
 
 .dateListName[data-focused] {
@@ -354,6 +450,58 @@
 
 .dateListName[data-dimmed] .dateListNameText {
   opacity: 0.7;
+}
+
+.dateListCount {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  color: var(--mantine-color-dimmed);
+  font-size: var(--mantine-font-size-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dateListCount[data-tone='SHORT'] {
+  color: light-dark(var(--mantine-color-orange-8), var(--mantine-color-orange-4));
+  font-weight: 700;
+}
+
+.dateListCount[data-tone='FILLED'] {
+  color: light-dark(var(--mantine-color-teal-8), var(--mantine-color-teal-4));
+  font-weight: 700;
+}
+
+.dateListCount[data-tone='OVER'] {
+  color: light-dark(var(--mantine-color-yellow-8), var(--mantine-color-yellow-5));
+  font-weight: 700;
+}
+
+.dateListWarning {
+  flex-shrink: 0;
+  color: var(--mantine-color-yellow-7);
+}
+
+.dateListMarks {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--mantine-color-dimmed);
+}
+
+.dateListPublished {
+  color: var(--mantine-color-teal-6);
+}
+
+.dateListDraft {
+  color: var(--mantine-color-gray-6);
+}
+
+.dateListChevron {
+  display: inline-flex;
+  align-items: center;
+  color: var(--mantine-color-dimmed);
 }
 
 /* 無効な候補も申告理由を読める配色を保ち、チェックの無効表示で区別する。 */

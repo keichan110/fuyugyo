@@ -5,6 +5,12 @@
   margin-bottom: var(--mantine-spacing-xs);
 }
 
+@media (width < 48em) {
+  .root {
+    margin-bottom: 6px;
+  }
+}
+
 .item {
   border: 1px solid var(--mantine-color-default-border);
   border-radius: var(--mantine-radius-md);

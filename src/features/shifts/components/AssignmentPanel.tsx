@@ -79,6 +79,8 @@ type AssignmentPanelProps = {
   compact?: boolean;
   /** compact のとき、必要人数・充足の右に並べる公開操作。 */
   publicationSlot?: ReactNode;
+  /** compact のとき、公開操作の下に添える案内。 */
+  publicationNote?: string | undefined;
 };
 
 /**
@@ -105,6 +107,7 @@ export function AssignmentPanel({
   onAnalyzeInstructor,
   compact = false,
   publicationSlot,
+  publicationNote,
 }: AssignmentPanelProps) {
   const editData = useShiftAssignmentEditor({ date, departmentCode, shiftTypeId });
 
@@ -238,61 +241,68 @@ export function AssignmentPanel({
   return (
     <Stack gap={compact ? 0 : 'md'}>
       {compact ? (
-        <Group className={dayClasses.summaryRow} wrap="nowrap" gap={6}>
-          <Popover width={260} position="bottom-start" withArrow shadow="md">
-            <Popover.Target>
-              <UnstyledButton className={dayClasses.requiredLabel} aria-label="必要人数の説明">
-                必要
-                <IconInfoCircle size={14} aria-hidden />
-              </UnstyledButton>
-            </Popover.Target>
-            <Popover.Dropdown>
-              <Text size="sm">{REQUIRED_COUNT_DESCRIPTION}</Text>
-            </Popover.Dropdown>
-          </Popover>
-          <Box className={dayClasses.stepper}>
-            <ActionIcon
-              variant="subtle"
-              className={dayClasses.stepperButton}
-              aria-label="必要人数を減らす"
-              disabled={readOnly || !requirementsReady || (requiredCount ?? 0) <= 0}
-              onClick={() => onRequiredCountChange(Math.max((requiredCount ?? 0) - 1, 0))}
-            >
-              <IconMinus size={20} aria-hidden />
-            </ActionIcon>
-            <NumberInput
-              aria-label="必要人数"
-              className={dayClasses.stepperInput}
-              variant="unstyled"
-              hideControls
-              inputMode="numeric"
-              allowDecimal={false}
-              allowNegative={false}
-              min={0}
-              max={MAX_REQUIRED_COUNT}
-              clampBehavior="none"
-              isAllowed={createRequiredCountIsAllowed(onRequiredCountChange)}
-              disabled={readOnly || !requirementsReady}
-              value={requiredCount ?? ''}
-              onChange={(value) => onRequiredCountChange(normalizeRequiredCountInput(value))}
-            />
-            <ActionIcon
-              variant="subtle"
-              className={dayClasses.stepperButton}
-              aria-label="必要人数を増やす"
-              disabled={
-                readOnly || !requirementsReady || (requiredCount ?? 0) >= MAX_REQUIRED_COUNT
-              }
-              onClick={() =>
-                onRequiredCountChange(Math.min((requiredCount ?? 0) + 1, MAX_REQUIRED_COUNT))
-              }
-            >
-              <IconPlus size={20} aria-hidden />
-            </ActionIcon>
-          </Box>
-          <StaffingCount assigned={selectedSet.size} required={requiredCount} />
-          <Box className={dayClasses.publicationSlot}>{publicationSlot}</Box>
-        </Group>
+        <>
+          <Group className={dayClasses.summaryRow} wrap="nowrap" gap={6}>
+            <Popover width={260} position="bottom-start" withArrow shadow="md">
+              <Popover.Target>
+                <UnstyledButton className={dayClasses.requiredLabel} aria-label="必要人数の説明">
+                  必要
+                  <IconInfoCircle size={14} aria-hidden />
+                </UnstyledButton>
+              </Popover.Target>
+              <Popover.Dropdown>
+                <Text size="sm">{REQUIRED_COUNT_DESCRIPTION}</Text>
+              </Popover.Dropdown>
+            </Popover>
+            <Box className={dayClasses.stepper}>
+              <ActionIcon
+                variant="subtle"
+                className={dayClasses.stepperButton}
+                aria-label="必要人数を減らす"
+                disabled={readOnly || !requirementsReady || (requiredCount ?? 0) <= 0}
+                onClick={() => onRequiredCountChange(Math.max((requiredCount ?? 0) - 1, 0))}
+              >
+                <IconMinus size={20} aria-hidden />
+              </ActionIcon>
+              <NumberInput
+                aria-label="必要人数"
+                className={dayClasses.stepperInput}
+                variant="unstyled"
+                hideControls
+                inputMode="numeric"
+                allowDecimal={false}
+                allowNegative={false}
+                min={0}
+                max={MAX_REQUIRED_COUNT}
+                clampBehavior="none"
+                isAllowed={createRequiredCountIsAllowed(onRequiredCountChange)}
+                disabled={readOnly || !requirementsReady}
+                value={requiredCount ?? ''}
+                onChange={(value) => onRequiredCountChange(normalizeRequiredCountInput(value))}
+              />
+              <ActionIcon
+                variant="subtle"
+                className={dayClasses.stepperButton}
+                aria-label="必要人数を増やす"
+                disabled={
+                  readOnly || !requirementsReady || (requiredCount ?? 0) >= MAX_REQUIRED_COUNT
+                }
+                onClick={() =>
+                  onRequiredCountChange(Math.min((requiredCount ?? 0) + 1, MAX_REQUIRED_COUNT))
+                }
+              >
+                <IconPlus size={20} aria-hidden />
+              </ActionIcon>
+            </Box>
+            <StaffingCount assigned={selectedSet.size} required={requiredCount} />
+            <Box className={dayClasses.publicationSlot}>{publicationSlot}</Box>
+          </Group>
+          {publicationNote && (
+            <Text size="xs" c="dimmed" ta="right" px={14} pb={6}>
+              {publicationNote}
+            </Text>
+          )}
+        </>
       ) : (
         <NumberInput
           label="必要人数"

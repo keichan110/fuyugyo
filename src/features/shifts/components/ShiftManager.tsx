@@ -13,6 +13,7 @@ import { isDayInSchedule } from '../shift-day-view';
 import { toMonth } from '../view-utils';
 import { AssignmentChangesControl } from './AssignmentChangesControl';
 import { CalendarDisplayKey } from './CalendarDisplayKey';
+import { MobileListUnsavedBar } from './MobileListUnsavedBar';
 import { cellKey } from './shift-manager-utils';
 import { ShiftAnalysis } from './ShiftAnalysis';
 import { ShiftAssignmentForm } from './ShiftAssignmentForm';
@@ -303,17 +304,20 @@ function ShiftManagerContent({
 
       {controller.formData.data && (
         <>
-          {controller.isDirty && (
-            <UnsavedChangesBar
-              count={controller.dirtyCount}
-              description="表示中の月の配置と必要人数を下書きとして保存します。メンバーには公開されません"
-              loading={controller.upsertMonthly.isPending || controller.isAutoAssigning}
-              saveLabel="下書きを保存"
-              extraActions={<AssignmentChangesControl controller={controller} />}
-              onCancel={controller.resetStage}
-              onSave={controller.saveMonthly}
-            />
-          )}
+          {controller.isDirty &&
+            (isMobile ? (
+              <MobileListUnsavedBar controller={controller} />
+            ) : (
+              <UnsavedChangesBar
+                count={controller.dirtyCount}
+                description="表示中の月の配置と必要人数を下書きとして保存します。メンバーには公開されません"
+                loading={controller.upsertMonthly.isPending || controller.isAutoAssigning}
+                saveLabel="下書きを保存"
+                extraActions={<AssignmentChangesControl controller={controller} />}
+                onCancel={controller.resetStage}
+                onSave={controller.saveMonthly}
+              />
+            ))}
           {controller.upsertMonthly.isError && (
             <ErrorAlert>
               {controller.upsertMonthly.error?.message ?? '保存に失敗しました'}

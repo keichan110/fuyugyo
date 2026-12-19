@@ -370,7 +370,7 @@ function SinglePublicationControl({
           disabled={disabled || hasUnsaved || publication.isPending}
           onChange={open}
           aria-label="この枠をメンバーに公開"
-          title={compact && hasUnsaved ? '公開するには先に保存してください' : undefined}
+          title={compact && hasUnsaved ? '一覧で保存すると公開できます' : undefined}
         />
         {!compact && (
           <Text size="xs" c="dimmed">

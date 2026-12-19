@@ -82,6 +82,41 @@ export function shiftWeek(date: string, direction: -1 | 1): string {
   return addDays(date, direction * 7);
 }
 
+/** その日が表示月の中にあり、入力上限を超えていないか。 */
+function isSelectableInMonth(date: string, month: string, today: string): boolean {
+  return toMonth(date) === month && isDayInSchedule(date, today);
+}
+
+/**
+ * 週の帯に並べる7日分の枠を返す。
+ * 表示月の外や入力上限を超える日は null（空白）にして、曜日の列位置を保つ。
+ */
+export function weekSlotsInMonth(
+  date: string,
+  month: string,
+  today: string = scheduleToday(),
+): (string | null)[] {
+  return weekDatesOf(date).map((day) => (isSelectableInMonth(day, month, today) ? day : null));
+}
+
+/**
+ * 表示月の中で週を送るときに選ぶ日を返す。移動先の週の同じ曜日を優先し、
+ * その日が月外ならその週で最も近い月内日にする。月内の日がない週なら undefined。
+ */
+export function adjacentWeekDayInMonth(
+  date: string,
+  direction: -1 | 1,
+  month: string,
+  today: string = scheduleToday(),
+): string | undefined {
+  const target = shiftWeek(date, direction);
+  if (isSelectableInMonth(target, month, today)) return target;
+  const days = weekDatesOf(target).filter((day) => isSelectableInMonth(day, month, today));
+  // 月内の日は週の中で連続する。月内の範囲が同じ曜日より前なら末尾、後ろなら先頭が最も近い
+  const last = days.at(-1);
+  return last !== undefined && last < target ? last : days[0];
+}
+
 /** 週の日付ボタンの充足表示。FILLED=ミント、SHORT=オレンジ、NEUTRAL=中立。 */
 export type DayTone = 'FILLED' | 'SHORT' | 'NEUTRAL';
 

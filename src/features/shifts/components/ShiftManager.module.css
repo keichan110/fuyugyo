@@ -985,3 +985,27 @@
       inset 0 0 1rem color-mix(in srgb, var(--mantine-color-brand-4) 30%, transparent);
   }
 }
+
+/* スマホの一覧の未保存バー。下部ナビの上に固定し、件数と操作を一行に収める。 */
+.listUnsavedBar {
+  --button-height-xs: 40px;
+  --button-padding-x-xs: 8px;
+  position: fixed;
+  z-index: 200;
+  inset-inline: 8px;
+  bottom: calc(8px + max(var(--app-shell-footer-offset, 0px), env(safe-area-inset-bottom, 0px)));
+  padding: 8px;
+  background-color: light-dark(var(--mantine-color-white), var(--mantine-color-body));
+}
+
+.listUnsavedCount {
+  white-space: nowrap;
+  color: light-dark(var(--mantine-color-orange-9), var(--mantine-color-orange-4));
+}
+
+/* 固定バーの背後に一覧の末尾が隠れないよう、表示中だけ下に余白を確保する。 */
+:global(.mantine-AppShell-main):has(.listUnsavedBar) {
+  padding-bottom: calc(
+    88px + max(var(--app-shell-footer-offset, 0px), env(safe-area-inset-bottom, 0px))
+  );
+}

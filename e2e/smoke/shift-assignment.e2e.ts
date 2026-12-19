@@ -20,17 +20,53 @@ test.describe('シフト管理（手動割当）', () => {
       const dateButton = page.getByRole('button', { name: /1\/18（日）の割り当てを編集/ });
       await dateButton.click();
       await page.getByRole('checkbox', { name: '伊藤 二郎' }).click();
-      await page.getByRole('button', { name: '下書きを保存' }).click();
-      await expect(page.getByText(/^未保存の変更 \d+件$/)).toBeHidden();
+      // 日の画面は件数と差分の確認だけで、未保存の日は公開できない
+      const unsavedBar = page.getByRole('region', { name: '未保存の変更' });
+      await expect(unsavedBar).toContainText('未保存 1件');
+      await expect(unsavedBar.getByRole('button', { name: '差分を見る' })).toBeVisible();
+      await expect(page.getByRole('button', { name: '下書きを保存' })).toHaveCount(0);
+      await expect(page.getByRole('switch', { name: 'この枠をメンバーに公開' })).toBeDisabled();
+      await expect(page.getByText('一覧で保存すると公開できます')).toBeVisible();
 
-      // リロードしても URL の日付で日の画面が復元され、割り当てが保存されている
+      // 一覧へ戻っても未保存が残り、取消は確認してから破棄する
+      await page.getByRole('button', { name: '一覧' }).click();
+      await page.setViewportSize({ width: 320, height: 640 });
+      await expect(unsavedBar).toContainText('未保存 1件');
+      // 下部ナビの表示切替でバーが動くため、3つのボタンの位置は同じ瞬間に測る
+      const barTops = await unsavedBar
+        .getByRole('button')
+        .evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().top));
+      expect(barTops).toHaveLength(3);
+      expect(new Set(barTops).size).toBe(1);
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+      ).toBeLessThanOrEqual(0);
+      await unsavedBar.getByRole('button', { name: '取消' }).click();
+      const confirm = page.getByRole('dialog', { name: '未保存 1件をすべて取り消しますか？' });
+      await confirm.getByRole('button', { name: 'キャンセル' }).click();
+      await expect(confirm).toBeHidden();
+      await unsavedBar.getByRole('button', { name: '下書きを保存' }).click();
+      await expect(unsavedBar).toBeHidden();
+
+      // リロード後に同じ日を開くと、割り当てが保存されている
       await page.reload();
+      await dateButton.click();
       await expect(page.getByRole('checkbox', { name: '伊藤 二郎' })).toBeChecked();
 
       // 一覧へ戻って、同じ日をもう一度開ける
       await page.getByRole('button', { name: '一覧' }).click();
       await page.getByRole('button', { name: /1\/18（日）の割り当てを編集/ }).click();
       await expect(page.getByRole('checkbox', { name: '伊藤 二郎' })).toBeChecked();
+
+      // 週送りは表示月の中にとどまり、月外の曜日は空白になる
+      await page.goto('/shifts/manage?department=ski&date=2026-01-25');
+      await page.getByRole('button', { name: '次の週' }).click();
+      await expect(page).toHaveURL(/date=2026-01-31/);
+      await expect(page.getByRole('button', { name: '次の週' })).toBeDisabled();
+      // 1/26（月）〜1/31（土）の6日だけが日付ボタンになる
+      await expect(
+        page.getByRole('group', { name: '週の日付' }).locator('button[aria-pressed]'),
+      ).toHaveCount(6);
     },
   );
   test(

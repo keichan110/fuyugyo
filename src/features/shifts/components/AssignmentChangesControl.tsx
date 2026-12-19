@@ -10,10 +10,14 @@ import { buildAssignmentChanges } from './assignment-changes';
 import { SavedAssignmentChanges } from './SavedAssignmentChanges';
 import type { useShiftManagerController } from './useShiftManagerController';
 
-type Props = { controller: ReturnType<typeof useShiftManagerController> };
+type Props = {
+  controller: ReturnType<typeof useShiftManagerController>;
+  /** 差分を開くボタンの文言。 */
+  label?: string;
+};
 
 /** カレンダーから担当部門・当月・表示中の種別の変更をまとめて確認する。 */
-export function AssignmentChangesControl({ controller }: Props) {
+export function AssignmentChangesControl({ controller, label = '差分' }: Props) {
   const [opened, setOpened] = useState(false);
   const changes = useMemo(
     () =>
@@ -51,7 +55,7 @@ export function AssignmentChangesControl({ controller }: Props) {
           controller.autoAssignMode
         }
       >
-        差分
+        {label}
       </AppButton>
       <Modal opened={opened} onClose={() => setOpened(false)} title="差分" size="xl" centered>
         <Stack gap="md">

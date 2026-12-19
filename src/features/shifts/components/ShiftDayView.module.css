@@ -16,7 +16,8 @@
 /* 全幅の Deep Teal ヘッダー。戻る操作を左、部門・勤務種別を中央に置く。 */
 .dayHeader {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  /* 左右を同じ幅にして、長い勤務種別名でも戻る操作と重ならず中央に置く。 */
+  grid-template-columns: 72px minmax(0, 1fr) 72px;
   align-items: center;
   min-height: 56px;
   padding: env(safe-area-inset-top, 0px) 6px 0;
@@ -40,6 +41,19 @@
   font-size: var(--mantine-font-size-md);
 }
 
+/* 対象月を上段、部門と勤務種別を下段に置く。 */
+.contextColumn {
+  min-width: 0;
+  padding-block: 6px;
+  text-align: center;
+}
+
+.contextMonth {
+  font-size: var(--mantine-font-size-md);
+  font-weight: 700;
+  line-height: 1.3;
+}
+
 /* 部門と勤務種別を表示し、勤務種別の選択操作を保つ。 */
 .contextRow {
   display: flex;
@@ -48,11 +62,21 @@
   font-size: 13px;
   line-height: 1.3;
   min-width: 0;
-  padding-block: 6px;
   font-weight: 700;
 }
 
+.contextDepartment {
+  flex: 0 0 auto;
+}
+
+/* 長い勤務種別名は省略し、全文は選択肢で読めるようにする。 */
+.contextSelect {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
 .contextRow input.contextInput {
+  text-overflow: ellipsis;
   min-height: 26px;
   height: 26px;
   padding-inline: 0 14px;
@@ -99,10 +123,6 @@
 .weekDay[data-selected] {
   color: var(--app-color-warm-white);
   background-color: var(--mantine-color-brand-6);
-}
-
-.weekDay[data-outside] {
-  opacity: 0.7;
 }
 
 .weekDay:disabled {
@@ -421,9 +441,7 @@
 /* 未保存の変更は、配置・分析のどちらでも画面下に一行で出す。 */
 .unsavedBar {
   --button-height-xs: 40px;
-  --button-height-sm: 40px;
   --button-padding-x-xs: 12px;
-  --button-padding-x-sm: 12px;
   position: sticky;
   bottom: 0;
   z-index: 10;

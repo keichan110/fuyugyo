@@ -70,6 +70,53 @@ test.describe('シフト管理（手動割当）', () => {
     },
   );
   test(
+    '未保存のまま別の月の日へ履歴移動すると確認し、キャンセルは保持・確定は破棄して移動する',
+    {
+      tag: '@smoke',
+    },
+    async ({ page }) => {
+      await page.setViewportSize({ width: 375, height: 667 });
+      // 2月の日 → 1月の日の順に、アプリ内の移動として履歴を積む
+      await page.goto('/shifts/manage?department=ski&date=2026-02-01');
+      await page.evaluate(() => {
+        window.history.pushState(
+          { __TSR_index: 1, __TSR_key: 'e2e', key: 'e2e' },
+          '',
+          '/shifts/manage?department=ski&date=2026-01-18',
+        );
+      });
+      await expect(page.getByRole('button', { name: /1\/18（日）/ })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+      const assignee = page.getByRole('checkbox', { name: '伊藤 二郎' });
+      await assignee.click();
+
+      const unsavedBar = page.getByRole('region', { name: '未保存の変更' });
+      const confirm = page.getByRole('dialog', { name: '未保存の変更があります' });
+      await page.goBack();
+      await expect(confirm).toContainText('対象月を変更する');
+      await confirm.getByRole('button', { name: 'キャンセル' }).click();
+      await expect(confirm).toBeHidden();
+      await expect(page).toHaveURL(/date=2026-01-18/);
+      await expect(
+        page.getByRole('group', { name: '週の日付' }).getByRole('button', { pressed: true }),
+      ).toHaveAccessibleName(/1\/18（日）/);
+      await expect(unsavedBar).toContainText('未保存 1件');
+      await expect(assignee).toBeChecked();
+
+      await page.goBack();
+      await confirm.getByRole('button', { name: '破棄して移動' }).click();
+      await expect(page).toHaveURL(/date=2026-02-01/);
+      await expect(
+        page.getByRole('group', { name: '週の日付' }).getByRole('button', { pressed: true }),
+      ).toHaveAccessibleName(/2\/1（日）/);
+      await expect(unsavedBar).toBeHidden();
+      await expect(confirm).toBeHidden();
+    },
+  );
+
+  test(
     'スマホでは月の日付が一日一行で並び、ページと一緒にスクロールする',
     {
       tag: '@smoke',

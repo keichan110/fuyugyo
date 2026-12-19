@@ -70,6 +70,23 @@ export function isSameShiftManagerWorkspace(
   return currentDepartment !== undefined && currentDepartment === departmentOf(next);
 }
 
+/**
+ * 同じ部門のシフト管理内で、移動先が表示月と別の月の日を指すなら、その日を返す。
+ * 月の切り替えは未保存の変更を破棄するため、移動を確定する前に確認する対象になる。
+ */
+export function otherMonthShiftDay(
+  current: { pathname: string; search: unknown },
+  next: { pathname: string; search: unknown },
+  month: string,
+  today: string = scheduleToday(),
+): string | undefined {
+  if (!isSameShiftManagerWorkspace(current, next)) return undefined;
+  if (typeof next.search !== 'object' || next.search === null) return undefined;
+  const search = parseShiftManagerSearch(Object.fromEntries(Object.entries(next.search)));
+  const date = resolveShiftDayDate(search, today);
+  return date !== undefined && toMonth(date) !== month ? date : undefined;
+}
+
 /** 指定日を含む月曜始まりの7日間を返す。 */
 export function weekDatesOf(date: string): string[] {
   const offsetFromMonday = (weekdayIndex(date) + 6) % 7;

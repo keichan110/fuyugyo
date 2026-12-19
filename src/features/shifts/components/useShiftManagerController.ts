@@ -20,7 +20,11 @@ import {
   useUpsertAssignments,
 } from '../queries';
 import type { ShiftViewItem } from '../schema';
-import { isSameShiftManagerWorkspace } from '../shift-day-view';
+import {
+  isSameShiftManagerWorkspace,
+  otherMonthShiftDay,
+  SHIFT_DAY_VIEWPORT_QUERY,
+} from '../shift-day-view';
 import { summarizeStaffing } from '../staffing';
 import { toMonth } from '../view-utils';
 import { countCurrentMonthWorkDays, type DetailedCellAssignment } from '../workload';
@@ -118,8 +122,14 @@ export function useShiftManagerController(departmentCode: DepartmentCode, dayDat
     [stagedCells, stagedRequirements],
   );
   const blocker = useBlocker({
-    // 同じ部門のシフト管理内の移動（一覧と日の画面の往復・日の切り替え）では未保存の変更を保持する
-    shouldBlockFn: ({ current, next }) => isDirty && !isSameShiftManagerWorkspace(current, next),
+    // 同じ部門のシフト管理内の移動（一覧と日の画面の往復・日の切り替え）では未保存の変更を保持する。
+    // ただしスマホで別の月の日へ移る（ブラウザの戻る・進む）と月ごと切り替わるため、
+    // URL が変わる前に止めて確認する。PC は URL の日付を使わないので対象外。
+    shouldBlockFn: ({ current, next }) =>
+      isDirty &&
+      (!isSameShiftManagerWorkspace(current, next) ||
+        (window.matchMedia(SHIFT_DAY_VIEWPORT_QUERY).matches &&
+          otherMonthShiftDay(current, next, month) !== undefined)),
     enableBeforeUnload: () => isDirty,
     withResolver: true,
   });
@@ -246,9 +256,23 @@ export function useShiftManagerController(departmentCode: DepartmentCode, dayDat
     requestNavigation({ type: 'month', nextMonth: toMonth(dayDate), selectedDate: dayDate });
   }, [dayDate, month, requestNavigation]);
 
+  // 履歴の移動を止めていて、移動先が別の月の日ならその日
+  const blockedMonthDay =
+    blocker.status === 'blocked'
+      ? otherMonthShiftDay(blocker.current, blocker.next, month)
+      : undefined;
   const confirmNavigation = () => {
-    if (blocker.status === 'blocked') blocker.proceed?.();
-    else if (pendingNav) applyNavigation(pendingNav);
+    if (blocker.status === 'blocked') {
+      // 同じ画面に留まる移動は作り直されないため、先に月の切り替えと破棄を適用する
+      if (blockedMonthDay) {
+        applyNavigation({
+          type: 'month',
+          nextMonth: toMonth(blockedMonthDay),
+          selectedDate: blockedMonthDay,
+        });
+      }
+      blocker.proceed?.();
+    } else if (pendingNav) applyNavigation(pendingNav);
     setPendingNav(null);
   };
   const cancelNavigation = () => {
@@ -650,6 +674,7 @@ export function useShiftManagerController(departmentCode: DepartmentCode, dayDat
     autoAssignMode,
     availabilities,
     blocker,
+    blockedMonthDay,
     cancelNavigation,
     changeActiveShiftType,
     confirmNavigation,

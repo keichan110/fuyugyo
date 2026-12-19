@@ -6,6 +6,7 @@ import {
   isDayInSchedule,
   isSameShiftManagerWorkspace,
   isShiftDayLocation,
+  otherMonthShiftDay,
   resolveShiftDayDate,
   shiftWeek,
   weekDatesOf,
@@ -168,5 +169,24 @@ describe('同じ部門のシフト管理内の移動', () => {
       }),
     ).toBe(false);
     expect(isSameShiftManagerWorkspace(manage({}), manage({}))).toBe(false);
+  });
+});
+
+describe('確認が必要な別の月の日への移動', () => {
+  const today = '2026-01-10';
+  const manage = (search: unknown) => ({ pathname: '/shifts/manage', search });
+  const current = manage({ department: 'ski', date: '2026-01-18' });
+  const move = (next: { pathname: string; search: unknown }) =>
+    otherMonthShiftDay(current, next, '2026-01', today);
+
+  it('同じ部門で別の月の日へ移るときは、その日を返す', () => {
+    expect(move(manage({ department: 'ski', date: '2026-02-01' }))).toBe('2026-02-01');
+  });
+
+  it('同じ月の日・一覧・扱えない日・別の部門は対象にしない', () => {
+    expect(move(manage({ department: 'ski', date: '2026-01-31' }))).toBeUndefined();
+    expect(move(manage({ department: 'ski' }))).toBeUndefined();
+    expect(move(manage({ department: 'ski', date: '2030-01-01' }))).toBeUndefined();
+    expect(move(manage({ department: 'snowboard', date: '2026-02-01' }))).toBeUndefined();
   });
 });

@@ -23,7 +23,7 @@ export function ShiftManagerDialogs({ controller }: ShiftManagerDialogsProps) {
         <Stack gap="md">
           <Text size="sm">
             未保存の変更が {controller.dirtyCount} 件あります。 このまま
-            {controller.pendingNav?.type === 'month'
+            {controller.pendingNav?.type === 'month' || controller.blockedMonthDay
               ? '対象月を変更する'
               : controller.pendingNav?.type === 'shiftType'
                 ? 'シフト種別を切り替える'

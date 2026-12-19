@@ -78,10 +78,13 @@ test(
         /E2E勤務希望/,
       );
       await page.getByRole('checkbox', { name: '鈴木 次郎' }).check();
+      // 日の画面には保存がないため、一覧へ戻って保存する
+      await page.getByRole('button', { name: '一覧' }).click();
       await page.getByRole('button', { name: '下書きを保存' }).click();
-      await expect(page.getByText(/^未保存の変更 \d+件$/)).toBeHidden();
-      // リロードしても URL の日付で日の画面が復元される
+      await expect(page.getByRole('button', { name: '下書きを保存' })).toBeHidden();
+      // リロードしても保存が残る
       await page.reload();
+      await editDay.click();
       await expect(page.getByRole('checkbox', { name: '鈴木 次郎' })).toBeChecked();
       // 一覧へ戻って、同じ日をもう一度開ける
       await page.getByRole('button', { name: '一覧' }).click();

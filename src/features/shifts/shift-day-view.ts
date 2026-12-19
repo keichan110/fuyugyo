@@ -70,6 +70,23 @@ export function isSameShiftManagerWorkspace(
   return currentDepartment !== undefined && currentDepartment === departmentOf(next);
 }
 
+/**
+ * 同じ部門のシフト管理内で、移動先が表示月と別の月の日を指すなら、その日を返す。
+ * 月の切り替えは未保存の変更を破棄するため、移動を確定する前に確認する対象になる。
+ */
+export function otherMonthShiftDay(
+  current: { pathname: string; search: unknown },
+  next: { pathname: string; search: unknown },
+  month: string,
+  today: string = scheduleToday(),
+): string | undefined {
+  if (!isSameShiftManagerWorkspace(current, next)) return undefined;
+  if (typeof next.search !== 'object' || next.search === null) return undefined;
+  const search = parseShiftManagerSearch(Object.fromEntries(Object.entries(next.search)));
+  const date = resolveShiftDayDate(search, today);
+  return date !== undefined && toMonth(date) !== month ? date : undefined;
+}
+
 /** 指定日を含む月曜始まりの7日間を返す。 */
 export function weekDatesOf(date: string): string[] {
   const offsetFromMonday = (weekdayIndex(date) + 6) % 7;
@@ -80,6 +97,41 @@ export function weekDatesOf(date: string): string[] {
 /** 週送り。曜日を維持するため、前後の週の同じ曜日（±7日）を返す。 */
 export function shiftWeek(date: string, direction: -1 | 1): string {
   return addDays(date, direction * 7);
+}
+
+/** その日が表示月の中にあり、入力上限を超えていないか。 */
+function isSelectableInMonth(date: string, month: string, today: string): boolean {
+  return toMonth(date) === month && isDayInSchedule(date, today);
+}
+
+/**
+ * 週の帯に並べる7日分の枠を返す。
+ * 表示月の外や入力上限を超える日は null（空白）にして、曜日の列位置を保つ。
+ */
+export function weekSlotsInMonth(
+  date: string,
+  month: string,
+  today: string = scheduleToday(),
+): (string | null)[] {
+  return weekDatesOf(date).map((day) => (isSelectableInMonth(day, month, today) ? day : null));
+}
+
+/**
+ * 表示月の中で週を送るときに選ぶ日を返す。移動先の週の同じ曜日を優先し、
+ * その日が月外ならその週で最も近い月内日にする。月内の日がない週なら undefined。
+ */
+export function adjacentWeekDayInMonth(
+  date: string,
+  direction: -1 | 1,
+  month: string,
+  today: string = scheduleToday(),
+): string | undefined {
+  const target = shiftWeek(date, direction);
+  if (isSelectableInMonth(target, month, today)) return target;
+  const days = weekDatesOf(target).filter((day) => isSelectableInMonth(day, month, today));
+  // 月内の日は週の中で連続する。月内の範囲が同じ曜日より前なら末尾、後ろなら先頭が最も近い
+  const last = days.at(-1);
+  return last !== undefined && last < target ? last : days[0];
 }
 
 /** 週の日付ボタンの充足表示。FILLED=ミント、SHORT=オレンジ、NEUTRAL=中立。 */

@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  adjacentWeekDayInMonth,
   dayTone,
   isDayInSchedule,
   isSameShiftManagerWorkspace,
   isShiftDayLocation,
+  otherMonthShiftDay,
   resolveShiftDayDate,
   shiftWeek,
   weekDatesOf,
+  weekSlotsInMonth,
 } from '../src/features/shifts/shift-day-view';
 
 describe('日の画面の週', () => {
@@ -32,6 +35,65 @@ describe('日の画面の週', () => {
     expect(shiftWeek('2026-12-03', 1)).toBe('2026-12-10');
     expect(shiftWeek('2026-12-03', -1)).toBe('2026-11-26');
     expect(shiftWeek('2026-12-31', 1)).toBe('2027-01-07');
+  });
+});
+
+describe('表示月の中の週の帯', () => {
+  const today = '2026-01-10';
+
+  it('月初・月末の月外の日は空白にして7列を保つ', () => {
+    expect(weekSlotsInMonth('2026-01-01', '2026-01', today)).toEqual([
+      null,
+      null,
+      null,
+      '2026-01-01',
+      '2026-01-02',
+      '2026-01-03',
+      '2026-01-04',
+    ]);
+    expect(weekSlotsInMonth('2026-01-31', '2026-01', today)).toEqual([
+      '2026-01-26',
+      '2026-01-27',
+      '2026-01-28',
+      '2026-01-29',
+      '2026-01-30',
+      '2026-01-31',
+      null,
+    ]);
+  });
+
+  it('週送りは同じ曜日を選び、月外なら最も近い月内日にする', () => {
+    expect(adjacentWeekDayInMonth('2026-01-14', 1, '2026-01', today)).toBe('2026-01-21');
+    expect(adjacentWeekDayInMonth('2026-01-25', 1, '2026-01', today)).toBe('2026-01-31');
+    expect(adjacentWeekDayInMonth('2026-01-05', -1, '2026-01', today)).toBe('2026-01-01');
+  });
+
+  it('月内の日がない方向へは移動できず、年もまたがない', () => {
+    expect(adjacentWeekDayInMonth('2026-01-31', 1, '2026-01', today)).toBeUndefined();
+    expect(adjacentWeekDayInMonth('2026-01-01', -1, '2026-01', today)).toBeUndefined();
+    expect(adjacentWeekDayInMonth('2026-12-27', 1, '2026-12', today)).toBe('2026-12-31');
+    expect(adjacentWeekDayInMonth('2026-12-31', 1, '2026-12', today)).toBeUndefined();
+  });
+
+  it('月内日が1日だけの週でも、その日へ移動できる', () => {
+    // 2026-08-31 は月曜で、この週の8月の日はこの1日だけ
+    expect(adjacentWeekDayInMonth('2026-08-30', 1, '2026-08', today)).toBe('2026-08-31');
+    expect(weekSlotsInMonth('2026-08-31', '2026-08', today)).toEqual([
+      '2026-08-31',
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+    ]);
+  });
+
+  it('入力上限を超える日は空白にして移動先にしない', () => {
+    expect(weekSlotsInMonth('2027-01-31', '2027-02', today).every((day) => day === null)).toBe(
+      true,
+    );
+    expect(adjacentWeekDayInMonth('2027-01-31', 1, '2027-02', today)).toBeUndefined();
   });
 });
 
@@ -107,5 +169,24 @@ describe('同じ部門のシフト管理内の移動', () => {
       }),
     ).toBe(false);
     expect(isSameShiftManagerWorkspace(manage({}), manage({}))).toBe(false);
+  });
+});
+
+describe('確認が必要な別の月の日への移動', () => {
+  const today = '2026-01-10';
+  const manage = (search: unknown) => ({ pathname: '/shifts/manage', search });
+  const current = manage({ department: 'ski', date: '2026-01-18' });
+  const move = (next: { pathname: string; search: unknown }) =>
+    otherMonthShiftDay(current, next, '2026-01', today);
+
+  it('同じ部門で別の月の日へ移るときは、その日を返す', () => {
+    expect(move(manage({ department: 'ski', date: '2026-02-01' }))).toBe('2026-02-01');
+  });
+
+  it('同じ月の日・一覧・扱えない日・別の部門は対象にしない', () => {
+    expect(move(manage({ department: 'ski', date: '2026-01-31' }))).toBeUndefined();
+    expect(move(manage({ department: 'ski' }))).toBeUndefined();
+    expect(move(manage({ department: 'ski', date: '2030-01-01' }))).toBeUndefined();
+    expect(move(manage({ department: 'snowboard', date: '2026-02-01' }))).toBeUndefined();
   });
 });

@@ -66,6 +66,10 @@ export function ShiftDayView({
 }: Props) {
   const shiftTypeId = controller.activeShiftTypeId;
   const published = isPublishedCell(controller.shiftByCell, cellKey(date, shiftTypeId));
+  // 表示中の日に未保存の変更があると、保存するまで公開できない
+  const unsaved =
+    controller.stagedCells.has(cellKey(date, shiftTypeId)) ||
+    controller.stagedRequirements.has(cellKey(date, shiftTypeId));
   // 選択状態が URL の日に追いつく前は、別の日の編集内容を見せない
   const ready = controller.selectedCell?.date === date;
 
@@ -83,25 +87,34 @@ export function ShiftDayView({
         >
           一覧
         </AppButton>
-        <Box className={classes.contextRow}>
-          <span>{getDepartmentAppearance(controller.departmentCode).label}・</span>
-          <Select
-            aria-label="勤務種別"
-            variant="unstyled"
-            size="xs"
-            data={shiftTypes.map((type) => ({ value: type.id, label: type.name }))}
-            value={shiftTypeId || null}
-            disabled={controller.isAutoAssigning || !controller.formData.data}
-            allowDeselect={false}
-            // 文字だけの見た目にするため、選択中の種別名の長さに入力欄の幅を合わせる
-            w={`${Math.max(activeShiftTypeName.length, 1) * 13 + 20}px`}
-            rightSectionWidth={14}
-            rightSection={<IconChevronDown size={12} className={classes.contextChevron} />}
-            classNames={{ input: classes.contextInput }}
-            onChange={(value) => {
-              if (value && value !== shiftTypeId) controller.changeActiveShiftType(value);
-            }}
-          />
+        <Box className={classes.contextColumn}>
+          <Text className={classes.contextMonth}>
+            {Number(controller.month.slice(0, 4))}年{Number(controller.month.slice(5))}月
+          </Text>
+          <Box className={classes.contextRow}>
+            <span className={classes.contextDepartment}>
+              {getDepartmentAppearance(controller.departmentCode).label}・
+            </span>
+            <Select
+              aria-label="勤務種別"
+              variant="unstyled"
+              size="xs"
+              data={shiftTypes.map((type) => ({ value: type.id, label: type.name }))}
+              value={shiftTypeId || null}
+              disabled={controller.isAutoAssigning || !controller.formData.data}
+              allowDeselect={false}
+              // 文字だけの見た目にするため、選択中の種別名の長さに入力欄の幅を合わせる
+              w={`${Math.max(activeShiftTypeName.length, 1) * 13 + 20}px`}
+              className={classes.contextSelect}
+              comboboxProps={{ width: 240 }}
+              rightSectionWidth={14}
+              rightSection={<IconChevronDown size={12} className={classes.contextChevron} />}
+              classNames={{ input: classes.contextInput }}
+              onChange={(value) => {
+                if (value && value !== shiftTypeId) controller.changeActiveShiftType(value);
+              }}
+            />
+          </Box>
         </Box>
       </Box>
       <ShiftDayWeek
@@ -189,6 +202,7 @@ export function ShiftDayView({
                   availabilities={controller.availabilities.data ?? NO_AVAILABILITIES}
                   focusedInstructorId={null}
                   onAnalyzeInstructor={onAnalyzeCandidate}
+                  publicationNote={unsaved ? '一覧で保存すると公開できます' : undefined}
                   publicationSlot={
                     <ShiftPublicationControls
                       key={`single:${date}:${controller.departmentCode}:${shiftTypeId}`}

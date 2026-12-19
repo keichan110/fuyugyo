@@ -1,4 +1,8 @@
-import type { ExecutionContext, ScheduledController } from '@cloudflare/workers-types';
+import type {
+  ExecutionContext,
+  MessageBatch,
+  ScheduledController,
+} from '@cloudflare/workers-types';
 import { captureException, withSentry } from '@sentry/cloudflare';
 import { Hono } from 'hono';
 import { csrf } from 'hono/csrf';
@@ -16,6 +20,7 @@ import { instructorsRoute } from '@/features/instructors/api';
 import { invitationsRoute } from '@/features/invitations/api';
 import { liffRoute } from '@/features/liff/api';
 import { lineWebhookRoute } from '@/features/line-webhook/api';
+import { handleWeeklyScheduleQueue } from '@/features/line-webhook/weekly-schedule/api';
 import { managerManualRoute } from '@/features/manual/api';
 import { notificationsRoute } from '@/features/notifications/api';
 import { seasonAnalysisRoute } from '@/features/season-analysis/api';
@@ -89,9 +94,10 @@ function scheduled(
   ctx: ExecutionContext,
 ): Promise<void> {
   const db = createDb(env.DB);
+  const context = { weeklySchedulePrepareQueue: env.WEEKLY_SCHEDULE_PREPARE_QUEUE };
   const task = Promise.allSettled(
     selectDueJobs(controller.scheduledTime).map((payload) =>
-      runScheduledJob(db, payload).catch((error: unknown) => {
+      runScheduledJob(db, payload, context).catch((error: unknown) => {
         console.error(`[scheduler] job failed: ${payload.jobId}`, error);
         captureException(error, { tags: { jobId: payload.jobId } });
       }),
@@ -101,5 +107,12 @@ function scheduled(
   return task;
 }
 
-// Hono アプリに scheduled を足して export する。`fetch` / `request` はそのまま使える
-export default withSentry(workerSentryOptions, Object.assign(routes, { scheduled }));
+/** キューのハンドラ。キューを使うのは週次の LINE 配信だけ。`scheduled` と同じく完了を待たせる。 */
+function queue(batch: MessageBatch, env: Env, ctx: ExecutionContext): Promise<void> {
+  const task = handleWeeklyScheduleQueue(batch, env);
+  ctx.waitUntil(task);
+  return task;
+}
+
+// Hono アプリに scheduled と queue を足して export する。`fetch` / `request` はそのまま使える
+export default withSentry(workerSentryOptions, Object.assign(routes, { scheduled, queue }));

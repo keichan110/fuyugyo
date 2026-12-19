@@ -51,7 +51,7 @@ Sentry 管理画面での設定が必要。Sentry プロジェクトで以下を
 
 ## 天気取得の定期実行監視（Cron Monitor）
 
-Cron Trigger は毎時23分の1本だけで、`scheduled` が予定時刻の JST の時から実行するジョブを選ぶ（`src/server/scheduler.ts`）。ジョブごとに `captureCheckIn` で開始時に `in_progress`、完了時に `ok` または `error` を送る。同じチェックイン ID で開始と完了を紐付ける。監視は最初のチェックインで作成され、以後もコードから設定を更新する。
+Cron Trigger は毎時23分の1本だけで、`scheduled` が予定時刻の JST の曜日と時から実行するジョブを選ぶ（`src/server/scheduler.ts`）。ジョブごとに `captureCheckIn` で開始時に `in_progress`、完了時に `ok` または `error` を送る。同じチェックイン ID で開始と完了を紐付ける。監視は最初のチェックインで作成され、以後もコードから設定を更新する。
 
 ### スケジュール
 
@@ -63,6 +63,8 @@ Worker と Sentry のスケジュールは別々に持つ。Sentry はジョブ�
 | `weather-fetch` の実行時刻                  | JST 1・4・7・10・13・16・19・22時 | 予定時刻の JST の時で選ぶ。JST 0時は対象外                           |
 | `availability-request-reminders` の実行時刻 | JST 0時台                         | 回答依頼の催促。日付が変わった直後に判定する                         |
 | `notification-retention` の実行時刻         | JST 3時台                         | 作成から90日を過ぎた通知の削除。毎日1回                              |
+| `weekly-line-schedule` の実行時刻           | JST 木曜19時台                    | 週末からの勤務予定の LINE 配信                                       |
+| Sentry の `weekly-line-schedule`            | `23 10 * * 4`（UTC）              | 上の JST 木曜19時を UTC に直した値（UTC 木曜10時）                   |
 | Sentry の `availability-request-reminders`  | `23 15 * * *`（UTC）              | 上の JST 0時を UTC に直した値（UTC 15時）                            |
 | Sentry の `notification-retention`          | `23 18 * * *`（UTC）              | 上の JST 3時を UTC に直した値（UTC 18時）                            |
 | Sentry の `weather-fetch`                   | `23 1-23/3 * * *`（UTC）          | 上の JST 8時刻を UTC に直した値（UTC 16・19・22・1・4・7・10・13時） |
@@ -82,6 +84,23 @@ UTC の時リストは、`scheduler.ts` に登録した JST の実行時刻を U
 ジョブは Cron Trigger の予定時刻（`ScheduledController.scheduledTime`）を基準に選び、ジョブ本体にも予定時刻を渡す。実行が遅れても対象は変わらない。スケジュールの変更は、リリース後最初のチェックインで同じ監視に反映される。リリース後は Sentry の `weather-fetch` の次回実行予定が、次の JST 1・4・7・10・13・16・19・22時のいずれかになっていることを確認する。
 
 HTTP 200・304 と、地点未登録・Expires 前による取得不要は `ok`。通信・レスポンス解析・D1 の読み書きの失敗は `error` とする。失敗ログの保存にも失敗した場合も `error` を維持する。開始が届かなければ missed、開始後に完了が届かなければ最大実行時間超過として検知する。
+
+### 週次 LINE 配信の監視
+
+`weekly-line-schedule` の Cron Monitor が確認するのは、準備依頼をキューに1件登録するところまで。対象者の選定と送信はキューの処理で行うため、その失敗は Issue として通知する（タグ `endpoint: line.weekly-schedule`）。Issue Alert がこのタグの新規・再発も通知することを確認する。利用者の識別子と例外の本文は含めず、件数だけを付ける。
+
+| `failureKind`        | 内容                                                                   |
+| -------------------- | ---------------------------------------------------------------------- |
+| `enqueue_failed`     | 準備依頼または送信依頼の登録に失敗した（登録できた件数と残りを付ける） |
+| `not_configured`     | アクセストークンが未設定                                               |
+| `quota_unavailable`  | 配信枠を確認できず、全員への配信を見送った                             |
+| `quota_insufficient` | 残りの配信枠が対象人数より少なく、全員への配信を見送った               |
+| `push_failed`        | 1人への送信に失敗した（再送しない）                                    |
+| `expired`            | 予定時刻から2時間を過ぎた依頼を処理しなかった                          |
+| `invalid_message`    | 依頼の形式が違う                                                       |
+| `prepare_failed`     | 準備中の予期しない例外                                                 |
+| `send_failed`        | 送信中の予期しない例外                                                 |
+| `dead_letter`        | CPU 時間の超過などで完了しなかった依頼が失敗専用キューに移った         |
 
 ### 通知の削除監視
 

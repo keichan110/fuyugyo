@@ -1,7 +1,10 @@
 name = "fuyugyo"
 main = "src/index.ts"
 compatibility_date = "2024-11-01"
-compatibility_flags = ["nodejs_compat"]
+# unhandled_rejection_after_microtask_checkpoint: 互換日付 2026-03-03 以降の既定動作だけを先に有効にする。
+# 無いと、catch 済みの Promise 拒否（jose 6.2.5 以降の不正な JWT の検証など）が未処理として誤報告される。
+# compatibility_date を 2026-03-03 以降に上げたら削除する。
+compatibility_flags = ["nodejs_compat", "unhandled_rejection_after_microtask_checkpoint"]
 
 # D1 データベースバインディング（既存 DB をそのまま利用）
 [[d1_databases]]

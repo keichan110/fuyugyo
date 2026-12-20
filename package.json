@@ -74,7 +74,7 @@
     "@sentry/bundler-plugins": "^11.11.0",
     "@tanstack/router-cli": "1.167.46",
     "@tanstack/router-plugin": "1.168.48",
-    "@types/node": "26.0.1",
+    "@types/node": "26.6.12",
     "@types/react": "19.2.18",
     "@types/react-dom": "19.2.7",
     "@vitejs/plugin-react": "6.3.1",

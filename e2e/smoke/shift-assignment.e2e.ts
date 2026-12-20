@@ -32,6 +32,8 @@ test.describe('シフト管理（手動割当）', () => {
       await page.getByRole('button', { name: '一覧' }).click();
       await page.setViewportSize({ width: 320, height: 640 });
       await expect(unsavedBar).toContainText('未保存 1件');
+      // 「未保存 1件」は日の画面にも出るため、一覧のバー（ボタン3つ）に切り替わるまで待つ
+      await expect(unsavedBar.getByRole('button')).toHaveCount(3);
       // 下部ナビの表示切替でバーが動くため、3つのボタンの位置は同じ瞬間に測る
       const barTops = await unsavedBar
         .getByRole('button')

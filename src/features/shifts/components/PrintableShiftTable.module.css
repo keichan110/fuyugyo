@@ -89,7 +89,8 @@
 
   .sheet {
     max-width: none;
-    padding: 0;
+    /* 外枠線が印刷可能領域の外で切れないよう、左右に余白を確保する。 */
+    padding: 0 1mm;
   }
 
   /* ページをまたぐときに列見出しを繰り返す */
@@ -110,6 +111,8 @@
 
   :global(body[data-print-layout='shift-table'] .mantine-AppShell-main) {
     padding: 0 !important;
+    /* 印刷切り替え中の遷移値が余白指定より優先されるのを防ぐ。 */
+    transition: none !important;
   }
 
   :global(body[data-print-layout='shift-table'] .mantine-AppShell-main > *:not([data-print-root])) {

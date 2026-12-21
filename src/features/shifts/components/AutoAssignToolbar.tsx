@@ -58,7 +58,7 @@ export function AutoAssignToolbar({
             <Group gap={6} wrap="nowrap" align="flex-start">
               <IconRefresh size={14} className={classes.autoAssignNoteIcon} aria-hidden />
               <Text size="xs">
-                うち <strong>{replacedDateCount}日</strong>は、現在の配置と備考を案で置き換えます。
+                うち <strong>{replacedDateCount}日</strong>は、現在の配置を案で置き換えます。
               </Text>
             </Group>
           )}

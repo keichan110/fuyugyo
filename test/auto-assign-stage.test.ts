@@ -11,28 +11,48 @@ import { solveAutoAssignments } from '../src/features/shifts/auto-assign-solver'
 import { listOperatingDays } from '../src/features/shifts/operating-streaks';
 
 describe('applyAutoAssignProposals', () => {
-  it('対象日の既存ステージを白紙にして提案で置き換える', () => {
+  const proposal = (date: string) => ({
+    date,
+    shiftTypeId: 'lesson',
+    instructorIds: ['a', 'b'],
+    shortage: { count: 0, reasons: [] },
+  });
+
+  it('対象日の配置を提案で置き換え、未保存の備考と対象外の編集は保持する', () => {
     const result = applyAutoAssignProposals({
       stagedCells: new Map([
-        ['2026-01-10:lesson', { instructorIds: ['old'], description: '保持しない' }],
+        ['2026-01-10:lesson', { instructorIds: ['old'], description: '未保存の備考' }],
         ['2026-01-11:lesson', { instructorIds: ['other'], description: '対象外' }],
       ]),
-      proposals: [
-        {
-          date: '2026-01-10',
-          shiftTypeId: 'lesson',
-          instructorIds: ['a', 'b'],
-          shortage: { count: 0, reasons: [] },
-        },
-      ],
+      proposals: [proposal('2026-01-10')],
+      shiftByCell: new Map([['2026-01-10:lesson', { description: '保存済み' }]]),
     });
 
     expect(result).toEqual(
       new Map([
-        ['2026-01-10:lesson', { instructorIds: ['a', 'b'], description: '' }],
+        ['2026-01-10:lesson', { instructorIds: ['a', 'b'], description: '未保存の備考' }],
         ['2026-01-11:lesson', { instructorIds: ['other'], description: '対象外' }],
       ]),
     );
+  });
+
+  it('意図的に空欄にした未保存の備考は、保存済みの備考に戻さない', () => {
+    const result = applyAutoAssignProposals({
+      stagedCells: new Map([['2026-01-10:lesson', { instructorIds: [], description: '' }]]),
+      proposals: [proposal('2026-01-10')],
+      shiftByCell: new Map([['2026-01-10:lesson', { description: '保存済み' }]]),
+    });
+    expect(result.get('2026-01-10:lesson')?.description).toBe('');
+  });
+
+  it('未保存の編集がない枠は保存済みの備考を使い、保存済みもなければ空欄にする', () => {
+    const result = applyAutoAssignProposals({
+      stagedCells: new Map(),
+      proposals: [proposal('2026-01-10'), proposal('2026-01-11')],
+      shiftByCell: new Map([['2026-01-10:lesson', { description: '集合は8時' }]]),
+    });
+    expect(result.get('2026-01-10:lesson')?.description).toBe('集合は8時');
+    expect(result.get('2026-01-11:lesson')?.description).toBe('');
   });
 });
 
@@ -56,7 +76,7 @@ describe('excludePublishedProposals', () => {
 });
 
 describe('自動割当の確認と未保存編集', () => {
-  it('要確認の理由を保存可能な備考へ残す', () => {
+  it('要確認の理由がある新規枠でも備考へ書き込まない', () => {
     const result = applyAutoAssignProposals({
       stagedCells: new Map(),
       proposals: [
@@ -68,10 +88,9 @@ describe('自動割当の確認と未保存編集', () => {
           reviewReasons: ['認定指導員のみの構成', '要調整の勤務: A'],
         },
       ],
+      shiftByCell: new Map(),
     });
-    expect(result.get('2026-01-10:lesson')?.description).toBe(
-      '要確認: 認定指導員のみの構成\n要確認: 要調整の勤務: A',
-    );
+    expect(result.get('2026-01-10:lesson')?.description).toBe('');
   });
 
   it('当該部門の編集だけを置換し、削除と新規勤務も判断に含める', () => {

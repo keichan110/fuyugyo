@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { rmSync, writeFileSync } from 'node:fs';
 
 import { E2E_BASE_URL, E2E_JWT_EXPIRES_IN, E2E_JWT_SECRET, E2E_PERSIST_DIR } from './env.ts';
+import { E2E_POSTINGS_VARS } from './fixtures/postings.ts';
 import { seedE2e } from './seed.ts';
 
 /** `CLOUDFLARE_ENV=e2e` のとき vite-plugin が「だけ」読む環境変数ファイル（gitignore 済み） */
@@ -24,6 +25,7 @@ const e2eVars = [
   'LINE_CHANNEL_SECRET=e2e-dummy-line-channel-secret',
   `APP_URL=${E2E_BASE_URL}`,
   'SENTRY_DSN=',
+  ...Object.entries(E2E_POSTINGS_VARS).map(([name, value]) => `${name}=${value}`),
   '',
 ].join('\n');
 

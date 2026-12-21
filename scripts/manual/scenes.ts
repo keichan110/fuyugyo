@@ -89,7 +89,7 @@ export async function captureChapter(chapter: string, browser: Browser, options:
         await expect(shift).toBeVisible();
         await screenshot('agenda');
         await page.getByRole('button', { name: '印刷', exact: true }).click();
-        await expect(page.getByRole('dialog', { name: 'シフト表を印刷' })).toBeVisible();
+        await expect(page.getByRole('dialog', { name: '印刷' })).toBeVisible();
         await screenshot('print-settings');
       },
       'member/notifications': async () => {

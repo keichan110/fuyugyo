@@ -9,56 +9,35 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as WeatherPointRouteImport } from './routes/weather-point'
-import { Route as UsersRouteImport } from './routes/users'
-import { Route as ShiftTypesRouteImport } from './routes/shift-types'
-import { Route as NotificationsRouteImport } from './routes/notifications'
-import { Route as LoginRouteImport } from './routes/login'
-import { Route as InstructorsRouteImport } from './routes/instructors'
-import { Route as CertificationsRouteImport } from './routes/certifications'
-import { Route as CertificationRequirementsRouteImport } from './routes/certification-requirements'
-import { Route as AvailabilitiesRouteImport } from './routes/availabilities'
-import { Route as ShiftsRouteRouteImport } from './routes/shifts/route'
-import { Route as AnalysisRouteRouteImport } from './routes/analysis/route'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as ShiftsIndexRouteImport } from './routes/shifts/index'
-import { Route as ShiftsPrintRouteImport } from './routes/shifts/print'
-import { Route as ShiftsManageRouteImport } from './routes/shifts/manage'
+import { Route as AnalysisRouteRouteImport } from './routes/analysis/route'
+import { Route as AvailabilitiesRouteImport } from './routes/availabilities'
+import { Route as CertificationRequirementsRouteImport } from './routes/certification-requirements'
+import { Route as CertificationsRouteImport } from './routes/certifications'
+import { Route as InstructorsRouteImport } from './routes/instructors'
+import { Route as LoginRouteImport } from './routes/login'
+import { Route as NotificationsRouteImport } from './routes/notifications'
+import { Route as ShiftTypesRouteImport } from './routes/shift-types'
+import { Route as ShiftsRouteRouteImport } from './routes/shifts/route'
+import { Route as UsersRouteImport } from './routes/users'
+import { Route as WeatherPointRouteImport } from './routes/weather-point'
 import { Route as AnalysisSeasonRouteImport } from './routes/analysis/season'
+import { Route as ShiftsIndexRouteImport } from './routes/shifts/index'
+import { Route as ShiftsManageRouteImport } from './routes/shifts/manage'
 
-const WeatherPointRoute = WeatherPointRouteImport.update({
-  id: '/weather-point',
-  path: '/weather-point',
+const IndexRoute = IndexRouteImport.update({
+  id: '/',
+  path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const UsersRoute = UsersRouteImport.update({
-  id: '/users',
-  path: '/users',
+const AnalysisRouteRoute = AnalysisRouteRouteImport.update({
+  id: '/analysis',
+  path: '/analysis',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ShiftTypesRoute = ShiftTypesRouteImport.update({
-  id: '/shift-types',
-  path: '/shift-types',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const NotificationsRoute = NotificationsRouteImport.update({
-  id: '/notifications',
-  path: '/notifications',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const LoginRoute = LoginRouteImport.update({
-  id: '/login',
-  path: '/login',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const InstructorsRoute = InstructorsRouteImport.update({
-  id: '/instructors',
-  path: '/instructors',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const CertificationsRoute = CertificationsRouteImport.update({
-  id: '/certifications',
-  path: '/certifications',
+const AvailabilitiesRoute = AvailabilitiesRouteImport.update({
+  id: '/availabilities',
+  path: '/availabilities',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CertificationRequirementsRoute =
@@ -67,9 +46,29 @@ const CertificationRequirementsRoute =
     path: '/certification-requirements',
     getParentRoute: () => rootRouteImport,
   } as any)
-const AvailabilitiesRoute = AvailabilitiesRouteImport.update({
-  id: '/availabilities',
-  path: '/availabilities',
+const CertificationsRoute = CertificationsRouteImport.update({
+  id: '/certifications',
+  path: '/certifications',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const InstructorsRoute = InstructorsRouteImport.update({
+  id: '/instructors',
+  path: '/instructors',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LoginRoute = LoginRouteImport.update({
+  id: '/login',
+  path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const NotificationsRoute = NotificationsRouteImport.update({
+  id: '/notifications',
+  path: '/notifications',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ShiftTypesRoute = ShiftTypesRouteImport.update({
+  id: '/shift-types',
+  path: '/shift-types',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ShiftsRouteRoute = ShiftsRouteRouteImport.update({
@@ -77,35 +76,30 @@ const ShiftsRouteRoute = ShiftsRouteRouteImport.update({
   path: '/shifts',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AnalysisRouteRoute = AnalysisRouteRouteImport.update({
-  id: '/analysis',
-  path: '/analysis',
+const UsersRoute = UsersRouteImport.update({
+  id: '/users',
+  path: '/users',
   getParentRoute: () => rootRouteImport,
 } as any)
-const IndexRoute = IndexRouteImport.update({
-  id: '/',
-  path: '/',
+const WeatherPointRoute = WeatherPointRouteImport.update({
+  id: '/weather-point',
+  path: '/weather-point',
   getParentRoute: () => rootRouteImport,
+} as any)
+const AnalysisSeasonRoute = AnalysisSeasonRouteImport.update({
+  id: '/season',
+  path: '/season',
+  getParentRoute: () => AnalysisRouteRoute,
 } as any)
 const ShiftsIndexRoute = ShiftsIndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => ShiftsRouteRoute,
 } as any)
-const ShiftsPrintRoute = ShiftsPrintRouteImport.update({
-  id: '/print',
-  path: '/print',
-  getParentRoute: () => ShiftsRouteRoute,
-} as any)
 const ShiftsManageRoute = ShiftsManageRouteImport.update({
   id: '/manage',
   path: '/manage',
   getParentRoute: () => ShiftsRouteRoute,
-} as any)
-const AnalysisSeasonRoute = AnalysisSeasonRouteImport.update({
-  id: '/season',
-  path: '/season',
-  getParentRoute: () => AnalysisRouteRoute,
 } as any)
 
 export interface FileRoutesByFullPath {
@@ -123,7 +117,6 @@ export interface FileRoutesByFullPath {
   '/weather-point': typeof WeatherPointRoute
   '/analysis/season': typeof AnalysisSeasonRoute
   '/shifts/manage': typeof ShiftsManageRoute
-  '/shifts/print': typeof ShiftsPrintRoute
   '/shifts/': typeof ShiftsIndexRoute
 }
 export interface FileRoutesByTo {
@@ -140,7 +133,6 @@ export interface FileRoutesByTo {
   '/weather-point': typeof WeatherPointRoute
   '/analysis/season': typeof AnalysisSeasonRoute
   '/shifts/manage': typeof ShiftsManageRoute
-  '/shifts/print': typeof ShiftsPrintRoute
   '/shifts': typeof ShiftsIndexRoute
 }
 export interface FileRoutesById {
@@ -159,7 +151,6 @@ export interface FileRoutesById {
   '/weather-point': typeof WeatherPointRoute
   '/analysis/season': typeof AnalysisSeasonRoute
   '/shifts/manage': typeof ShiftsManageRoute
-  '/shifts/print': typeof ShiftsPrintRoute
   '/shifts/': typeof ShiftsIndexRoute
 }
 export interface FileRouteTypes {
@@ -179,7 +170,6 @@ export interface FileRouteTypes {
     | '/weather-point'
     | '/analysis/season'
     | '/shifts/manage'
-    | '/shifts/print'
     | '/shifts/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -196,7 +186,6 @@ export interface FileRouteTypes {
     | '/weather-point'
     | '/analysis/season'
     | '/shifts/manage'
-    | '/shifts/print'
     | '/shifts'
   id:
     | '__root__'
@@ -214,7 +203,6 @@ export interface FileRouteTypes {
     | '/weather-point'
     | '/analysis/season'
     | '/shifts/manage'
-    | '/shifts/print'
     | '/shifts/'
   fileRoutesById: FileRoutesById
 }
@@ -235,74 +223,11 @@ export interface RootRouteChildren {
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/weather-point': {
-      id: '/weather-point'
-      path: '/weather-point'
-      fullPath: '/weather-point'
-      preLoaderRoute: typeof WeatherPointRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/users': {
-      id: '/users'
-      path: '/users'
-      fullPath: '/users'
-      preLoaderRoute: typeof UsersRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/shift-types': {
-      id: '/shift-types'
-      path: '/shift-types'
-      fullPath: '/shift-types'
-      preLoaderRoute: typeof ShiftTypesRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/notifications': {
-      id: '/notifications'
-      path: '/notifications'
-      fullPath: '/notifications'
-      preLoaderRoute: typeof NotificationsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/login': {
-      id: '/login'
-      path: '/login'
-      fullPath: '/login'
-      preLoaderRoute: typeof LoginRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/instructors': {
-      id: '/instructors'
-      path: '/instructors'
-      fullPath: '/instructors'
-      preLoaderRoute: typeof InstructorsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/certifications': {
-      id: '/certifications'
-      path: '/certifications'
-      fullPath: '/certifications'
-      preLoaderRoute: typeof CertificationsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/certification-requirements': {
-      id: '/certification-requirements'
-      path: '/certification-requirements'
-      fullPath: '/certification-requirements'
-      preLoaderRoute: typeof CertificationRequirementsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/availabilities': {
-      id: '/availabilities'
-      path: '/availabilities'
-      fullPath: '/availabilities'
-      preLoaderRoute: typeof AvailabilitiesRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/shifts': {
-      id: '/shifts'
-      path: '/shifts'
-      fullPath: '/shifts'
-      preLoaderRoute: typeof ShiftsRouteRouteImport
+    '/': {
+      id: '/'
+      path: '/'
+      fullPath: '/'
+      preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/analysis': {
@@ -312,12 +237,82 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AnalysisRouteRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/': {
-      id: '/'
-      path: '/'
-      fullPath: '/'
-      preLoaderRoute: typeof IndexRouteImport
+    '/availabilities': {
+      id: '/availabilities'
+      path: '/availabilities'
+      fullPath: '/availabilities'
+      preLoaderRoute: typeof AvailabilitiesRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/certification-requirements': {
+      id: '/certification-requirements'
+      path: '/certification-requirements'
+      fullPath: '/certification-requirements'
+      preLoaderRoute: typeof CertificationRequirementsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/certifications': {
+      id: '/certifications'
+      path: '/certifications'
+      fullPath: '/certifications'
+      preLoaderRoute: typeof CertificationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/instructors': {
+      id: '/instructors'
+      path: '/instructors'
+      fullPath: '/instructors'
+      preLoaderRoute: typeof InstructorsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/login': {
+      id: '/login'
+      path: '/login'
+      fullPath: '/login'
+      preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/notifications': {
+      id: '/notifications'
+      path: '/notifications'
+      fullPath: '/notifications'
+      preLoaderRoute: typeof NotificationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/shift-types': {
+      id: '/shift-types'
+      path: '/shift-types'
+      fullPath: '/shift-types'
+      preLoaderRoute: typeof ShiftTypesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/shifts': {
+      id: '/shifts'
+      path: '/shifts'
+      fullPath: '/shifts'
+      preLoaderRoute: typeof ShiftsRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/users': {
+      id: '/users'
+      path: '/users'
+      fullPath: '/users'
+      preLoaderRoute: typeof UsersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/weather-point': {
+      id: '/weather-point'
+      path: '/weather-point'
+      fullPath: '/weather-point'
+      preLoaderRoute: typeof WeatherPointRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/analysis/season': {
+      id: '/analysis/season'
+      path: '/season'
+      fullPath: '/analysis/season'
+      preLoaderRoute: typeof AnalysisSeasonRouteImport
+      parentRoute: typeof AnalysisRouteRoute
     }
     '/shifts/': {
       id: '/shifts/'
@@ -326,26 +321,12 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShiftsIndexRouteImport
       parentRoute: typeof ShiftsRouteRoute
     }
-    '/shifts/print': {
-      id: '/shifts/print'
-      path: '/print'
-      fullPath: '/shifts/print'
-      preLoaderRoute: typeof ShiftsPrintRouteImport
-      parentRoute: typeof ShiftsRouteRoute
-    }
     '/shifts/manage': {
       id: '/shifts/manage'
       path: '/manage'
       fullPath: '/shifts/manage'
       preLoaderRoute: typeof ShiftsManageRouteImport
       parentRoute: typeof ShiftsRouteRoute
-    }
-    '/analysis/season': {
-      id: '/analysis/season'
-      path: '/season'
-      fullPath: '/analysis/season'
-      preLoaderRoute: typeof AnalysisSeasonRouteImport
-      parentRoute: typeof AnalysisRouteRoute
     }
   }
 }
@@ -364,13 +345,11 @@ const AnalysisRouteRouteWithChildren = AnalysisRouteRoute._addFileChildren(
 
 interface ShiftsRouteRouteChildren {
   ShiftsManageRoute: typeof ShiftsManageRoute
-  ShiftsPrintRoute: typeof ShiftsPrintRoute
   ShiftsIndexRoute: typeof ShiftsIndexRoute
 }
 
 const ShiftsRouteRouteChildren: ShiftsRouteRouteChildren = {
   ShiftsManageRoute: ShiftsManageRoute,
-  ShiftsPrintRoute: ShiftsPrintRoute,
   ShiftsIndexRoute: ShiftsIndexRoute,
 }
 

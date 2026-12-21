@@ -108,24 +108,6 @@ export function useShifts(params?: {
 }
 
 /**
- * 月次カレンダーを取得する（指定月の全シフト + 集計）。
- * @param month - 対象月（YYYY-MM）。未指定なら取得を行わない
- */
-export function useShiftCalendar(month: string | undefined) {
-  return useQuery<ShiftViewResponse>({
-    queryKey: [...SHIFTS_QUERY_KEY, 'calendar', month],
-    queryFn: async () => {
-      const res = await client.api.shifts.calendar.$get({
-        query: { month: month ?? '' },
-      });
-      if (!res.ok) await throwApiError(res, '月次カレンダーの取得に失敗しました');
-      return shiftViewResponseSchema.parse(await res.json());
-    },
-    enabled: !!month,
-  });
-}
-
-/**
  * 割り当て画面用の月次カレンダーを取得する。
  * @param month - 対象月（YYYY-MM）。未指定なら取得を行わない
  */

@@ -16,6 +16,7 @@ import {
   E2E_PERSIST_DIR,
   E2E_PORT,
 } from './env.ts';
+import { E2E_POSTINGS_VARS } from './fixtures/postings.ts';
 
 const builtConfigPath = resolve('dist/fuyugyo/wrangler.json');
 const builtConfig = z
@@ -49,6 +50,7 @@ writeFileSync(
       LINE_CHANNEL_SECRET: 'e2e-dummy-line-channel-secret',
       APP_URL: E2E_BASE_URL,
       SENTRY_DSN: '',
+      ...E2E_POSTINGS_VARS,
     },
   }),
 );

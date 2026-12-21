@@ -252,7 +252,7 @@ export type AutoAssignProposal = {
   shiftTypeId: string;
   instructorIds: string[];
   shortage: { count: number; reasons: string[] };
-  /** 保存後も勤務枠の備考に残す、管理者の確認が必要な理由。 */
+  /** 管理者の確認が必要な理由。勤務枠の備考には記録しない。 */
   reviewReasons?: string[];
 };
 

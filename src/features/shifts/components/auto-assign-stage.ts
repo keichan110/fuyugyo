@@ -20,20 +20,25 @@ export function excludePublishedProposals(
 
 /**
  * 自動割当の提案をステージ済みセルへ適用する。
- * 対象セルの既存内容は白紙から置換し、対象外セルの編集は保持する。
+ * 対象セルの配置は提案で置き換え、備考は未保存の編集（空欄を含む）を優先して保存済みの値を引き継ぐ。
+ * 対象外セルの編集は保持する。
  */
 export function applyAutoAssignProposals({
   stagedCells,
   proposals,
+  shiftByCell,
 }: {
   stagedCells: Map<string, StagedCell>;
   proposals: AutoAssignProposal[];
+  shiftByCell: ReadonlyMap<string, Pick<ShiftViewItem, 'description'>>;
 }): Map<string, StagedCell> {
   const next = new Map(stagedCells);
   for (const proposal of proposals) {
-    next.set(cellKey(proposal.date, proposal.shiftTypeId), {
+    const key = cellKey(proposal.date, proposal.shiftTypeId);
+    next.set(key, {
       instructorIds: proposal.instructorIds,
-      description: (proposal.reviewReasons ?? []).map((reason) => `要確認: ${reason}`).join('\n'),
+      // 空欄にした未保存の編集も残すため、`??` で未編集の場合だけ保存済みの値を使う。
+      description: next.get(key)?.description ?? shiftByCell.get(key)?.description ?? '',
     });
   }
   return next;

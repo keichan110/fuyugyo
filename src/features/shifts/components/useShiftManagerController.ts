@@ -415,7 +415,7 @@ export function useShiftManagerController(departmentCode: DepartmentCode, dayDat
     setBulkModalOpened(false);
   };
 
-  // 選択中の日に配置・備考がある場合は、割当案が置き換えることを実行前に案内する。
+  // 選択中の日に配置・備考がある場合は、割当案が配置を置き換えることを実行前に案内する。
   const autoAssignReplacedDateCount = [...autoAssignDates].filter((date) => {
     const key = cellKey(date, activeShiftTypeId);
     const staged = stagedCells.get(key);
@@ -467,7 +467,11 @@ export function useShiftManagerController(departmentCode: DepartmentCode, dayDat
       const { proposals } = await autoAssignSolver({ context, params, variant });
       const safeProposals = excludePublishedProposals(proposals, shiftByCell);
       setStagedCells((current) => {
-        const next = applyAutoAssignProposals({ stagedCells: current, proposals: safeProposals });
+        const next = applyAutoAssignProposals({
+          stagedCells: current,
+          proposals: safeProposals,
+          shiftByCell,
+        });
         return preserveStagedVersions(next, current, shiftByCell);
       });
       setShortageByCell(

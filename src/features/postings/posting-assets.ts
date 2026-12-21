@@ -20,7 +20,6 @@ h2 { margin: 0 0 1mm; padding: 1mm 2mm; font-size: 12pt; background: #1b6258; co
 .measure { position: absolute; visibility: hidden; width: 90mm; }
 footer { padding-top: 3mm; text-align: right; }
 .row { display: grid; grid-template-columns: 24mm minmax(0, 1fr); min-height: 6.2mm; border-bottom: 1px solid #b5bbc0; break-inside: avoid; }
-.row.week { border-top: 2px solid #62676d; }
 .date, .assign { min-width: 0; padding: 1.2mm 1mm; }
 .date { font-weight: bold; white-space: nowrap; }
 .blue .date { color: #234675; background-color: #e2ebf9; }
@@ -29,8 +28,9 @@ footer { padding-top: 3mm; text-align: right; }
 .group strong, .group span { display: inline-block; }
 .group strong { font-size: 8.5pt; padding: 0 1mm; border: 1px solid #65827b; border-radius: 2px; color: #234e46; background: #f1f7f5; }
 .group + .group strong { border-color: #907d4c; color: #59491e; background: #faf3dc; }
-.past > div { background-image: repeating-linear-gradient(135deg, transparent 0 4px, rgba(0, 0, 0, 0.08) 4px 6px); }
-.past .assign, .past .group strong { color: #515861; }
+.past .date, .past .assign, .past .group strong { color: #747474; }
+.past .date { background-color: #e2e2e2; }
+.past .group strong { background: #f5f5f5; border-color: #a0a0a0; }
 `;
 
 /**

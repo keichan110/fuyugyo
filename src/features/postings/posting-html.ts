@@ -35,12 +35,7 @@ function renderGroup({ shiftTypeName, instructorNames }: PostingGroup): string {
 
 /** 日付行1つ分を組み立てる。 */
 function renderRow(row: PostingRow): string {
-  const classNames = [
-    'row',
-    row.dayColor,
-    row.isPast ? 'past' : undefined,
-    row.isWeekStart ? 'week' : undefined,
-  ]
+  const classNames = ['row', row.dayColor, row.isPast ? 'past' : undefined]
     .filter((className) => className !== undefined)
     .join(' ');
   return `<div class="${classNames}" data-date="${escapeHtml(row.date)}"><div class="date">${escapeHtml(row.dateLabel)}</div><div class="assign">${row.groups.map(renderGroup).join('')}</div></div>`;
@@ -54,7 +49,7 @@ function renderRow(row: PostingRow): string {
  * @returns 単体で表示・印刷できる HTML 文書
  */
 export function renderPostingHtml(sheet: PostingSheet): string {
-  const title = `${DEPARTMENT_LABELS[sheet.departmentCode]}部門 掲示用シフト表`;
+  const title = `${DEPARTMENT_LABELS[sheet.departmentCode]}部門 シフト表`;
   const [year, month, day] = sheet.createdDate.split('-').map(Number);
   const header = `<header><h1>${escapeHtml(title)}</h1><div class="meta"><b>${escapeHtml(seasonName(sheet.seasonStartYear))}</b><span>公開済みの割当 ${monthDayLabel(sheet.firstDate)}〜${monthDayLabel(sheet.lastDate)}</span><span>作成日 ${year}/${month}/${day}</span></div></header>`;
   const months = sheet.months

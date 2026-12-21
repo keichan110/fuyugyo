@@ -6,7 +6,7 @@
 import type { DepartmentCode } from '@/features/departments/schema';
 import type { PublishedShift } from '@/features/shifts/api';
 import { printableDateLabel } from '@/features/shifts/printable-table';
-import { getCalendarDayColor, weekdayIndex } from '@/features/shifts/view-utils';
+import { getCalendarDayColor } from '@/features/shifts/view-utils';
 import { seasonRangeForDate } from '@/features/shifts/workload';
 import { addDays } from '@/lib/date';
 
@@ -26,8 +26,6 @@ export type PostingRow = {
   dayColor: 'red' | 'blue' | undefined;
   /** 作成日より前の日か */
   isPast: boolean;
-  /** 週の区切り（月曜）か */
-  isWeekStart: boolean;
   /** 担当者のいる勤務枠。空配列は手書き用の空欄 */
   groups: PostingGroup[];
 };
@@ -109,7 +107,6 @@ export function buildPostingSheet({
       dateLabel: printableDateLabel(date),
       dayColor: getCalendarDayColor(date),
       isPast: date < createdDate,
-      isWeekStart: weekdayIndex(date) === 1,
       groups: groupsByDate.get(date) ?? [],
     });
   }

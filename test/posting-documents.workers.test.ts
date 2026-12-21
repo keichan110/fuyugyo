@@ -74,16 +74,16 @@ describe('buildPostingSheet', () => {
     expect(after).toMatchObject({ seasonStartYear: 2027, firstDate: '2027-09-01' });
   });
 
-  it('過去日・曜日・祝日・週の区切りを判定する', () => {
+  it('過去日・曜日・祝日を判定する', () => {
     const rows = build([shift('2027-01-07', ['a b']), shift('2027-01-11', ['a b'])])?.months[0]
       ?.rows;
 
-    expect(rows?.map((row) => [row.dateLabel, row.isPast, row.dayColor, row.isWeekStart])).toEqual([
-      ['7（木）', true, undefined, false],
-      ['8（金）', false, undefined, false],
-      ['9（土）', false, 'blue', false],
-      ['10（日）', false, 'red', false],
-      ['11（月・祝）', false, 'red', true],
+    expect(rows?.map((row) => [row.dateLabel, row.isPast, row.dayColor])).toEqual([
+      ['7（木）', true, undefined],
+      ['8（金）', false, undefined],
+      ['9（土）', false, 'blue'],
+      ['10（日）', false, 'red'],
+      ['11（月・祝）', false, 'red'],
     ]);
   });
 
@@ -111,7 +111,8 @@ describe('renderPostingHtml', () => {
     if (sheet === null) throw new Error('sheet');
     const html = renderPostingHtml(sheet);
 
-    expect(html).toContain('<h1>スキー部門 掲示用シフト表</h1>');
+    expect(html).toContain('<h1>スキー部門 シフト表</h1>');
+    expect(html).toContain('<title>スキー部門 シフト表</title>');
     expect(html).toContain('26-27シーズン');
     expect(html).toContain('公開済みの割当 12/21〜2/28');
     expect(html).toContain('作成日 2027/1/8');

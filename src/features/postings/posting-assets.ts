@@ -3,19 +3,23 @@
  * 外部リソースを参照せず、HTML 単体で組版できるようにする。
  */
 
-/** A4 縦・2段組の印刷用スタイル */
+/**
+ * A4 縦・2段組の印刷用スタイル。
+ * 見出しと種別ラベルの色は src/lib/theme.ts の brand(Deep Teal)に合わせる。
+ * テーマは Mantine に依存するため読み込まず、値を直接記述する。
+ */
 export const POSTING_STYLES = `
 @page { size: A4 portrait; margin: 0; }
 * { box-sizing: border-box; }
 body { margin: 0; color: #19242e; font: 10pt/1.36 "Noto Sans CJK JP", "Noto Sans JP", "Hiragino Sans", sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .sheet { width: 210mm; height: 297mm; padding: 11mm 12mm; display: flex; flex-direction: column; overflow: hidden; break-after: page; }
 .sheet:last-of-type { break-after: auto; }
-header { border-bottom: 2px solid #17665e; padding-bottom: 3mm; margin-bottom: 4mm; }
-h1 { margin: 0 0 2mm; font-size: 20pt; color: #15453f; }
+header { border-bottom: 2px solid #203b4a; padding-bottom: 3mm; margin-bottom: 4mm; }
+h1 { margin: 0 0 2mm; font-size: 20pt; color: #203b4a; }
 .meta { display: flex; justify-content: space-between; gap: 3mm; }
 .body { flex: 1; min-height: 0; }
 .block + .block { margin-top: 4mm; }
-h2 { margin: 0 0 1mm; padding: 1mm 2mm; font-size: 12pt; background: #1b6258; color: #fff; }
+h2 { margin: 0 0 1mm; padding: 1mm 2mm; font-size: 12pt; background: #203b4a; color: #fff; }
 .columns { display: grid; grid-template-columns: repeat(2, 90mm); column-gap: 6mm; align-items: start; }
 .measure { position: absolute; visibility: hidden; width: 90mm; }
 footer { padding-top: 3mm; text-align: right; }
@@ -26,8 +30,7 @@ footer { padding-top: 3mm; text-align: right; }
 .red .date { color: #76352b; background-color: #f5dfd7; }
 .group + .group { margin-top: 1mm; }
 .group strong, .group span { display: inline-block; }
-.group strong { font-size: 8.5pt; padding: 0 1mm; border: 1px solid #65827b; border-radius: 2px; color: #234e46; background: #f1f7f5; }
-.group + .group strong { border-color: #907d4c; color: #59491e; background: #faf3dc; }
+.group strong { font-size: 8.5pt; padding: 0 1mm; border: 1px solid #43687b; border-radius: 2px; color: #203b4a; background: #eaf2f5; }
 .past .date, .past .assign, .past .group strong { color: #747474; }
 .past .date { background-color: #e2e2e2; }
 .past .group strong { background: #f5f5f5; border-color: #a0a0a0; }

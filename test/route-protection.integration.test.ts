@@ -124,6 +124,13 @@ const PROTECTED_ROUTES: readonly RouteSpec[] = [
   },
   { method: 'DELETE', path: '/api/instructors/:id/certifications/:certId', minRole: 'MANAGER' },
 
+  {
+    method: 'POST',
+    path: '/api/postings/links',
+    minRole: 'MEMBER',
+    body: { departmentCode: 'ski' },
+  },
+
   { method: 'POST', path: '/api/invitations', minRole: 'ADMIN' },
   { method: 'GET', path: '/api/invitations', minRole: 'ADMIN' },
   { method: 'POST', path: '/api/invitations/:token/deactivate', minRole: 'ADMIN' },
@@ -289,19 +296,29 @@ const key = (route: { method: string; path: string }) => `${route.method} ${rout
  */
 const MANUAL_ROUTE_PREFIX = '/manual/manager';
 
+/**
+ * ログインなしで PDF を開く公開リンクも API ではない。トークンの検証は
+ * `posting-links.integration.test.ts` で確認する。
+ */
+const PUBLIC_LINK_PREFIX = '/p/';
+
+/** この一覧で棚卸しする対象か */
+const isInventoried = (path: string) =>
+  !path.startsWith(MANUAL_ROUTE_PREFIX) && !path.startsWith(PUBLIC_LINK_PREFIX);
+
 describe('API ルートの保護の棚卸し', () => {
   it('Hono に登録された全ルートが、保護一覧か公開例外のどちらか一方にだけ載っている', () => {
     // middleware 登録（method が ALL）は既知の middleware パス集合と一致することを確認して分離する。
     // 同じ method/path の重複は 1 件にまとめる
     const allPaths = new Set(
       app.routes
-        .filter((route) => route.method === 'ALL' && !route.path.startsWith(MANUAL_ROUTE_PREFIX))
+        .filter((route) => route.method === 'ALL' && isInventoried(route.path))
         .map((route) => route.path),
     );
     expect([...allPaths].sort()).toEqual([...KNOWN_MIDDLEWARE_PATHS].sort());
     const registered = new Set(
       app.routes
-        .filter((route) => route.method !== 'ALL' && !route.path.startsWith(MANUAL_ROUTE_PREFIX))
+        .filter((route) => route.method !== 'ALL' && isInventoried(route.path))
         .map((route) => key(route)),
     );
     const protectedKeys = PROTECTED_ROUTES.map(key);

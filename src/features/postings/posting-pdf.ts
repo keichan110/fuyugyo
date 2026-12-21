@@ -51,6 +51,33 @@ export async function renderPostingPdf(
   }
 }
 
+/** E2E 用の決定的な PDF（1ページの空白）。Browser Run を使わずに発行から閲覧まで確認する */
+const FIXTURE_PDF = `%PDF-1.4
+1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj
+2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj
+3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]>>endobj
+trailer<</Root 1 0 R>>
+%%EOF
+`;
+
+/**
+ * 発行に使う PDF 変換関数を選ぶ。
+ * 専用フラグがあり、かつループバック宛てのリクエストの場合だけ E2E 用の固定 PDF を返す。
+ *
+ * @param env - E2E 専用フラグ（本番では設定しない）
+ * @param requestUrl - 受け付けたリクエストの URL
+ * @returns PDF 変換関数
+ */
+export function selectPostingPdfRenderer(
+  env: Pick<Env, 'POSTINGS_PDF_FIXTURE'>,
+  requestUrl: string,
+): PostingPdfRenderer {
+  const { hostname } = new URL(requestUrl);
+  const isLoopback = hostname === 'localhost' || hostname === '127.0.0.1';
+  if (env.POSTINGS_PDF_FIXTURE !== '1' || !isLoopback) return renderPostingPdf;
+  return async () => new TextEncoder().encode(FIXTURE_PDF);
+}
+
 /** 部門・作成日・HTML の内容ごとに決まる保存先キーを作る。 */
 async function postingPdfKey({
   seasonStartYear,

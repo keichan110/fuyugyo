@@ -22,11 +22,11 @@ bucket_name = "fuyugyo-postings"
 [browser]
 binding = "POSTINGS_BROWSER"
 
-# 静的アセット（Vite ビルド成果物の SPA）配信。/api/* と、認可が必要なマネージャー向け利用ガイドは Worker を先に通す
+# 静的アセット（Vite ビルド成果物の SPA）配信。/api/*、公開リンクの /p/*、認可が必要なマネージャー向け利用ガイドは Worker を先に通す
 [assets]
 binding = "ASSETS"
 not_found_handling = "single-page-application"
-run_worker_first = ["/api/*", "/manual/manager", "/manual/manager/*"]
+run_worker_first = ["/api/*", "/manual/manager", "/manual/manager/*", "/p/*"]
 
 # 環境変数（非機密情報のみ。JWT_SECRET / LINE_CHANNEL_SECRET は `wrangler secret` で管理）
 [vars]
@@ -56,6 +56,10 @@ simple = { limit = 60, period = 60 }
 [observability]
 enabled = true
 head_sampling_rate = 1.0
+
+# 呼び出しログはリクエスト URL を記録し、公開リンクのトークンが残るため無効にする
+[observability.logs]
+invocation_logs = false
 
 [triggers]
 crons = ["23 * * * *"]

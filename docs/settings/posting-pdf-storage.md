@@ -84,3 +84,18 @@ pnpm exec wrangler dev -c tmp/posting-check/wrangler.toml --remote
 pnpm exec wrangler r2 object get "fuyugyo-postings/<キー>" --file tmp/posting-check/check.pdf --remote
 pnpm exec wrangler r2 object delete "fuyugyo-postings/<キー>" --remote
 ```
+
+## 5. 公開リンクの署名シークレットを設定する
+
+シフト閲覧画面の「印刷」で発行する公開リンク（`/p/...`）は、Worker のシークレット `POSTINGS_LINK_SECRET` で署名する。**未設定のままだと発行も閲覧も 500 になるため、この機能を含むリリースの前に設定する。**
+
+32バイト以上のランダム値を生成し、表示されるプロンプトに貼り付ける。値はリポジトリやチャットに残さない。
+
+```bash
+openssl rand -base64 32
+pnpm exec wrangler secret put POSTINGS_LINK_SECRET
+```
+
+値を差し替えると、発行済みのリンクはすべて無効になる（意図して全リンクを止めたい場合にも使える）。
+
+公開リンクはパス自体が閲覧の鍵になる。`wrangler.toml` では URL を記録する呼び出しログを無効にしている（`[observability.logs] invocation_logs = false`）。有効に戻さない。

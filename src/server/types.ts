@@ -16,6 +16,10 @@ export type Env = {
   POSTINGS_BUCKET: R2Bucket;
   /** 掲示用 PDF を生成する Browser Run */
   POSTINGS_BROWSER: BrowserWorker;
+  /** 掲示用 PDF の公開リンクを署名するシークレット（`wrangler secret`/`.dev.vars` で注入） */
+  POSTINGS_LINK_SECRET?: string;
+  /** E2E 専用。`1` かつループバック宛ての発行では固定の PDF を保存する（本番では設定しない） */
+  POSTINGS_PDF_FIXTURE?: string;
   /** SPA 静的アセット配信用バインディング */
   ASSETS: Fetcher;
   /** JWT と Cookie の有効期限（例: "2h"） */

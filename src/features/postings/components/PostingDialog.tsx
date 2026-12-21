@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import { Flex, Modal, Select, Stack, Text } from '@mantine/core';
+import { Flex, Loader, Modal, Select, Stack, Text } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import {
   IconBrandLine,
@@ -143,9 +143,16 @@ function IssuedLink({ link, onReset }: { link: PostingLink; onReset: () => void 
           href={link.url}
           target="_blank"
           rel="noopener noreferrer"
-          loading={opener.isLoading}
-          leftSection={<IconExternalLink size={16} />}
+          // a 要素では Mantine の loading 表示が崩れるため、スピナーをアイコンの位置に置いて高さを保つ
+          disabled={opener.isLoading}
+          aria-busy={opener.isLoading}
+          leftSection={opener.isLoading ? <Loader size={16} /> : <IconExternalLink size={16} />}
           onClick={(event) => {
+            // 準備中は外部ブラウザの手段が未確定のため、通常のリンクとしても起動させない
+            if (opener.isLoading) {
+              event.preventDefault();
+              return;
+            }
             // LIFF ブラウザ内では target="_blank" が外部ブラウザにならないため、SDK で開く
             if (!openExternal) return;
             event.preventDefault();

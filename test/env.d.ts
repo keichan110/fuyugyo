@@ -6,6 +6,8 @@ declare global {
     interface Env {
       DB: D1Database;
       ASSETS: Fetcher;
+      POSTINGS_BUCKET: R2Bucket;
+      POSTINGS_BROWSER: import('@cloudflare/puppeteer').BrowserWorker;
       JWT_EXPIRES_IN: string;
       JWT_REFRESH_INTERVAL: string;
       JWT_ABSOLUTE_EXPIRES_IN: string;

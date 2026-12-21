@@ -13,6 +13,15 @@ database_name = "fuyugyo"
 database_id = "8a945c24-aea6-49f5-aca3-92dcd4203949"
 migrations_dir = "drizzle"
 
+# 掲示用シフト表の PDF 保存先（非公開）。作成手順は docs/settings/posting-pdf-storage.md
+[[r2_buckets]]
+binding = "POSTINGS_BUCKET"
+bucket_name = "fuyugyo-postings"
+
+# 掲示用シフト表を PDF にする Browser Run
+[browser]
+binding = "POSTINGS_BROWSER"
+
 # 静的アセット（Vite ビルド成果物の SPA）配信。/api/* と、認可が必要なマネージャー向け利用ガイドは Worker を先に通す
 [assets]
 binding = "ASSETS"

@@ -1,4 +1,5 @@
-import type { D1Database, Fetcher, RateLimit } from '@cloudflare/workers-types';
+import type { BrowserWorker } from '@cloudflare/puppeteer';
+import type { D1Database, Fetcher, R2Bucket, RateLimit } from '@cloudflare/workers-types';
 
 /**
  * Worker のバインディング型。Hono の `Bindings` および各 `c.env` の型として使う。
@@ -11,6 +12,10 @@ export type Env = {
   SENTRY_RELEASE?: string;
   /** D1 データベース */
   DB: D1Database;
+  /** 掲示用 PDF を保存する非公開の R2 バケット */
+  POSTINGS_BUCKET: R2Bucket;
+  /** 掲示用 PDF を生成する Browser Run */
+  POSTINGS_BROWSER: BrowserWorker;
   /** SPA 静的アセット配信用バインディング */
   ASSETS: Fetcher;
   /** JWT と Cookie の有効期限（例: "2h"） */

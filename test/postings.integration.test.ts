@@ -63,7 +63,7 @@ describe('loadPostingDocuments', () => {
 
     expect(documents.map((document) => document.departmentCode)).toEqual(['ski']);
     const html = documents[0]?.html ?? '';
-    expect(html).toContain('公開済みの割当 12/21〜12/23');
+    expect(html).toContain('対象期間 12/21〜12/23');
     expect(html.indexOf('一般 (1)')).toBeLessThan(html.indexOf('バッジテスト (1)'));
     // 未公開のみの日は空欄になる
     expect(html).toContain(

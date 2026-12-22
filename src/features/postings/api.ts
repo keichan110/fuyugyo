@@ -49,7 +49,7 @@ export const postingsRoute = new Hono<{ Bindings: Env; Variables: AuthVariables 
     const documents = await loadPostingDocuments(createDb(c.env.DB), scheduleToday());
     const document = documents.find((item) => item.departmentCode === departmentCode);
     if (!document) {
-      throw new HTTPException(404, { message: 'この部門には公開済みのシフトがありません' });
+      throw new HTTPException(404, { message: 'この部門には印刷できるシフトがありません' });
     }
 
     const key = await savePostingPdf(c.env, document, selectPostingPdfRenderer(c.env, c.req.url));

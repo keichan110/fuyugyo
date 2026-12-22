@@ -49,7 +49,7 @@ function PostingForm({ initialDepartmentCode }: { initialDepartmentCode: Departm
 
   return (
     <Stack gap="md">
-      <Text size="sm">公開済みのシフトからシフト表のPDFを作成します。</Text>
+      <Text size="sm">部門を選んでシフト表のPDFを作成します。</Text>
 
       {issue.data ? (
         <IssuedLink link={issue.data} onReset={() => issue.reset()} />

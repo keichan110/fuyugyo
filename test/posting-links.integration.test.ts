@@ -148,7 +148,7 @@ describe('POST /api/postings/links', () => {
     const res = await issue('snowboard');
 
     expect(res.status).toBe(404);
-    expect(await res.json()).toEqual({ message: 'この部門には公開済みのシフトがありません' });
+    expect(await res.json()).toEqual({ message: 'この部門には印刷できるシフトがありません' });
   });
 
   it('不正な部門コードは 400、未認証は 401', async () => {

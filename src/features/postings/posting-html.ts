@@ -51,7 +51,7 @@ function renderRow(row: PostingRow): string {
 export function renderPostingHtml(sheet: PostingSheet): string {
   const title = `${DEPARTMENT_LABELS[sheet.departmentCode]}部門 シフト表`;
   const [year, month, day] = sheet.createdDate.split('-').map(Number);
-  const header = `<header><h1>${escapeHtml(title)}</h1><div class="meta"><b>${escapeHtml(seasonName(sheet.seasonStartYear))}</b><span>公開済みの割当 ${monthDayLabel(sheet.firstDate)}〜${monthDayLabel(sheet.lastDate)}</span><span>作成日 ${year}/${month}/${day}</span></div></header>`;
+  const header = `<header><h1>${escapeHtml(title)}</h1><div class="meta"><b>${escapeHtml(seasonName(sheet.seasonStartYear))}</b><span>対象期間 ${monthDayLabel(sheet.firstDate)}〜${monthDayLabel(sheet.lastDate)}</span><span>作成日 ${year}/${month}/${day}</span></div></header>`;
   const months = sheet.months
     .map(
       (postingMonth) =>

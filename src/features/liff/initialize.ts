@@ -11,6 +11,13 @@ import { client } from '@/lib/rpc';
 /** 二次転送後の画面でも初期化するために、タブ単位で残す印 */
 const PENDING_KEY = 'fuyugyo:liff-init-pending';
 
+let initialized = false;
+
+/** 現在のページで LIFF SDK の初期化が完了したかを返す。 */
+export function isLiffInitialized(): boolean {
+  return initialized;
+}
+
 /** ストレージを利用できない環境では、印がないものとして扱う */
 function readPending(): boolean {
   try {
@@ -47,5 +54,6 @@ export async function initializeLiffIfNeeded(): Promise<void> {
   const { liff } = await import('@line/liff/core');
   // 二次転送が必要な場合、この Promise は解決せずにページが遷移する
   await liff.init({ liffId });
+  initialized = true;
   writePending(false);
 }

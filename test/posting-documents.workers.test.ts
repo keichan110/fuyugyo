@@ -114,7 +114,7 @@ describe('renderPostingHtml', () => {
     expect(html).toContain('<h1>スキー部門 シフト表</h1>');
     expect(html).toContain('<title>スキー部門 シフト表</title>');
     expect(html).toContain('26-27シーズン');
-    expect(html).toContain('公開済みの割当 12/21〜2/28');
+    expect(html).toContain('対象期間 12/21〜2/28');
     expect(html).toContain('作成日 2027/1/8');
     expect(html).toContain(
       '<strong>一般 (2)</strong> <span>佐藤 健一</span> <span>佐藤 健二</span>',

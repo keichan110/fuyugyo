@@ -35,7 +35,7 @@ pnpm run db:migrate:local
 
 3. ローカル認証用の設定:
 
-`.env.example` の内容を `.dev.vars` にコピーし、`JWT_SECRET` と `LINE_CHANNEL_SECRET` を設定する。非機密値の既定値は `wrangler.toml` の `[vars]` を参照。`.dev.vars` はコミットしない。
+`.env.example` の内容を `.dev.vars` にコピーし、`JWT_SECRET` と `LINE_CHANNEL_SECRET`、`POSTINGS_LINK_SECRET`（シフト表の公開リンクの署名用。任意の長いランダムな文字列）を設定する。非機密値の既定値は `wrangler.toml` の `[vars]` を参照。`.dev.vars` はコミットしない。
 
 4. 開発サーバーの起動:
 

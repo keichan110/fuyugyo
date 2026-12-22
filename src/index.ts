@@ -18,6 +18,8 @@ import { liffRoute } from '@/features/liff/api';
 import { lineWebhookRoute } from '@/features/line-webhook/api';
 import { managerManualRoute } from '@/features/manual/api';
 import { notificationsRoute } from '@/features/notifications/api';
+import { postingsRoute } from '@/features/postings/api';
+import { publicPostingRoute } from '@/features/postings/public/api';
 import { seasonAnalysisRoute } from '@/features/season-analysis/api';
 import { shiftTypesRoute } from '@/features/shift-types/api';
 import { shiftsRoute } from '@/features/shifts/api';
@@ -67,6 +69,7 @@ const routes = app
   .route('/api/liff', liffRoute)
   .route('/api/line/webhook', lineWebhookRoute)
   .route('/api/notifications', notificationsRoute)
+  .route('/api/postings', postingsRoute)
   .route('/api/users', usersRoute)
   .route('/api/shifts', shiftsRoute)
   .route('/api/season-analysis', seasonAnalysisRoute)
@@ -74,6 +77,8 @@ const routes = app
 
 // マネージャー向け利用ガイドは API ではないため、RPC の型（AppType）に含めない別の mount にする
 app.route('/manual/manager', managerManualRoute);
+// ログインなしで PDF を開く公開リンク。認証・DB を使わず、RPC の型にも含めない
+app.route('/p', publicPostingRoute);
 
 /** Hono RPC 用のアプリ型。クライアントは `import type { AppType }` でのみ参照する。 */
 export type AppType = typeof routes;

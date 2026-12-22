@@ -22,6 +22,8 @@ export function workerSentryOptions(env: Env): Sentry.CloudflareOptions {
       // OAuth コードや招待トークンは URL、ログにも含まれるため丸ごと除外する。
       delete event.request;
       delete event.breadcrumbs;
+      // 公開リンクはパス自体が閲覧の鍵なので、処理名に含まれる場合は送らない
+      if (event.transaction?.includes('/p/')) delete event.transaction;
       if (event.user) {
         event.user = event.user.id === undefined ? {} : { id: event.user.id };
       }
@@ -45,7 +47,12 @@ export function captureExternalApiError(endpoint: string, status: number): void 
 
 /** HTTP ステータスを伴わない失敗の固定種別 */
 type OperationFailureKind =
-  'timeout' | 'network_error' | 'invalid_response' | 'not_configured' | 'db_error';
+  | 'timeout'
+  | 'network_error'
+  | 'invalid_response'
+  | 'not_configured'
+  | 'db_error'
+  | 'storage_error';
 
 /** 応答を得られないなどの失敗を、固定の操作名と失敗種別だけで通知する。元の例外は含めない。 */
 export function captureOperationFailure(

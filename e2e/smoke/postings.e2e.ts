@@ -19,13 +19,17 @@ test.describe('シフト表の印刷', () => {
         await dialog.getByRole('button', { name: 'リンクを発行' }).click();
 
         await expect(dialog.getByText('有効期限:')).toBeVisible();
-        const url = await dialog.getByRole('link', { name: '自分で開く' }).getAttribute('href');
+        const url = await dialog
+          .getByRole('link', { name: '開く', exact: true })
+          .getAttribute('href');
         if (!url) throw new Error('公開リンクがありません');
         expect(new URL(url).searchParams.get('openExternalBrowser')).toBe('1');
-        await expect(dialog.getByRole('link', { name: 'LINEで送る' })).toHaveAttribute(
-          'href',
-          `https://line.me/R/share?text=${encodeURIComponent(url)}`,
-        );
+        // 「開く」が上、「リンクをコピー」が下の縦並び
+        const open = await dialog.getByRole('link', { name: '開く', exact: true }).boundingBox();
+        const copy = await dialog.getByRole('button', { name: 'リンクをコピー' }).boundingBox();
+        if (!open || !copy) throw new Error('操作ボタンの位置を取得できません');
+        expect(open.y).toBeLessThan(copy.y);
+        await expect(dialog.getByRole('link', { name: 'LINEで送る' })).toHaveCount(0);
 
         // Cookie を持たない別の利用者として開く
         const anonymous = await playwright.request.newContext({
@@ -36,6 +40,11 @@ test.describe('シフト表の印刷', () => {
         expect(response.headers()['content-type']).toBe('application/pdf');
         expect((await response.body()).subarray(0, 4).toString()).toBe('%PDF');
         await anonymous.dispose();
+
+        // キャンセルで発行前の部門選択に戻る
+        await dialog.getByRole('button', { name: 'キャンセル' }).click();
+        await expect(dialog.getByRole('button', { name: 'リンクを発行' })).toBeVisible();
+        await expect(dialog.getByText('有効期限:')).toHaveCount(0);
       } finally {
         await cleanup();
       }

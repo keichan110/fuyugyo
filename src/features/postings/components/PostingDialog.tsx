@@ -1,14 +1,7 @@
 import { useState } from 'react';
 
-import { Flex, Loader, Modal, Select, Stack, Text } from '@mantine/core';
-import { useMediaQuery } from '@mantine/hooks';
-import {
-  IconBrandLine,
-  IconCheck,
-  IconCopy,
-  IconExternalLink,
-  IconLink,
-} from '@tabler/icons-react';
+import { Loader, Modal, Select, Stack, Text } from '@mantine/core';
+import { IconCheck, IconCopy, IconExternalLink, IconLink } from '@tabler/icons-react';
 
 import { ErrorAlert, InfoAlert } from '@/components/AppAlert';
 import { AppButton } from '@/components/AppButton';
@@ -42,11 +35,8 @@ type PostingDialogProps = {
  * @param onClose - ダイアログを閉じるときに呼ばれる
  */
 export function PostingDialog({ opened, initialDepartmentCode, onClose }: PostingDialogProps) {
-  // 共有操作3つを横に並べる幅を確保する。狭い画面は既定の幅のまま縦に並べる
-  const isDesktop = useMediaQuery('(min-width: 48em)');
-
   return (
-    <Modal opened={opened} onClose={onClose} title="印刷" size={isDesktop ? 'lg' : 'md'} centered>
+    <Modal opened={opened} onClose={onClose} title="印刷" size="md" centered>
       {/* 閉じると中身が破棄されるため、開き直すたびに初期状態から始まる */}
       <PostingForm initialDepartmentCode={initialDepartmentCode} />
     </Modal>
@@ -119,26 +109,9 @@ function IssuedLink({ link, onReset }: { link: PostingLink; onReset: () => void 
         有効期限: {formatDateTimeJst(new Date(link.expiresAt))} まで（日本時間）
       </Text>
 
-      <Flex direction={{ base: 'column', sm: 'row' }} wrap={{ sm: 'wrap' }} gap="sm">
+      <Stack gap="sm">
         <AppButton
           intent="primary"
-          component="a"
-          href={`https://line.me/R/share?text=${encodeURIComponent(link.url)}`}
-          target="_blank"
-          rel="noopener noreferrer"
-          leftSection={<IconBrandLine size={16} />}
-        >
-          LINEで送る
-        </AppButton>
-        <AppButton
-          intent="secondary"
-          leftSection={copyResult === 'copied' ? <IconCheck size={16} /> : <IconCopy size={16} />}
-          onClick={() => void copy()}
-        >
-          リンクをコピー
-        </AppButton>
-        <AppButton
-          intent="secondary"
           component="a"
           href={link.url}
           target="_blank"
@@ -159,15 +132,22 @@ function IssuedLink({ link, onReset }: { link: PostingLink; onReset: () => void 
             openExternal(link.url);
           }}
         >
-          自分で開く
+          開く
         </AppButton>
-      </Flex>
+        <AppButton
+          intent="secondary"
+          leftSection={copyResult === 'copied' ? <IconCheck size={16} /> : <IconCopy size={16} />}
+          onClick={() => void copy()}
+        >
+          リンクをコピー
+        </AppButton>
+      </Stack>
 
       {copyResult === 'copied' && <InfoAlert role="status">リンクをコピーしました</InfoAlert>}
       {copyResult === 'failed' && <ErrorAlert>リンクをコピーできませんでした</ErrorAlert>}
 
       <AppButton intent="tertiary" onClick={onReset}>
-        部門を選び直す
+        キャンセル
       </AppButton>
     </Stack>
   );

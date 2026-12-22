@@ -49,7 +49,14 @@ function PostingForm({ initialDepartmentCode }: { initialDepartmentCode: Departm
 
   return (
     <Stack gap="md">
-      <Text size="sm">部門を選んでシフト表のPDFを作成します。</Text>
+      {/* 発行後は有効期限と操作が主役になるため、案内文は発行前と発行中だけ出す */}
+      {!issue.data && (
+        <Text size="sm">
+          {issue.isPending
+            ? 'シフト表のPDFを作成しています。'
+            : '部門を選んでシフト表のPDFを作成します。'}
+        </Text>
+      )}
 
       {issue.data ? (
         <IssuedLink link={issue.data} onReset={() => issue.reset()} />

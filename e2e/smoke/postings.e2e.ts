@@ -16,9 +16,12 @@ test.describe('シフト表の印刷', () => {
         const dialog = page.getByRole('dialog', { name: '印刷' });
         await dialog.getByRole('combobox', { name: '部門' }).click();
         await page.getByRole('option', { name: 'スキー' }).click();
+        await expect(dialog.getByText('部門を選んでシフト表のPDFを作成します。')).toBeVisible();
         await dialog.getByRole('button', { name: 'リンクを発行' }).click();
 
         await expect(dialog.getByText('有効期限:')).toBeVisible();
+        // 発行後は発行前の案内文を出さない
+        await expect(dialog.getByText('PDFを作成します。')).toHaveCount(0);
         const url = await dialog
           .getByRole('link', { name: '開く', exact: true })
           .getAttribute('href');
@@ -45,6 +48,7 @@ test.describe('シフト表の印刷', () => {
         await dialog.getByRole('button', { name: 'キャンセル' }).click();
         await expect(dialog.getByRole('button', { name: 'リンクを発行' })).toBeVisible();
         await expect(dialog.getByText('有効期限:')).toHaveCount(0);
+        await expect(dialog.getByText('部門を選んでシフト表のPDFを作成します。')).toBeVisible();
       } finally {
         await cleanup();
       }

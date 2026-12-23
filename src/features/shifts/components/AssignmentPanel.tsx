@@ -234,7 +234,7 @@ export function AssignmentPanel({
     <Stack gap={compact ? 0 : 'md'}>
       {compact ? (
         <>
-          <Group className={dayClasses.summaryRow} wrap="wrap" gap={6}>
+          <Group className={dayClasses.summaryRow} wrap="nowrap" gap={6}>
             <Popover width={260} position="bottom-start" withArrow shadow="md">
               <Popover.Target>
                 <UnstyledButton className={dayClasses.requiredLabel} aria-label="必要人数の説明">

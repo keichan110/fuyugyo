@@ -167,11 +167,6 @@ export function ShiftDayView({
             </Tabs.Tab>
           </Tabs.List>
           <Tabs.Panel value="placement">
-            {published && (
-              <Text size="sm" c="dimmed" className={classes.statusMessage}>
-                公開トグルをオフにすると編集できます
-              </Text>
-            )}
             {ready && (
               <Box
                 component="fieldset"
@@ -203,7 +198,6 @@ export function ShiftDayView({
                       key={`single:${date}:${controller.departmentCode}:${shiftTypeId}`}
                       {...publicationProps}
                       date={date}
-                      compact
                     />
                   }
                 />

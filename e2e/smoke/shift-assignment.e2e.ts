@@ -1,8 +1,24 @@
+import type { Locator } from '@playwright/test';
+
 import { shiftViewResponseSchema } from '../../src/features/shifts/schema.ts';
 import { authStatePath } from '../fixtures/auth-state.ts';
 import { resetPublicationDraft, resetSmokeAssignment } from '../fixtures/business-data.ts';
 import { BUSINESS_DATE, businessDateOffset } from '../fixtures/business-date.ts';
 import { expect, test } from '../fixtures/test.ts';
+
+/** 公開トグルの表示が固定ラベル「公開」だけで、補足の説明を持たないことを確かめる。 */
+async function expectFixedLabel(publicationSwitch: Locator) {
+  await expect(publicationSwitch).toHaveAccessibleDescription('');
+  await expect
+    .poll(() =>
+      publicationSwitch.evaluate((input) =>
+        input instanceof HTMLInputElement
+          ? Array.from(input.labels ?? [], (label) => label.textContent).join('')
+          : null,
+      ),
+    )
+    .toBe('公開');
+}
 
 test.describe('シフト管理（手動割当）', () => {
   test.use({ storageState: authStatePath('admin') });
@@ -316,7 +332,7 @@ test.describe('シフト管理（手動割当）', () => {
   );
 
   test(
-    '公開トグルの保存前の状態が、読み上げ・必要人数の一括設定・スマホの人別分析に反映される',
+    '公開トグルの保存前の状態が、トグル・必要人数の一括設定・スマホの人別分析に反映される',
     {
       tag: '@smoke',
     },
@@ -349,21 +365,22 @@ test.describe('シフト管理（手動割当）', () => {
       };
       const editableCount = await bulkTargetCount();
 
-      await expect(publicationSwitch).toHaveAccessibleDescription('非公開 メンバーには非表示');
+      // 表示は固定ラベルとトグルだけで、切り替えてもトグルは動かない
+      await expectFixedLabel(publicationSwitch);
+      await expect(publicationSwitch).not.toBeChecked();
+      const desktopPosition = await publicationSwitch.boundingBox();
       await publicationSwitch.click();
-      await expect(publicationSwitch).toHaveAccessibleDescription(
-        '非公開 → 公開 保存すると反映されます',
-      );
+      await expect(publicationSwitch).toBeChecked();
+      await expectFixedLabel(publicationSwitch);
+      expect(await publicationSwitch.boundingBox()).toEqual(desktopPosition);
+      await expect(unsavedBar).toContainText('未保存の変更 1件');
       expect(await bulkTargetCount()).toBe(editableCount - 1);
       await unsavedBar.getByRole('button', { name: '変更を保存' }).click();
       await expect(unsavedBar).toBeHidden();
-      await expect(publicationSwitch).toHaveAccessibleDescription(
-        '公開済み 配置と必要人数は変更不可',
-      );
+      await expect(publicationSwitch).toBeChecked();
       await publicationSwitch.click();
-      await expect(publicationSwitch).toHaveAccessibleDescription(
-        '公開済み → 非公開 保存すると反映されます',
-      );
+      await expect(publicationSwitch).not.toBeChecked();
+      await expect(unsavedBar).toContainText('未保存の変更 1件');
       expect(await bulkTargetCount()).toBe(editableCount);
       // 非公開に戻して保存し、再実行でも同じ初期状態から始められるようにする
       await unsavedBar.getByRole('button', { name: '変更を保存' }).click();
@@ -376,11 +393,14 @@ test.describe('シフト管理（手動割当）', () => {
       const analyze = page.getByRole('button', { name: '鈴木 次郎の分析を表示' }).first();
       const removeButton = page.getByRole('button', { name: /^鈴木 次郎を.*の配置から外す$/ });
 
-      await expect(publicationSwitch).toHaveAccessibleDescription('非公開');
+      await expectFixedLabel(publicationSwitch);
+      await expect(publicationSwitch).not.toBeChecked();
+      const mobilePosition = await publicationSwitch.boundingBox();
       await publicationSwitch.click();
-      await expect(publicationSwitch).toHaveAccessibleDescription(
-        '非公開 → 公開 保存すると反映されます',
-      );
+      await expect(publicationSwitch).toBeChecked();
+      await expectFixedLabel(publicationSwitch);
+      expect(await publicationSwitch.boundingBox()).toEqual(mobilePosition);
+      await expect(unsavedBar).toContainText('未保存 1件');
       await analyze.click();
       await expect(removeButton).toBeDisabled();
 
@@ -391,11 +411,10 @@ test.describe('シフト管理（手動割当）', () => {
       await unsavedBar.getByRole('button', { name: '変更を保存' }).click();
       await expect(unsavedBar).toBeHidden();
       await page.goto(`/shifts/manage?department=ski&date=${BUSINESS_DATE}`);
-      await expect(publicationSwitch).toHaveAccessibleDescription('公開済み');
+      await expect(publicationSwitch).toBeChecked();
       await publicationSwitch.click();
-      await expect(publicationSwitch).toHaveAccessibleDescription(
-        '公開済み → 非公開 保存すると反映されます',
-      );
+      await expect(publicationSwitch).not.toBeChecked();
+      await expect(unsavedBar).toContainText('未保存 1件');
       await page.setViewportSize({ width: 320, height: 640 });
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),

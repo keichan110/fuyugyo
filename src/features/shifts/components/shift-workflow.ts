@@ -59,7 +59,7 @@ export type PublicationDay = { date: string; published: boolean; staffing: Staff
 
 /**
  * 保存済みのシフトと必要人数から、日ごとの公開状況と充足状況を作る。
- * 未保存の変更は反映しない（公開は保存済みの枠にしか効かないため）。
+ * 未保存の変更は反映しない（状況の集計は保存済みデータを使うため）。
  */
 export function buildPublicationDays({
   days,
@@ -132,7 +132,7 @@ export function describePublicationProgress(
   progress: PublicationProgress,
   hasUnsaved: boolean,
 ): string {
-  if (hasUnsaved) return '未保存の変更があります。下書きを保存すると公開できます';
+  if (hasUnsaved) return '未保存の変更があります。保存すると公開範囲を変更できます';
   if (progress.allPublished) return 'すべて公開済みです';
   const published =
     progress.lastPublishedDate === null

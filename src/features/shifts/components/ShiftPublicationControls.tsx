@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 
 import { Box, Group, Modal, Stack, Switch, Text } from '@mantine/core';
 import { DatePicker } from '@mantine/dates';
@@ -46,32 +46,61 @@ type MonthDraft = { through: string | null; saved: ReadonlyMap<string, ShiftView
 
 /**
  * 選択枠の公開トグルを表示する。切り替えは通信せず、未保存の変更として保持する。
- * `compact` はスマホの日の画面向けで、補足文を省いてスイッチだけを一行に収める。
+ * 未保存の切り替えは差分と同じ表記にし、反映されるのが保存時であることを添える。
+ * `compact` はスマホの日の画面向けで、保存済みの状態では補足文を省いてスイッチだけを収める。
  */
 export function ShiftPublicationControls({
   shiftTypeId,
   date,
   statusByCell,
+  stagedPublications,
   onToggle,
   disabled,
   compact = false,
 }: Props & { date: string; compact?: boolean }) {
-  const published = isPublishedCell(statusByCell, cellKey(date, shiftTypeId));
+  const statusId = useId();
+  const noteId = useId();
+  const key = cellKey(date, shiftTypeId);
+  const published = isPublishedCell(statusByCell, key);
+  const pending = stagedPublications.has(key);
+  const status = pending
+    ? published
+      ? '非公開 → 公開'
+      : '公開済み → 非公開'
+    : published
+      ? '公開済み'
+      : '非公開';
+  const savedNote = published ? '配置と必要人数は変更不可' : 'メンバーには非表示';
+  const note = pending ? '保存すると反映されます' : compact ? null : savedNote;
+  const control = (
+    <Switch
+      label={<span id={statusId}>{status}</span>}
+      labelPosition="left"
+      checked={published}
+      disabled={disabled}
+      onChange={() => onToggle(date, shiftTypeId)}
+      aria-label="この枠をメンバーに公開"
+      // aria-label が表示中の状態を読み上げから外すため、説明として結び付ける
+      aria-describedby={note ? `${statusId} ${noteId}` : statusId}
+    />
+  );
+  const noteText = note && (
+    <Text id={noteId} size="xs" c="dimmed">
+      {note}
+    </Text>
+  );
+  if (compact) {
+    return (
+      <Stack gap={2} align="flex-end">
+        {control}
+        {noteText}
+      </Stack>
+    );
+  }
   return (
     <Group justify="space-between" wrap="nowrap" gap="xs">
-      <Switch
-        label={published ? '公開済み' : '非公開'}
-        labelPosition="left"
-        checked={published}
-        disabled={disabled}
-        onChange={() => onToggle(date, shiftTypeId)}
-        aria-label="この枠をメンバーに公開"
-      />
-      {!compact && (
-        <Text size="xs" c="dimmed">
-          {published ? '配置と必要人数は変更不可' : 'メンバーには非表示'}
-        </Text>
-      )}
+      {control}
+      {noteText}
     </Group>
   );
 }

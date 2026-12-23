@@ -190,7 +190,7 @@
   padding: 8px 14px;
 }
 
-/* 必要人数・充足・公開を一行に収める。 */
+/* 必要人数・充足・公開を一行に収め、幅が足りなければ公開操作を次の行へ送る。 */
 .summaryRow {
   min-height: 56px;
   padding: 6px 14px;
@@ -273,10 +273,10 @@
 }
 
 .publicationSlot {
-  flex: 1 1 auto;
-  min-width: 0;
+  flex: 1 0 auto;
   display: flex;
   justify-content: flex-end;
+  white-space: nowrap;
   color: var(--mantine-color-dimmed);
 }
 

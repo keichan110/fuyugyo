@@ -118,7 +118,7 @@ describe('公開の進み具合', () => {
     const all = summarizePublicationProgress(days([true, 'FILLED']));
     expect(describePublicationProgress(all, false)).toBe('すべて公開済みです');
     expect(describePublicationProgress(none, true)).toBe(
-      '未保存の変更があります。下書きを保存すると公開できます',
+      '未保存の変更があります。保存すると公開範囲を変更できます',
     );
   });
 });

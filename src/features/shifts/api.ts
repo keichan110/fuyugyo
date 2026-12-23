@@ -1823,8 +1823,8 @@ export const shiftsRoute = new Hono<{
     },
   )
   /**
-   * 月内の配置・備考・必要人数の差分を下書きとして原子的に保存する。
-   * 公開済みの枠は変更できない。何も残らない下書きだけ削除する。
+   * 月内の配置・備考・必要人数の差分を原子的に保存する。
+   * 公開済みの枠は備考だけ更新できる。何も残らない下書きだけ削除する。
    */
   .put(
     '/assignments',
@@ -1891,14 +1891,6 @@ export const shiftsRoute = new Hono<{
         availableRows.map((row) => [row.shiftTypeId, row.frameId]),
       );
 
-      // 全セルで参照される Instructor が実在するかを1クエリで検証
-      const uniqueInstructorIds = [...new Set(input.cells.flatMap((cell) => cell.instructorIds))];
-      if (!(await allInstructorsExist(db, uniqueInstructorIds))) {
-        throw new HTTPException(400, {
-          message: 'One or more instructors do not exist',
-        });
-      }
-
       // 対象月×部門の既存 Shift を1クエリで引き、(date × shiftTypeId) → id にマップする
       const { from: monthFrom, to: monthTo } = monthRange(input.month);
 
@@ -1933,6 +1925,34 @@ export const shiftsRoute = new Hono<{
       const existingInstructorIdsByShiftId = new Map<string, Set<string>>();
       for (const row of existingAssignmentRows) {
         addToSetMap(existingInstructorIdsByShiftId, row.shiftId, row.instructorId);
+      }
+
+      // 公開済みの配置差分は、新規割り当ての検証より先に競合として扱う。
+      const keys = new Set([...cellsByKey.keys(), ...requirementsByKey.keys()]);
+      for (const key of keys) {
+        const saved = savedByKey.get(key);
+        if (saved?.status !== 'PUBLISHED') continue;
+        const cell = cellsByKey.get(key);
+        const requirement = requirementsByKey.get(key);
+        const savedIds = existingInstructorIdsByShiftId.get(saved.id) ?? new Set<string>();
+        const requestedIds = cell ? new Set(cell.instructorIds) : savedIds;
+        if (
+          requestedIds.size !== savedIds.size ||
+          [...requestedIds].some((id) => !savedIds.has(id)) ||
+          (requirement && requirement.requiredCount !== saved.requiredCount)
+        ) {
+          throw new HTTPException(409, {
+            message: `${formatDate(saved.date)} は公開済みです。公開を取り消してから編集してください`,
+          });
+        }
+      }
+
+      // 全セルで参照される Instructor が実在するかを1クエリで検証
+      const uniqueInstructorIds = [...new Set(input.cells.flatMap((cell) => cell.instructorIds))];
+      if (!(await allInstructorsExist(db, uniqueInstructorIds))) {
+        throw new HTTPException(400, {
+          message: 'One or more instructors do not exist',
+        });
       }
 
       const requiredFrameRows = await db
@@ -1984,7 +2004,7 @@ export const shiftsRoute = new Hono<{
       // D1 の batch API は全ステートメントが単一トランザクションで実行される。
       const batchOps: BatchItem<'sqlite'>[] = [];
 
-      for (const key of new Set([...cellsByKey.keys(), ...requirementsByKey.keys()])) {
+      for (const key of keys) {
         const cell = cellsByKey.get(key);
         const requirement = requirementsByKey.get(key);
         const item = cell ?? requirement;
@@ -1992,11 +2012,6 @@ export const shiftsRoute = new Hono<{
         const saved = savedByKey.get(key);
         checkShiftRevision(saved, cell?.expectedRevision, cell?.expectedShiftId);
         checkShiftRevision(saved, requirement?.expectedRevision, requirement?.expectedShiftId);
-        if (saved?.status === 'PUBLISHED') {
-          throw new HTTPException(409, {
-            message: `${item.date} は公開済みです。公開を取り消してから編集してください`,
-          });
-        }
         const uniqueIds = cell
           ? [...new Set(cell.instructorIds)]
           : [...(existingInstructorIdsByShiftId.get(saved?.id ?? '') ?? [])];
@@ -2004,6 +2019,8 @@ export const shiftsRoute = new Hono<{
         const requiredCount = requirement
           ? requirement.requiredCount
           : (saved?.requiredCount ?? null);
+        if (saved?.status === 'PUBLISHED' && description === saved.description) continue;
+
         const guard = guardShiftWrite(
           db,
           {
@@ -2014,6 +2031,11 @@ export const shiftsRoute = new Hono<{
           saved,
         );
         batchOps.push(guard.operation);
+        if (saved?.status === 'PUBLISHED') {
+          batchOps.push(db.update(shifts).set({ description }).where(eq(shifts.id, guard.id)));
+          upsertedCount++;
+          continue;
+        }
         if (uniqueIds.length === 0 && !description && requiredCount === null) {
           batchOps.push(db.delete(shifts).where(eq(shifts.id, guard.id)));
           if (saved) deletedCount++;

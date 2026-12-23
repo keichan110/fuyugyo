@@ -19,6 +19,8 @@ export type ScheduleGuideInput = {
   date: string;
   /** 日付カードがない場合に、時点の上に表示する内容 */
   emptyContents?: FlexComponent[];
+  /** 通知プレビューに出す代替テキスト。省略すると時点の文言になる */
+  altText?: string;
 };
 
 /**
@@ -42,7 +44,7 @@ function formatGeneratedAt(generatedAt: Date): string {
 /**
  * 生成時点と「最新の予定を見る」ボタンの吹き出しを作る。
  *
- * @param input - 生成日時、LIFF URL、開く日付、日付カードがない場合の内容
+ * @param input - 生成日時、LIFF URL、開く日付、日付カードがない場合の内容、代替テキスト
  * @returns 1枚のカードの Flex Message。LIFF URL が使えない場合はボタンなし
  */
 export function buildScheduleGuide({
@@ -50,6 +52,7 @@ export function buildScheduleGuide({
   liffUrl,
   date,
   emptyContents = [],
+  altText,
 }: ScheduleGuideInput): LineMessage {
   const asOf = `${formatGeneratedAt(generatedAt)}時点の予定です`;
   const contents: FlexComponent[] = [
@@ -73,7 +76,7 @@ export function buildScheduleGuide({
 
   return {
     type: 'flex',
-    altText: asOf,
+    altText: altText ?? asOf,
     contents: {
       type: 'bubble',
       size: 'mega',

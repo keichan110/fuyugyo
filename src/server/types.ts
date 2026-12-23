@@ -1,5 +1,5 @@
 import type { BrowserWorker } from '@cloudflare/puppeteer';
-import type { D1Database, Fetcher, R2Bucket, RateLimit } from '@cloudflare/workers-types';
+import type { D1Database, Fetcher, Queue, R2Bucket, RateLimit } from '@cloudflare/workers-types';
 
 /**
  * Worker のバインディング型。Hono の `Bindings` および各 `c.env` の型として使う。
@@ -42,6 +42,10 @@ export type Env = {
   APP_URL: string;
   /** アプリを LINE 内で開く LIFF URL（公開情報）。未設定なら返信にボタンを付けない */
   LINE_LIFF_URL?: string;
+  /** 週次の LINE 配信の準備依頼を登録するキュー */
+  WEEKLY_SCHEDULE_PREPARE_QUEUE: Queue;
+  /** 週次の LINE 配信の宛先ごとの送信依頼を登録するキュー */
+  WEEKLY_SCHEDULE_SEND_QUEUE: Queue;
   /** 認証系エンドポイント用の CF ネイティブ Rate Limiter */
   AUTH_RATE_LIMITER: RateLimit;
   /** 認証済み高コスト read 用の CF ネイティブ Rate Limiter（userId キー、issue #214） */

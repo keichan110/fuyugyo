@@ -19,6 +19,26 @@ Required reviewers は public リポジトリなら利用できる。private に
 
 参考: [GitHub Environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)、[デプロイの承認](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/review-deployments)
 
+## 週次 LINE 配信のキュー
+
+週末からの勤務予定の配信（木曜19時台）は Cloudflare Queues を使う。`wrangler deploy` は存在しないキューを producer に指定すると失敗するため、この配信を含むリリースの前に、権限を持つ運用担当者が手作業で次の3つを一度だけ作成する。
+
+```bash
+pnpm exec wrangler queues create fuyugyo-weekly-line-schedule-prepare
+pnpm exec wrangler queues create fuyugyo-weekly-line-schedule-send
+pnpm exec wrangler queues create fuyugyo-weekly-line-schedule-failed
+pnpm exec wrangler queues list
+```
+
+- `production` の `CLOUDFLARE_API_TOKEN` には、Worker と D1 に加えて Queues の編集権限が必要。
+- producer・consumer・再試行と失敗専用キューの設定は `wrangler.toml` から `wrangler deploy` が反映する。管理画面では変更しない。
+- Workers Free のメッセージ保持期間は24時間、キューの操作は1日10,000回まで。依頼1件は登録・取得・削除の3操作のため、50人への配信は約150回になる。
+- 失敗専用キューに移った依頼は、件数を Sentry に通知して破棄する。再配信はしない。
+
+### 本番リリース前の確認
+
+Workers Free の CPU 時間は1起動あたり10 ms。開発環境の計測は実環境と一致しないため、本番リリースの前に、検証用の Worker・D1・キュー・LINE 公式アカウントで50人規模のデータを配信し、Workers Logs で準備と送信の各起動の CPU 時間と `Exceeded CPU` がないことを確認する。超える場合はリリースせず、配信の設計を見直す。検証用のキューは本番と別のアカウントか別の名前にする（名前を変える場合は `wrangler.toml` の検証用の写しと `src/features/line-webhook/weekly-schedule/api.ts` の定数を合わせる）。
+
 ## リリース手順
 
 1. **Actions → Release → Run workflow** を選び、ブランチを `main` のまま実行する。

@@ -1,7 +1,7 @@
 import { shiftViewResponseSchema } from '../../src/features/shifts/schema.ts';
 import { authStatePath } from '../fixtures/auth-state.ts';
 import { resetPublicationDraft, resetSmokeAssignment } from '../fixtures/business-data.ts';
-import { BUSINESS_DATE } from '../fixtures/business-date.ts';
+import { BUSINESS_DATE, businessDateOffset } from '../fixtures/business-date.ts';
 import { expect, test } from '../fixtures/test.ts';
 
 test.describe('シフト管理（手動割当）', () => {
@@ -253,7 +253,8 @@ test.describe('シフト管理（手動割当）', () => {
       await expect(unsavedBar).toBeHidden();
       expect(writes).toEqual([]);
 
-      // 競合すると保存全体が失敗し、件数とトグルは手元に残る
+      // 競合すると保存全体が失敗し、件数と配置とトグルは手元に残る
+      await assignee.click();
       await publicationSwitch.click();
       const calendar = await page.request.get('/api/shifts/assignment-calendar', {
         params: { month: BUSINESS_DATE.slice(0, 7) },
@@ -280,6 +281,7 @@ test.describe('シフト管理（手動割当）', () => {
       await unsavedBar.getByRole('button', { name: '変更を保存' }).click();
       await expect(page.getByText('シフトが更新されています')).toBeVisible();
       await expect(unsavedBar).toContainText('未保存の変更 1件');
+      await expect(assignee).not.toBeChecked();
       await expect(publicationSwitch).toBeChecked();
 
       // 取り消して読み直すと公開できる
@@ -310,6 +312,101 @@ test.describe('シフト管理（手動割当）', () => {
       await expect(unsavedBar).toBeHidden();
       await expect(publicationSwitch).toBeChecked();
       await expect(assignee).not.toBeChecked();
+    },
+  );
+
+  test(
+    '公開トグルの保存前の状態が、読み上げ・必要人数の一括設定・スマホの人別分析に反映される',
+    {
+      tag: '@smoke',
+    },
+    async ({ page }) => {
+      test.setTimeout(60_000);
+      await resetPublicationDraft();
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.clock.setFixedTime(`${BUSINESS_DATE}T09:00:00+09:00`);
+      const publicationSwitch = page.getByRole('switch', { name: 'この枠をメンバーに公開' });
+      // 状況エリアにも「未保存の変更」の文が出るため、件数の表示で未保存バーを特定する
+      const unsavedBar = page.getByRole('region').filter({ hasText: /未保存(の変更)? \d+件/ });
+
+      // PC: 配置も必要人数もない翌々日の枠で、一括設定の対象日数が手元の公開状態に追随する
+      await page.goto('/shifts/manage?department=ski');
+      const blankDay = Number(businessDateOffset(2).slice(8));
+      await page
+        .getByRole('button', {
+          name: new RegExp(`${Number(BUSINESS_DATE.slice(5, 7))}月${blankDay}日.*の割り当てを編集`),
+        })
+        .click();
+      await page.getByRole('button', { name: '希望・配置・公開の状況' }).click();
+      const bulkButton = page.getByRole('button', { name: '必要人数を一括設定' });
+      const bulk = page.getByRole('dialog', { name: '必要人数を一括設定' });
+      const bulkTargetCount = async () => {
+        await bulkButton.click();
+        const text = await bulk.getByText(/適用対象: \d+日/).innerText();
+        await page.keyboard.press('Escape');
+        await expect(bulk).toBeHidden();
+        return Number(/\d+/.exec(text)?.[0]);
+      };
+      const editableCount = await bulkTargetCount();
+
+      await expect(publicationSwitch).toHaveAccessibleDescription('非公開 メンバーには非表示');
+      await publicationSwitch.click();
+      await expect(publicationSwitch).toHaveAccessibleDescription(
+        '非公開 → 公開 保存すると反映されます',
+      );
+      expect(await bulkTargetCount()).toBe(editableCount - 1);
+      await unsavedBar.getByRole('button', { name: '変更を保存' }).click();
+      await expect(unsavedBar).toBeHidden();
+      await expect(publicationSwitch).toHaveAccessibleDescription(
+        '公開済み 配置と必要人数は変更不可',
+      );
+      await publicationSwitch.click();
+      await expect(publicationSwitch).toHaveAccessibleDescription(
+        '公開済み → 非公開 保存すると反映されます',
+      );
+      expect(await bulkTargetCount()).toBe(editableCount);
+      // 非公開に戻して保存し、再実行でも同じ初期状態から始められるようにする
+      await unsavedBar.getByRole('button', { name: '変更を保存' }).click();
+      await expect(unsavedBar).toBeHidden();
+
+      // スマホ: 人別分析の配置操作も手元の公開状態で切り替わる
+      await page.setViewportSize({ width: 375, height: 667 });
+      await page.goto(`/shifts/manage?department=ski&date=${BUSINESS_DATE}`);
+      const placementTab = page.getByRole('tab', { name: '配置' });
+      const analyze = page.getByRole('button', { name: '鈴木 次郎の分析を表示' }).first();
+      const removeButton = page.getByRole('button', { name: /^鈴木 次郎を.*の配置から外す$/ });
+
+      await expect(publicationSwitch).toHaveAccessibleDescription('非公開');
+      await publicationSwitch.click();
+      await expect(publicationSwitch).toHaveAccessibleDescription(
+        '非公開 → 公開 保存すると反映されます',
+      );
+      await analyze.click();
+      await expect(removeButton).toBeDisabled();
+
+      // 候補者から分析を開いた直後の「一覧」は配置へ戻るため、もう一度押して一覧へ出る
+      await page.getByRole('button', { name: '一覧' }).click();
+      await expect(placementTab).toHaveAttribute('aria-selected', 'true');
+      await page.getByRole('button', { name: '一覧' }).click();
+      await unsavedBar.getByRole('button', { name: '変更を保存' }).click();
+      await expect(unsavedBar).toBeHidden();
+      await page.goto(`/shifts/manage?department=ski&date=${BUSINESS_DATE}`);
+      await expect(publicationSwitch).toHaveAccessibleDescription('公開済み');
+      await publicationSwitch.click();
+      await expect(publicationSwitch).toHaveAccessibleDescription(
+        '公開済み → 非公開 保存すると反映されます',
+      );
+      await page.setViewportSize({ width: 320, height: 640 });
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+      ).toBeLessThanOrEqual(0);
+      await page.screenshot({ path: test.info().outputPath('pending-320.png') });
+      await page.setViewportSize({ width: 375, height: 667 });
+      await page.screenshot({ path: test.info().outputPath('pending-375.png') });
+      await analyze.click();
+      await expect(removeButton).toBeEnabled();
+      await placementTab.click();
+      await expect(publicationSwitch).not.toBeChecked();
     },
   );
 });

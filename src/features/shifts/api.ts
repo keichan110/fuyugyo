@@ -1931,9 +1931,11 @@ export const shiftsRoute = new Hono<{
       const keys = new Set([...cellsByKey.keys(), ...requirementsByKey.keys()]);
       for (const key of keys) {
         const saved = savedByKey.get(key);
-        if (saved?.status !== 'PUBLISHED') continue;
         const cell = cellsByKey.get(key);
         const requirement = requirementsByKey.get(key);
+        if (saved?.status !== 'PUBLISHED') continue;
+        checkShiftRevision(saved, cell?.expectedRevision, cell?.expectedShiftId);
+        checkShiftRevision(saved, requirement?.expectedRevision, requirement?.expectedShiftId);
         const savedIds = existingInstructorIdsByShiftId.get(saved.id) ?? new Set<string>();
         const requestedIds = cell ? new Set(cell.instructorIds) : savedIds;
         if (

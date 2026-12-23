@@ -721,6 +721,9 @@ export function useShiftManagerController(departmentCode: DepartmentCode, dayDat
     setWorkflowExpanded,
     shortageByCell,
     stageCell,
+    hasStagedPublishedNotes: [...stagedCells.keys()].some((key) =>
+      isPublishedCell(shiftByCell, key),
+    ),
     stagedCells,
     startAutoAssign,
     upsertMonthly,

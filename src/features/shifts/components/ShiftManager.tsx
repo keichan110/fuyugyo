@@ -310,9 +310,13 @@ function ShiftManagerContent({
             ) : (
               <UnsavedChangesBar
                 count={controller.dirtyCount}
-                description="表示中の月の配置と必要人数を下書きとして保存します。メンバーには公開されません"
+                description={
+                  controller.hasStagedPublishedNotes
+                    ? '公開済みの備考は、保存するとメンバーに表示されます'
+                    : '表示中の月の変更を下書きとして保存します。メンバーには公開されません'
+                }
                 loading={controller.upsertMonthly.isPending || controller.isAutoAssigning}
-                saveLabel="下書きを保存"
+                saveLabel={controller.hasStagedPublishedNotes ? '変更を保存' : '下書きを保存'}
                 extraActions={<AssignmentChangesControl controller={controller} />}
                 onCancel={controller.resetStage}
                 onSave={controller.saveMonthly}

@@ -370,15 +370,15 @@ function SinglePublicationControl({
           disabled={disabled || hasUnsaved || publication.isPending}
           onChange={open}
           aria-label="この枠をメンバーに公開"
-          title={compact && hasUnsaved ? '一覧で保存すると公開できます' : undefined}
+          title={compact && hasUnsaved && !published ? '一覧で保存すると公開できます' : undefined}
         />
         {!compact && (
           <Text size="xs" c="dimmed">
-            {published ? '確定・編集ロック中' : 'メンバーには非表示'}
+            {published ? '配置と必要人数は変更不可' : 'メンバーには非表示'}
           </Text>
         )}
       </Group>
-      {hasUnsaved && !compact && (
+      {hasUnsaved && !compact && !published && (
         <Text size="xs" c="dimmed">
           公開するには先に保存してください。
         </Text>

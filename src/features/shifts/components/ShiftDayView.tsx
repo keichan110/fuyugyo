@@ -173,7 +173,7 @@ export function ShiftDayView({
           <Tabs.Panel value="placement">
             {published && (
               <Text size="sm" c="dimmed" className={classes.statusMessage}>
-                公開済みのため編集できません。変更するには公開を取り消してください。
+                公開済みの配置と必要人数を変更するには、公開を取り消してください。
               </Text>
             )}
             {ready && (
@@ -202,7 +202,9 @@ export function ShiftDayView({
                   availabilities={controller.availabilities.data ?? NO_AVAILABILITIES}
                   focusedInstructorId={null}
                   onAnalyzeInstructor={onAnalyzeCandidate}
-                  publicationNote={unsaved ? '一覧で保存すると公開できます' : undefined}
+                  publicationNote={
+                    unsaved && !published ? '一覧で保存すると公開できます' : undefined
+                  }
                   publicationSlot={
                     <ShiftPublicationControls
                       key={`single:${date}:${controller.departmentCode}:${shiftTypeId}`}

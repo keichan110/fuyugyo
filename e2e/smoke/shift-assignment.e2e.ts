@@ -6,6 +6,12 @@ import { resetPublicationDraft, resetSmokeAssignment } from '../fixtures/busines
 import { BUSINESS_DATE, businessDateOffset } from '../fixtures/business-date.ts';
 import { expect, test } from '../fixtures/test.ts';
 
+/**
+ * 公開トグルは「公開」の文字の位置を押す。
+ * WebKit では透明な input が全体に広がり、中央がスイッチとの境目に当たるとクリックできないため。
+ */
+const ON_PUBLICATION_LABEL = { position: { x: 8, y: 10 } };
+
 /** 公開トグルの表示が固定ラベル「公開」だけで、補足の説明を持たないことを確かめる。 */
 async function expectFixedLabel(publicationSwitch: Locator) {
   await expect(publicationSwitch).toHaveAccessibleDescription('');
@@ -45,11 +51,11 @@ test.describe('シフト管理（手動割当）', () => {
       await expect(page.getByRole('button', { name: '下書きを保存' })).toHaveCount(0);
       // 未保存の編集があってもトグルは切り替えられ、同じ枠は1件のまま。戻すと公開の変更は残らない
       const publicationSwitch = page.getByRole('switch', { name: 'この枠をメンバーに公開' });
-      await publicationSwitch.click();
+      await publicationSwitch.click(ON_PUBLICATION_LABEL);
       await expect(publicationSwitch).toBeChecked();
       await expect(page.getByRole('checkbox', { name: '伊藤 二郎' })).toBeDisabled();
       await expect(unsavedBar).toContainText('未保存 1件');
-      await publicationSwitch.click();
+      await publicationSwitch.click(ON_PUBLICATION_LABEL);
       await expect(publicationSwitch).not.toBeChecked();
       await expect(page.getByRole('checkbox', { name: '伊藤 二郎' })).toBeEnabled();
 
@@ -256,7 +262,7 @@ test.describe('シフト管理（手動割当）', () => {
       const unsavedBar = page.getByRole('region').filter({ hasText: '未保存の変更' });
 
       // 切り替えただけでは通信せず、戻すと未保存から外れる
-      await publicationSwitch.click();
+      await publicationSwitch.click(ON_PUBLICATION_LABEL);
       await expect(unsavedBar).toContainText('未保存の変更 1件');
       await expect(assignee).toBeDisabled();
       await expect(form.getByText('公開トグルをオフにすると編集できます')).toBeVisible();
@@ -265,13 +271,13 @@ test.describe('シフト管理（手動割当）', () => {
       const diff = page.getByRole('dialog', { name: '差分' });
       await expect(diff).toContainText('非公開 → 公開');
       await diff.getByRole('button', { name: '閉じる' }).last().click();
-      await publicationSwitch.click();
+      await publicationSwitch.click(ON_PUBLICATION_LABEL);
       await expect(unsavedBar).toBeHidden();
       expect(writes).toEqual([]);
 
       // 競合すると保存全体が失敗し、件数と配置とトグルは手元に残る
       await assignee.click();
-      await publicationSwitch.click();
+      await publicationSwitch.click(ON_PUBLICATION_LABEL);
       const calendar = await page.request.get('/api/shifts/assignment-calendar', {
         params: { month: BUSINESS_DATE.slice(0, 7) },
       });
@@ -308,15 +314,15 @@ test.describe('シフト管理（手動割当）', () => {
           name: new RegExp(`${Number(BUSINESS_DATE.slice(5, 7))}月20日.*の割り当てを編集`),
         })
         .click();
-      await publicationSwitch.click();
+      await publicationSwitch.click(ON_PUBLICATION_LABEL);
       await unsavedBar.getByRole('button', { name: '変更を保存' }).click();
       await expect(unsavedBar).toBeHidden();
       await expect(publicationSwitch).toBeChecked();
 
       // OFF → 編集 → ON は公開中の内容の変更になり、公開されたまま保存できる
-      await publicationSwitch.click();
+      await publicationSwitch.click(ON_PUBLICATION_LABEL);
       await assignee.click();
-      await publicationSwitch.click();
+      await publicationSwitch.click(ON_PUBLICATION_LABEL);
       await unsavedBar.getByRole('button', { name: '差分' }).click();
       await expect(diff).toContainText('公開中の内容の変更');
       await diff.getByRole('button', { name: '閉じる' }).last().click();
@@ -369,7 +375,7 @@ test.describe('シフト管理（手動割当）', () => {
       await expectFixedLabel(publicationSwitch);
       await expect(publicationSwitch).not.toBeChecked();
       const desktopPosition = await publicationSwitch.boundingBox();
-      await publicationSwitch.click();
+      await publicationSwitch.click(ON_PUBLICATION_LABEL);
       await expect(publicationSwitch).toBeChecked();
       await expectFixedLabel(publicationSwitch);
       expect(await publicationSwitch.boundingBox()).toEqual(desktopPosition);
@@ -378,7 +384,7 @@ test.describe('シフト管理（手動割当）', () => {
       await unsavedBar.getByRole('button', { name: '変更を保存' }).click();
       await expect(unsavedBar).toBeHidden();
       await expect(publicationSwitch).toBeChecked();
-      await publicationSwitch.click();
+      await publicationSwitch.click(ON_PUBLICATION_LABEL);
       await expect(publicationSwitch).not.toBeChecked();
       await expect(unsavedBar).toContainText('未保存の変更 1件');
       expect(await bulkTargetCount()).toBe(editableCount);
@@ -396,7 +402,7 @@ test.describe('シフト管理（手動割当）', () => {
       await expectFixedLabel(publicationSwitch);
       await expect(publicationSwitch).not.toBeChecked();
       const mobilePosition = await publicationSwitch.boundingBox();
-      await publicationSwitch.click();
+      await publicationSwitch.click(ON_PUBLICATION_LABEL);
       await expect(publicationSwitch).toBeChecked();
       await expectFixedLabel(publicationSwitch);
       expect(await publicationSwitch.boundingBox()).toEqual(mobilePosition);
@@ -412,7 +418,7 @@ test.describe('シフト管理（手動割当）', () => {
       await expect(unsavedBar).toBeHidden();
       await page.goto(`/shifts/manage?department=ski&date=${BUSINESS_DATE}`);
       await expect(publicationSwitch).toBeChecked();
-      await publicationSwitch.click();
+      await publicationSwitch.click(ON_PUBLICATION_LABEL);
       await expect(publicationSwitch).not.toBeChecked();
       await expect(unsavedBar).toContainText('未保存 1件');
       await page.setViewportSize({ width: 320, height: 640 });

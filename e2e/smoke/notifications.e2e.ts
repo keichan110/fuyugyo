@@ -18,6 +18,12 @@ import { BUSINESS_DATE } from '../fixtures/business-date.ts';
 import { blockExternalRequests } from '../fixtures/network.ts';
 import { expect, test } from '../fixtures/test.ts';
 
+/**
+ * 公開トグルは「公開」の文字の位置を押す。
+ * WebKit では透明な input が全体に広がり、中央がスイッチとの境目に当たるとクリックできないため。
+ */
+const ON_PUBLICATION_LABEL = { position: { x: 8, y: 10 } };
+
 const isListRequest = (url: URL) => url.pathname === '/api/notifications/me';
 const isNextPageRequest = (url: URL) => isListRequest(url) && url.searchParams.has('cursor');
 const isReadRequest = (url: URL) => /^\/api\/notifications\/[^/]+\/read$/.test(url.pathname);
@@ -445,7 +451,9 @@ test.describe('シフト公開のお知らせ', () => {
             name: new RegExp(`${Number(BUSINESS_DATE.slice(5, 7))}/20.*の割り当てを編集`),
           })
           .click();
-        await page.getByRole('switch', { name: 'この枠をメンバーに公開' }).click();
+        await page
+          .getByRole('switch', { name: 'この枠をメンバーに公開' })
+          .click(ON_PUBLICATION_LABEL);
         await expect(page.getByRole('switch', { name: 'この枠をメンバーに公開' })).toBeChecked();
         // 日の画面には保存がないため、一覧へ戻って保存する
         await page.getByRole('button', { name: '一覧' }).click();

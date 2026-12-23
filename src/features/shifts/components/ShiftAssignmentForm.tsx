@@ -87,7 +87,7 @@ export function ShiftAssignmentForm({
       <Box className={classes.assignmentFormBody}>
         {selectedPublished && (
           <Text size="sm" c="dimmed" mb="sm">
-            公開済みのため編集できません。変更するには公開を取り消してください。
+            公開済みの配置と必要人数を変更するには、公開を取り消してください。
           </Text>
         )}
         {controller.autoAssignMode && (

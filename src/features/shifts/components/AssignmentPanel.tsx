@@ -447,7 +447,6 @@ export function AssignmentPanel({
           </Stack>
 
           <Textarea
-            readOnly={readOnly}
             label="備考"
             value={displayedDescription}
             onChange={(e) => changeDescription(e.currentTarget.value)}

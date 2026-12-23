@@ -45,7 +45,7 @@ export function MobileListUnsavedBar({ controller }: Props) {
               loading={controller.upsertMonthly.isPending}
               disabled={busy}
             >
-              下書きを保存
+              {controller.hasStagedPublishedNotes ? '変更を保存' : '下書きを保存'}
             </AppButton>
           </Group>
         </Group>

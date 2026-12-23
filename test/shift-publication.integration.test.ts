@@ -226,7 +226,7 @@ describe('下書きと公開', () => {
     expect(await db.select().from(shifts)).toHaveLength(1);
   });
 
-  it('公開後は配置・備考・必要人数・削除を拒否し、一括保存の他枠も変更しない', async () => {
+  it('公開後は配置・必要人数の変更を拒否し、一括保存の他枠も変更しない', async () => {
     const { instructorId, save, publish } = await setup();
     await save(
       [{ date, instructorIds: [instructorId], description: '確定内容' }],
@@ -241,9 +241,6 @@ describe('下書きと公開', () => {
         ])
       ).status,
     ).toBe(409);
-    expect(
-      (await save([{ date, instructorIds: [instructorId], description: '変更' }])).status,
-    ).toBe(409);
     expect((await save([], [{ date, requiredCount: 0 }])).status).toBe(409);
     expect(await db.select().from(shifts)).toHaveLength(1);
     expect((await db.select().from(shifts))[0]).toMatchObject({
@@ -256,6 +253,79 @@ describe('下書きと公開', () => {
       status: 'DRAFT',
       requiredCount: 2,
     });
+  });
+
+  it('公開後も備考を更新でき、空にした枠も公開されたまま残る', async () => {
+    const { member, instructorId, save, publish } = await setup();
+    expect(
+      (
+        await save(
+          [
+            { date, instructorIds: [instructorId], description: '公開前' },
+            { date: nextDate, instructorIds: [], description: '連絡のみ' },
+          ],
+          [{ date, requiredCount: 2 }],
+        )
+      ).status,
+    ).toBe(200);
+    expect((await publish([date, nextDate])).status).toBe(200);
+    const before = await db.select().from(shifts).orderBy(shifts.date);
+    const assignments = await db.select().from(shiftAssignments);
+    const [first, second] = before;
+    if (!first || !second) throw new Error('公開済み枠が見つかりません');
+
+    expect(
+      (
+        await save([
+          {
+            date,
+            instructorIds: [instructorId],
+            description: '集合は8時半',
+            expectedRevision: first.revision,
+          },
+          {
+            date: nextDate,
+            instructorIds: [],
+            description: ' ',
+            expectedRevision: second.revision,
+          },
+        ])
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await save([
+          {
+            date,
+            instructorIds: [instructorId],
+            description: '旧版',
+            expectedRevision: first.revision,
+          },
+        ])
+      ).status,
+    ).toBe(409);
+
+    const calendar = await request('shifts/calendar?month=2027-01', member);
+    expect(shiftViewResponseSchema.parse(await calendar.json()).shifts).toEqual(
+      expect.arrayContaining([expect.objectContaining({ description: '集合は8時半' })]),
+    );
+    expect(await db.select().from(shifts).orderBy(shifts.date)).toMatchObject([
+      {
+        id: first.id,
+        status: 'PUBLISHED',
+        description: '集合は8時半',
+        requiredCount: 2,
+        revision: first.revision + 1,
+      },
+      {
+        id: second.id,
+        status: 'PUBLISHED',
+        description: null,
+        requiredCount: null,
+        revision: second.revision + 1,
+      },
+    ]);
+    expect(await db.select().from(shiftAssignments)).toEqual(assignments);
   });
 
   it('一括公開は指定した部門・種別・日だけに作用する', async () => {

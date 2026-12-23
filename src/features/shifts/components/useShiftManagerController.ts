@@ -333,7 +333,12 @@ export function useShiftManagerController(departmentCode: DepartmentCode, dayDat
   );
   const stageCell = useCallback(
     (cellKeyValue: string, next: StagedCell) => {
-      if (isPublishedCell(shiftByCell, cellKeyValue)) return;
+      const saved = shiftByCell.get(cellKeyValue);
+      if (saved?.status === 'PUBLISHED') {
+        const savedIds = new Set(saved.assignedInstructors.map(({ id }) => id));
+        const nextIds = new Set(next.instructorIds);
+        if (nextIds.size !== savedIds.size || [...nextIds].some((id) => !savedIds.has(id))) return;
+      }
       setStagedCells((prev) => stageAssignment(prev, cellKeyValue, next, shiftByCell));
       clearCellProposal(cellKeyValue);
     },
@@ -716,6 +721,9 @@ export function useShiftManagerController(departmentCode: DepartmentCode, dayDat
     setWorkflowExpanded,
     shortageByCell,
     stageCell,
+    hasStagedPublishedNotes: [...stagedCells.keys()].some((key) =>
+      isPublishedCell(shiftByCell, key),
+    ),
     stagedCells,
     startAutoAssign,
     upsertMonthly,

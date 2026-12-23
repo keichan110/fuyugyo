@@ -53,18 +53,16 @@ export type PersonAssignmentAction =
 /**
  * 表示中の枠（日 × 部門 × 勤務種別）に対する配置・解除の操作を決める。
  * 別部門・別種別だけに配置されている場合は、この枠へは未配置として「配置する」を出す。
- * 無効の条件は候補者の選択と同じで、公開済み・同日の競合・勤務不可（未配置のときのみ）。
+ * 無効の条件は候補者の選択と同じで、公開済み・実行中・同日の競合（未配置のときのみ）。
  * @param params.assignedInSlot - この枠に既に配置されているか（未保存を含む）
  * @param params.published - この枠が公開済みか
  * @param params.conflictLabel - 同日の別枠への配置があるときの表示ラベル
- * @param params.unavailable - 勤務希望が「勤務不可」か
  * @param params.busy - 自動配置の実行中など、編集を止めるべき状態か
  */
 export function personAssignmentAction(params: {
   assignedInSlot: boolean;
   published: boolean;
   conflictLabel: string | undefined;
-  unavailable: boolean;
   busy: boolean;
 }): PersonAssignmentAction {
   const kind = params.assignedInSlot ? 'remove' : 'assign';
@@ -80,9 +78,6 @@ export function personAssignmentAction(params: {
       kind,
       disabledReason: `同日に配置済みのため配置できません（${params.conflictLabel}）。`,
     };
-  }
-  if (!params.assignedInSlot && params.unavailable) {
-    return { kind, disabledReason: '勤務不可の申告があるため配置できません。' };
   }
   return { kind, disabledReason: null };
 }

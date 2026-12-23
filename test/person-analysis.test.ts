@@ -45,7 +45,6 @@ describe('人別分析の配置・解除ボタン', () => {
     assignedInSlot: false,
     published: false,
     conflictLabel: undefined,
-    unavailable: false,
     busy: false,
   };
 
@@ -53,13 +52,12 @@ describe('人別分析の配置・解除ボタン', () => {
     expect(personAssignmentAction(base)).toEqual({ kind: 'assign', disabledReason: null });
   });
 
-  it('この枠に配置済みなら解除でき、競合や勤務不可の影響を受けない', () => {
+  it('この枠に配置済みなら解除でき、競合の影響を受けない', () => {
     expect(
       personAssignmentAction({
         ...base,
         assignedInSlot: true,
         conflictLabel: 'スキー / 午後',
-        unavailable: true,
       }),
     ).toEqual({ kind: 'remove', disabledReason: null });
   });
@@ -68,7 +66,6 @@ describe('人別分析の配置・解除ボタン', () => {
     ['公開済み', { published: true }],
     ['実行中', { busy: true }],
     ['同日の競合', { conflictLabel: 'スキー / 午後' }],
-    ['勤務不可', { unavailable: true }],
   ])('%sの枠へは配置できない', (_name, override) => {
     expect(personAssignmentAction({ ...base, ...override }).disabledReason).not.toBeNull();
   });

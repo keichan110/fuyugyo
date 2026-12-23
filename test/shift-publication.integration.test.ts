@@ -490,7 +490,7 @@ describe('月の公開範囲の置き換え', () => {
     expect(await db.select().from(shifts)).toHaveLength(2);
   });
 
-  it('新たに公開する枠が勤務不可なら、期間外の公開取り消しも含め全体を拒否する', async () => {
+  it('新たに公開する枠が勤務不可でも公開し、期間外の公開取り消しも反映する', async () => {
     const { manager, instructorId, shiftTypeId, save, publish } = await setup();
     await save([
       { date, instructorIds: [instructorId] },
@@ -501,11 +501,11 @@ describe('月の公開範囲の置き換え', () => {
       .insert(instructorAvailabilities)
       .values({ instructorId, date: new Date(`${date}T00:00:00Z`), type: 'UNAVAILABLE' });
     const input = await windowInput(manager, shiftTypeId, date);
-    expect((await request('shifts/publication', manager, input)).status).toBe(409);
-    expect(
-      (await db.select().from(shifts)).find((row) => row.date.toISOString().startsWith(nextDate))
-        ?.status,
-    ).toBe('PUBLISHED');
+    expect((await request('shifts/publication', manager, input)).status).toBe(200);
+    const rows = await db.select().from(shifts);
+    expect(rows.find((row) => row.date.toISOString().startsWith(date))?.status).toBe('PUBLISHED');
+    expect(rows.find((row) => row.date.toISOString().startsWith(nextDate))?.status).toBe('DRAFT');
+    expect(await db.select().from(shiftAssignments)).toHaveLength(2);
   });
 
   it('期間外で非公開の枠に勤務不可の配置があっても、公開範囲の更新を妨げない', async () => {
@@ -529,16 +529,24 @@ describe('公開と本人の勤務可否', () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  it('下書きでは希望を変更でき、勤務不可になったら一括公開は全体を拒否する', async () => {
+  it('下書きの配置者が勤務不可を申告しても一括公開でき、公開後は本人の変更を拒否する', async () => {
     const { member, instructorId, save, publish } = await setup();
     await save([{ date, instructorIds: [instructorId] }]);
     expect(
       (await request('availabilities/me', member, { changes: [{ date, type: 'UNAVAILABLE' }] }))
         .status,
     ).toBe(200);
-    expect((await publish([nextDate, date])).status).toBe(409);
-    expect((await db.select().from(shifts)).every((row) => row.status === 'DRAFT')).toBe(true);
-    expect(await db.select().from(shifts)).toHaveLength(1);
+    expect((await publish([nextDate, date])).status).toBe(200);
+    expect((await db.select().from(shifts)).map((row) => row.status)).toEqual([
+      'PUBLISHED',
+      'PUBLISHED',
+    ]);
+    expect(await db.select().from(shiftAssignments)).toHaveLength(1);
+    expect(
+      (await request('availabilities/me', member, { changes: [{ date, type: 'AVAILABLE' }] }))
+        .status,
+    ).toBe(409);
+    expect((await db.select().from(instructorAvailabilities))[0]?.type).toBe('UNAVAILABLE');
   });
 
   it('公開済みの本人配置だけをロックし、取り消し後は再び変更できる', async () => {
@@ -758,19 +766,16 @@ describe('確認後の競合割り込みと409変換（決定論的な割り込�
     );
   }
 
-  it('公開の事前確認後に担当者が勤務不可になると、実トリガーが全日の公開を拒否して409を返す', async () => {
+  it('公開の書き込み直前に担当者が勤務不可になっても、全日を公開して申告も保持する', async () => {
     const { manager, instructorId, shiftTypeId, save } = await setup();
     await save([
       { date, instructorIds: [instructorId] },
       { date: nextDate, instructorIds: [instructorId], description: '備考' },
     ]);
-    // 競合注入の直後（公開 batch の実行前）に取る全関連行のスナップショット。比較基準
-    let baseline: Awaited<ReturnType<typeof snapshot>> | undefined;
     const interruption = interruptBeforeBatch(env.DB, async () => {
       await db
         .insert(instructorAvailabilities)
         .values({ instructorId, date: new Date(`${nextDate}T00:00:00Z`), type: 'UNAVAILABLE' });
-      baseline = await snapshot();
     });
     const rows = await db.select().from(shifts);
     const dates = rows.map((row) => ({
@@ -787,14 +792,10 @@ describe('確認後の競合割り込みと409変換（決定論的な割り込�
     );
 
     expect(interruption.interruptCount()).toBe(1);
-    expect(response.status).toBe(409);
-    // 事前確認の 409 ではなく、実トリガーを変換した 409 の文言であることを確認する
-    expect(JSON.stringify(await response.json())).toContain('勤務可否を確認してください');
+    expect(response.status).toBe(200);
     const after = await snapshot();
-    expect(baseline).toBeDefined();
-    expect(after).toEqual(baseline);
-    expect(after.shifts.map((row) => row.status)).toEqual(['DRAFT', 'DRAFT']);
-    // 競合書き込み（勤務不可の申告）はロールバックされず残る
+    expect(after.shifts.map((row) => row.status)).toEqual(['PUBLISHED', 'PUBLISHED']);
+    expect(after.assignments).toHaveLength(2);
     expect(after.availabilities).toHaveLength(1);
   });
 

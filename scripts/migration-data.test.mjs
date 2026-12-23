@@ -9,7 +9,7 @@ import { getPlatformProxy, unstable_splitSqlQuery } from 'wrangler';
 
 /**
  * 既存データを持つ本番相当の DB へ、データを変換・移送するマイグレーション
- * （0001・0002・0003・0006・0007・0008・0010・0012・0015）を順に適用して結果を検証する。
+ * （0001・0002・0003・0006・0007・0008・0010・0012・0015・0016）を順に適用して結果を検証する。
  *
  * 実際の `drizzle/*.sql` を書き換えずに、Wrangler のローカル D1（Miniflare）を
  * 専用の永続化ディレクトリで1つ起動し、`wrangler d1 execute --local` と同じ
@@ -807,6 +807,55 @@ test('既存データの移行で ID・値・日時・配置・資格が保た�
           { id: 'n-old-values', type: 'legacy' },
         ],
       );
+      assert.equal(await db.foreignKeyViolations(), 0);
+    },
+  );
+
+  await t.test(
+    '0016: 公開トリガーだけを削除し、勤務不可を含む公開ができて申告制限と既存データを保つ',
+    async () => {
+      const tables = [
+        'shifts',
+        'shift_assignments',
+        'instructor_availabilities',
+        'instructors',
+        'notifications',
+      ];
+      const snapshot = async () => {
+        const result = {};
+        for (const table of tables) {
+          result[table] = await db.rows(`SELECT * FROM ${table} ORDER BY id`);
+        }
+        return result;
+      };
+      const before = await snapshot();
+
+      await db.migrate('0016');
+
+      assert.deepEqual(await snapshot(), before);
+      const triggers = (
+        await db.rows(`SELECT name FROM sqlite_master WHERE type = 'trigger' ORDER BY name`)
+      ).map((row) => row.name);
+      assert.deepEqual(triggers, [
+        'availability_check_published_before_insert',
+        'availability_check_published_before_update',
+      ]);
+
+      // i-2 の勤務不可を含む下書き（0010 後の検証で用意）を公開できる。
+      await db.exec(`UPDATE shifts SET status = 'PUBLISHED' WHERE id = 'sh-new';`);
+      assert.deepEqual(await db.rows(`SELECT status FROM shifts WHERE id = 'sh-new'`), [
+        { status: 'PUBLISHED' },
+      ]);
+
+      // 公開済みの配置日に対する申告の追加と更新は引き続き拒否する。
+      const insertOutput = await db.fails(
+        `INSERT INTO instructor_availabilities (id, instructor_id, date, type) VALUES ('av-bad', 'i-1', ${D_SHIFT1}, 'UNAVAILABLE');`,
+      );
+      assert.match(insertOutput, /availability_published_assignment/);
+      const updateOutput = await db.fails(
+        `UPDATE instructor_availabilities SET type = 'AVAILABLE' WHERE id = 'av-new';`,
+      );
+      assert.match(updateOutput, /availability_published_assignment/);
       assert.equal(await db.foreignKeyViolations(), 0);
     },
   );

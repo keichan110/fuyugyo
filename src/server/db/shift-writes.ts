@@ -64,11 +64,6 @@ export function rethrowShiftWriteError(error: unknown): never {
     current = current.cause;
   }
   const message = messages.join(' ');
-  if (message.includes('shift_publish_unavailable')) {
-    throw new HTTPException(409, {
-      message: '勤務不可の担当者が含まれています。勤務可否を確認してください',
-    });
-  }
   if (message.includes('availability_published_assignment')) {
     throw new HTTPException(409, {
       message: '公開済みシフトに割り当てられた日の勤務可否は変更できません',

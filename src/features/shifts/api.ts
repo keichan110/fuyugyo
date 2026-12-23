@@ -1751,42 +1751,6 @@ export const shiftsRoute = new Hono<{
             ),
           ),
         );
-      const publishingDates = input.dates
-        .filter((item) => (item.status ?? input.status) === 'PUBLISHED')
-        .map((item) => parseDate(item.date));
-      if (publishingDates.length > 0) {
-        const unavailable = await db
-          .select({
-            date: shifts.date,
-            lastName: instructors.lastName,
-            firstName: instructors.firstName,
-          })
-          .from(shifts)
-          .innerJoin(shiftAssignments, eq(shiftAssignments.shiftId, shifts.id))
-          .innerJoin(instructors, eq(instructors.id, shiftAssignments.instructorId))
-          .innerJoin(
-            instructorAvailabilities,
-            and(
-              eq(instructorAvailabilities.instructorId, shiftAssignments.instructorId),
-              eq(instructorAvailabilities.date, shifts.date),
-            ),
-          )
-          .where(
-            and(
-              eq(shifts.departmentCode, input.departmentCode),
-              eq(shifts.shiftTypeId, input.shiftTypeId),
-              eq(shifts.status, 'DRAFT'),
-              eq(instructorAvailabilities.type, 'UNAVAILABLE'),
-              inArray(shifts.date, publishingDates),
-            ),
-          )
-          .orderBy(asc(shifts.date), asc(instructors.lastName), asc(instructors.firstName));
-        if (unavailable.length > 0) {
-          throw new HTTPException(409, {
-            message: `勤務不可の担当者が含まれるため公開できません：${unavailable.map((row) => `${formatDate(row.date)} ${formatName(row.lastName, row.firstName)}`).join('、')}`,
-          });
-        }
-      }
       const savedByDate = new Map(savedRows.map((row) => [formatDate(row.date), row]));
       const operations: BatchItem<'sqlite'>[] = [];
       const publishing: PublishingShift[] = [];

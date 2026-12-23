@@ -187,13 +187,12 @@ function SelectedPersonAnalysis({
   const key = cellKey(date, controller.activeShiftTypeId);
   const assignedIds = (controller.assignmentsByDay.get(date) ?? []).map((item) => item.id);
   const assignedInSlot = assignedIds.includes(person.id);
-  // 公開済みの枠・同日の競合・勤務不可は候補者の選択と同じ規則で止める。競合は選択日が揃うまで判定できない
+  // 公開済みの枠・同日の競合は候補者の選択と同じ規則で止める。競合は選択日が揃うまで判定できない
   const ready = controller.selectedCell?.date === date;
   const action = personAssignmentAction({
     assignedInSlot,
     published: isPublishedCell(controller.shiftByCell, key),
     conflictLabel: controller.conflictLabelById.get(person.id),
-    unavailable: dayAvailability?.type === 'UNAVAILABLE',
     busy: controller.autoAssignMode || controller.isAutoAssigning,
   });
   const disabledReason =

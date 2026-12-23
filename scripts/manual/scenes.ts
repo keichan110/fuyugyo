@@ -181,7 +181,7 @@ export async function captureChapter(chapter: string, browser: Browser, options:
         await screenshot('auto-placement-selection');
         await createProposal.click();
         const result = page.getByRole('status').filter({ hasText: '日分の配置案を作成しました' });
-        await expect(result).toContainText('勤務日数の差');
+        await expect(result).toContainText('最長連勤');
         await screenshot('auto-placement-result');
       },
       'manager/season-analysis': async () => {

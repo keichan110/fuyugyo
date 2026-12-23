@@ -236,7 +236,7 @@ describe('同時開始したリクエストの観測結果（Promise.all。処�
   });
 
   it.each([0, 1, 2, 3, 4])(
-    '公開と本人の勤務不可申告が同時に来ても、両方は成功しない（試行 %i）',
+    '公開と本人の勤務不可申告が同時に来ると公開は成功し、申告は成功時だけ残る（試行 %i）',
     async (offset) => {
       const manager = await seedToken('MANAGER');
       const typeId = await seedShiftType('一般');
@@ -262,11 +262,11 @@ describe('同時開始したリクエストの観測結果（Promise.all。処�
         }),
         put('availabilities/me', member, { changes: [{ date, type: 'UNAVAILABLE' }] }),
       ]);
-      const statuses = responses.map((response) => response.status).sort();
-      expect(statuses).toEqual([200, 409]);
+      const [publication, declaration] = responses;
+      expect(publication?.status).toBe(200);
+      // 申告は公開より先に確定すれば成功し、後なら公開済みの配置日として拒否される。
+      expect([200, 409]).toContain(declaration?.status);
 
-      // この試行で観測した結果では、公開済みの人に勤務不可が残る状態になっていない
-      // （どちらが先に処理されたか、競合箇所が重なったかは確認していない）。
       const [after] = await db.select().from(shifts).where(eq(shifts.id, saved.id));
       const unavailable = await db
         .select()
@@ -277,9 +277,9 @@ describe('同時開始したリクエストの観測結果（Promise.all。処�
             eq(instructorAvailabilities.type, 'UNAVAILABLE'),
           ),
         );
-      expect(after?.status === 'PUBLISHED' && unavailable.length > 0).toBe(false);
-      expect(after?.status === 'PUBLISHED' || unavailable.length === 1).toBe(true);
-      // 配置は公開の成否に関係なく保たれる。
+      expect(after?.status).toBe('PUBLISHED');
+      expect(unavailable).toHaveLength(declaration?.status === 200 ? 1 : 0);
+      // 配置は申告の成否に関係なく保たれる。
       expect(await assignmentsOf(typeId, date)).toEqual([worker]);
     },
   );

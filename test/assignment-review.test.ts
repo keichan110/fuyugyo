@@ -55,6 +55,14 @@ describe('保存前の配置点検', () => {
     ]);
   });
 
+  it('勤務不可の人の配置は要確認にする', () => {
+    const [day] = buildAssignmentReview({
+      ...base,
+      availabilities: [{ instructorId: 'a', date: '2026-01-01', type: 'UNAVAILABLE', note: null }],
+    });
+    expect(day?.issues).toContainEqual({ kind: 'availability', text: '青木：勤務不可' });
+  });
+
   it('手動解除で現在案の警告を解消する', () => {
     const edited = {
       ...base,

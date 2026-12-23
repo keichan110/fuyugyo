@@ -10,7 +10,7 @@ import {
 } from '../staffing';
 import { addDays } from '../view-utils';
 import type { StagedRequirements } from './requirement-stage';
-import type { StagedCell } from './shift-manager-types';
+import type { StagedCell, StagedPublications } from './shift-manager-types';
 import { cellKey } from './shift-manager-utils';
 
 /** 日付セル上部に表示する充足表示（数字・状態・Tooltip 文言）。 */
@@ -138,6 +138,8 @@ export function buildCalendarEvents({
   shiftByCell,
   stagedCells,
   stagedRequirements,
+  stagedPublications,
+  statusByCell,
   requiredByDay,
   shortageByCell,
   compositionByDay,
@@ -148,6 +150,9 @@ export function buildCalendarEvents({
   shiftByCell: ReadonlyMap<string, ShiftViewItem>;
   stagedCells: ReadonlyMap<string, StagedCell>;
   stagedRequirements: StagedRequirements;
+  stagedPublications: StagedPublications;
+  /** 手元の公開トグルを重ねた、枠ごとの公開状態 */
+  statusByCell: ReadonlyMap<string, Pick<ShiftViewItem, 'status'>>;
   /** 日 → 表示用の必要人数。取得前は null（充足表示を出さない）。 */
   requiredByDay: ReadonlyMap<string, number | null> | null;
   shortageByCell: ReadonlyMap<string, AutoAssignProposal['shortage']>;
@@ -171,7 +176,8 @@ export function buildCalendarEvents({
     const rawDescription =
       stagedCells.get(key)?.description ?? shiftByCell.get(key)?.description ?? '';
     const description = rawDescription.trim() ? rawDescription : '';
-    const staged = stagedCells.has(key) || stagedRequirements.has(key);
+    const staged =
+      stagedCells.has(key) || stagedRequirements.has(key) || stagedPublications.has(key);
     const staffing = requiredByDay
       ? buildStaffingDisplay({
           required: requiredByDay.get(day) ?? null,
@@ -180,7 +186,7 @@ export function buildCalendarEvents({
           needsReview: compositionByDay?.get(day)?.needsReview ?? false,
         })
       : null;
-    const status = shiftByCell.get(key)?.status ?? (staged ? 'DRAFT' : undefined);
+    const status = statusByCell.get(key)?.status ?? (staged ? 'DRAFT' : undefined);
     if (!(staged || description || staffing || status)) return [];
     return [
       {

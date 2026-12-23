@@ -89,6 +89,20 @@ export const staffingRequirementInputSchema = z.object({
 
 export type StaffingRequirementInput = z.infer<typeof staffingRequirementInputSchema>;
 
+/**
+ * 保存後の公開状態の指定1件分（日付 × シフト種別）。
+ * 指定した枠は、公開済みでも配置・必要人数を変更できる。指定しない枠の公開状態は変えない。
+ */
+export const publicationInputSchema = z.object({
+  date: dateStringSchema,
+  shiftTypeId: z.string().min(1),
+  status: shiftStatusSchema,
+  expectedRevision: z.number().int().min(0).nullable().optional(),
+  expectedShiftId: z.string().nullable().optional(),
+});
+
+export type PublicationInput = z.infer<typeof publicationInputSchema>;
+
 /** 必要人数の取得1件（月内の全部門分を返す） */
 export const staffingRequirementSchema = z.object({
   date: dateStringSchema,
@@ -106,6 +120,7 @@ export const staffingRequirementListSchema = z.array(staffingRequirementSchema);
  * 月単位で (date × 部門 × シフト種別) の割り当て集合をまとめて upsert する。
  * cells には保存したい変更差分のみを含める（含まれないセルは変更しない）。
  * requirements は必要人数だけの変更差分で、cells と同一の Shift に原子的に保存する。
+ * publications は保存後の公開状態で、同じ原子的な書き込みで確定する。
  */
 export const upsertMonthlyAssignmentsSchema = z
   .object({
@@ -113,11 +128,13 @@ export const upsertMonthlyAssignmentsSchema = z
     departmentCode: departmentCodeSchema,
     cells: z.array(monthlyAssignmentCellSchema).max(31),
     requirements: z.array(staffingRequirementInputSchema).max(31).default([]),
+    publications: z.array(publicationInputSchema).max(31).default([]),
   })
   .superRefine((input, ctx) => {
     const shiftTypeIds = new Set([
       ...input.cells.map((cell) => cell.shiftTypeId),
       ...input.requirements.map((requirement) => requirement.shiftTypeId),
+      ...input.publications.map((publication) => publication.shiftTypeId),
     ]);
     if (shiftTypeIds.size > 1) {
       ctx.addIssue({

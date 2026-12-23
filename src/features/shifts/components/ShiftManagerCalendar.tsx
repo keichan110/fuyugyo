@@ -44,6 +44,8 @@ export function ShiftManagerCalendar({
       focusedInstructor={focusedInstructor}
       onClearInstructor={onClearInstructor}
       stagedCells={controller.stagedCells}
+      stagedPublications={controller.stagedPublications}
+      statusByCell={controller.statusByCell}
       selectedCell={controller.assignmentPanelOpened ? controller.selectedCell : null}
       myInstructorId={myInstructorId}
       onSelectCell={onSelectCell}

@@ -446,11 +446,11 @@ test.describe('シフト公開のお知らせ', () => {
           })
           .click();
         await page.getByRole('switch', { name: 'この枠をメンバーに公開' }).click();
-        await page
-          .getByRole('dialog', { name: 'この枠を公開しますか？' })
-          .getByRole('button', { name: '公開する', exact: true })
-          .click();
         await expect(page.getByRole('switch', { name: 'この枠をメンバーに公開' })).toBeChecked();
+        // 日の画面には保存がないため、一覧へ戻って保存する
+        await page.getByRole('button', { name: '一覧' }).click();
+        await page.getByRole('button', { name: '変更を保存' }).click();
+        await expect(page.getByRole('button', { name: '変更を保存' })).toBeHidden();
 
         await memberPage.goto('/');
         const inbox = inboxOf(memberPage);

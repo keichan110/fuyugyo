@@ -1,6 +1,6 @@
 import type { ShiftViewItem } from '../schema';
 import type { SavedRequirements, StagedRequirements } from './requirement-stage';
-import type { StagedCell } from './shift-manager-types';
+import type { StagedCell, StagedPublications } from './shift-manager-types';
 import { splitCellKey } from './shift-manager-utils';
 
 /** 日付・種別ごとの保存済みから現在案への変更。 */
@@ -17,24 +17,34 @@ export type AssignmentChange = {
   beforeDescription: string;
   afterDescription: string;
   descriptionChanged: boolean;
+  /** 公開状態の切り替え。変更がなければ null */
+  publication: 'PUBLISHED' | 'DRAFT' | null;
+  /** 公開を維持したまま内容が変わるか */
+  publishedContentChanged: boolean;
 };
 
-/** 当月・担当部門の全種別について、担当者・必要人数・備考の実際の変更だけを導く。 */
+/** 当月・担当部門の全種別について、担当者・必要人数・備考・公開状態の実際の変更だけを導く。 */
 export function buildAssignmentChanges({
   days,
   shiftByCell,
   stagedCells,
   savedRequirements,
   stagedRequirements,
+  stagedPublications,
 }: {
   days: readonly string[];
   shiftByCell: ReadonlyMap<string, ShiftViewItem>;
   stagedCells: ReadonlyMap<string, StagedCell>;
   savedRequirements: SavedRequirements;
   stagedRequirements: StagedRequirements;
+  stagedPublications: StagedPublications;
 }): AssignmentChange[] {
   const monthDays = new Set(days);
-  const keys = new Set([...stagedCells.keys(), ...stagedRequirements.keys()]);
+  const keys = new Set([
+    ...stagedCells.keys(),
+    ...stagedRequirements.keys(),
+    ...stagedPublications.keys(),
+  ]);
   const changes: AssignmentChange[] = [];
   for (const key of keys) {
     const [date, shiftTypeId] = splitCellKey(key);
@@ -52,7 +62,12 @@ export function buildAssignmentChanges({
     const afterDescription = staged ? staged.description : beforeDescription;
     const requiredChanged = beforeRequired !== afterRequired;
     const descriptionChanged = beforeDescription !== afterDescription;
-    if (!addedIds.length && !removedIds.length && !requiredChanged && !descriptionChanged) continue;
+    const beforeStatus = saved?.status ?? 'DRAFT';
+    const afterStatus = stagedPublications.get(key)?.status ?? beforeStatus;
+    const publication = beforeStatus === afterStatus ? null : afterStatus;
+    const contentChanged =
+      addedIds.length > 0 || removedIds.length > 0 || requiredChanged || descriptionChanged;
+    if (!contentChanged && publication === null) continue;
     changes.push({
       key,
       date,
@@ -66,6 +81,8 @@ export function buildAssignmentChanges({
       beforeDescription,
       afterDescription,
       descriptionChanged,
+      publication,
+      publishedContentChanged: contentChanged && beforeStatus === 'PUBLISHED' && !publication,
     });
   }
   return changes.sort((a, b) => a.key.localeCompare(b.key));

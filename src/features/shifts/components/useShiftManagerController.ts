@@ -38,6 +38,11 @@ import {
 import { resolveAssignmentsByDay } from './calendar-events';
 import { preserveStagedVersions, stageAssignment } from './edit-version';
 import {
+  buildPublicationInputs,
+  effectiveStatusByCell,
+  stagePublication,
+} from './publication-stage';
+import {
   applyBulkRequirements,
   stageRequirement as applyStagedRequirement,
   bulkRequirementTargetDates,
@@ -52,6 +57,7 @@ import type {
   SelectedCell,
   ShortageByCell,
   StagedCell,
+  StagedPublications,
 } from './shift-manager-types';
 import {
   bulkEditableDays,
@@ -79,6 +85,7 @@ export function useShiftManagerController(departmentCode: DepartmentCode, dayDat
   const [selectedCell, setSelectedCell] = useState<SelectedCell | null>(null);
   const [assignmentPanelOpened, setAssignmentPanelOpened] = useState(false);
   const [stagedCells, setStagedCells] = useState<Map<string, StagedCell>>(new Map());
+  const [stagedPublications, setStagedPublications] = useState<StagedPublications>(new Map());
   const [pendingNav, setPendingNav] = useState<PendingNavigation | null>(null);
   const [workflowExpanded, setWorkflowExpanded] = useState(false);
   const [autoAssignMetrics, setAutoAssignMetrics] = useState<AutoAssignMetrics | null>(null);
@@ -115,11 +122,14 @@ export function useShiftManagerController(departmentCode: DepartmentCode, dayDat
     }
     return map;
   }, [requirements.data, departmentCode]);
-  const isDirty = stagedCells.size > 0 || stagedRequirements.size > 0;
-  // 同じセルの割り当てと必要人数の両方が未保存でも1件として数える
+  const isDirty =
+    stagedCells.size > 0 || stagedRequirements.size > 0 || stagedPublications.size > 0;
+  // 同じセルの割り当て・必要人数・公開状態が複数未保存でも1件として数える
   const dirtyCount = useMemo(
-    () => new Set([...stagedCells.keys(), ...stagedRequirements.keys()]).size,
-    [stagedCells, stagedRequirements],
+    () =>
+      new Set([...stagedCells.keys(), ...stagedRequirements.keys(), ...stagedPublications.keys()])
+        .size,
+    [stagedCells, stagedRequirements, stagedPublications],
   );
   const blocker = useBlocker({
     // 同じ部門のシフト管理内の移動（一覧と日の画面の往復・日の切り替え）では未保存の変更を保持する。
@@ -210,6 +220,7 @@ export function useShiftManagerController(departmentCode: DepartmentCode, dayDat
       }
       setStagedCells(new Map());
       setStagedRequirements(new Map());
+      setStagedPublications(new Map());
       setShortageByCell(new Map());
       setAutoAssignMetrics(null);
       setAssignmentPanelOpened(selectedDate !== undefined);
@@ -288,6 +299,11 @@ export function useShiftManagerController(departmentCode: DepartmentCode, dayDat
     }
     return map;
   }, [monthly.data, departmentCode]);
+  // 編集ロックと表示は、手元の公開トグルを重ねた状態で判定する
+  const statusByCell = useMemo(
+    () => effectiveStatusByCell(shiftByCell, stagedPublications),
+    [shiftByCell, stagedPublications],
+  );
   // 稼働日の判定に使う枠を、画面で見えている現在案へそろえたコンテキスト。
   // 自動割当と要確認一覧が同じ稼働日の列を使うよう、ここで一度だけ組み立てる。
   const currentContext = useMemo(() => {
@@ -302,6 +318,7 @@ export function useShiftManagerController(departmentCode: DepartmentCode, dayDat
       savedRequirements,
       stagedCells,
       stagedRequirements,
+      stagedPublications,
     });
   }, [
     autoAssignContext.data,
@@ -312,6 +329,7 @@ export function useShiftManagerController(departmentCode: DepartmentCode, dayDat
     savedRequirements,
     stagedCells,
     stagedRequirements,
+    stagedPublications,
   ]);
   const operatingDays = useMemo(
     () => (currentContext ? listOperatingDays(currentContext) : undefined),
@@ -333,34 +351,57 @@ export function useShiftManagerController(departmentCode: DepartmentCode, dayDat
   );
   const stageCell = useCallback(
     (cellKeyValue: string, next: StagedCell) => {
-      const saved = shiftByCell.get(cellKeyValue);
-      if (saved?.status === 'PUBLISHED') {
-        const savedIds = new Set(saved.assignedInstructors.map(({ id }) => id));
+      // 公開中の枠は配置を変えられない（備考だけ編集できる）。比較対象は手元の配置
+      if (isPublishedCell(statusByCell, cellKeyValue)) {
+        const currentIds = new Set(
+          stagedCells.get(cellKeyValue)?.instructorIds ??
+            shiftByCell.get(cellKeyValue)?.assignedInstructors.map(({ id }) => id),
+        );
         const nextIds = new Set(next.instructorIds);
-        if (nextIds.size !== savedIds.size || [...nextIds].some((id) => !savedIds.has(id))) return;
+        if (nextIds.size !== currentIds.size || [...nextIds].some((id) => !currentIds.has(id))) {
+          return;
+        }
       }
       setStagedCells((prev) => stageAssignment(prev, cellKeyValue, next, shiftByCell));
       clearCellProposal(cellKeyValue);
     },
-    [clearCellProposal, shiftByCell],
+    [clearCellProposal, shiftByCell, statusByCell, stagedCells],
   );
   const resetStage = () => {
     setStagedCells(new Map());
     setStagedRequirements(new Map());
+    setStagedPublications(new Map());
     setShortageByCell(new Map());
     setAutoAssignMetrics(null);
   };
   const stageRequirement = useCallback(
     (date: string, shiftTypeId: string, requiredCount: number | null) => {
       const key = cellKey(date, shiftTypeId);
-      if (isPublishedCell(shiftByCell, key)) return;
+      if (isPublishedCell(statusByCell, key)) return;
       clearCellProposal(key);
       setStagedRequirements((prev) => {
         const next = applyStagedRequirement(prev, savedRequirements, key, requiredCount);
         return preserveStagedVersions(next, prev, shiftByCell);
       });
     },
-    [clearCellProposal, savedRequirements, shiftByCell],
+    [clearCellProposal, savedRequirements, shiftByCell, statusByCell],
+  );
+  /** 公開トグルを切り替える。通信はせず、保存するまで手元に保持する。 */
+  const togglePublication = useCallback(
+    (date: string, shiftTypeId: string) => {
+      const key = cellKey(date, shiftTypeId);
+      const status = isPublishedCell(statusByCell, key) ? 'DRAFT' : 'PUBLISHED';
+      setStagedPublications((previous) =>
+        stagePublication({
+          previous,
+          key,
+          status,
+          saved: shiftByCell.get(key),
+          draft: stagedCells.get(key) ?? stagedRequirements.get(key),
+        }),
+      );
+    },
+    [shiftByCell, statusByCell, stagedCells, stagedRequirements],
   );
 
   // 表示中のシフト種別について、日ごとの表示用の必要人数（取得前は null 自体を返さない）
@@ -381,9 +422,9 @@ export function useShiftManagerController(departmentCode: DepartmentCode, dayDat
   // 自動割当で選べるのは、実効値が1名以上の日だけ（未設定と0名は対象外）
   const isAutoAssignSelectableDate = useCallback(
     (date: string) =>
-      !isPublishedCell(shiftByCell, cellKey(date, activeShiftTypeId)) &&
+      !isPublishedCell(statusByCell, cellKey(date, activeShiftTypeId)) &&
       isAutoAssignSelectable(stagedRequirements, savedRequirements, date, activeShiftTypeId),
-    [stagedRequirements, savedRequirements, activeShiftTypeId, shiftByCell],
+    [stagedRequirements, savedRequirements, activeShiftTypeId, statusByCell],
   );
 
   // 必要人数の取得後に、選べる日が1日もないか（取得前は判定しない）
@@ -392,8 +433,8 @@ export function useShiftManagerController(departmentCode: DepartmentCode, dayDat
 
   // 一括設定の対象にできる（公開済みでない）日。件数表示と適用で共用する
   const editableDates = useMemo(
-    () => bulkEditableDays(editableDays(days, activeShiftTypeId, shiftByCell), today),
-    [days, activeShiftTypeId, shiftByCell, today],
+    () => bulkEditableDays(editableDays(days, activeShiftTypeId, statusByCell), today),
+    [days, activeShiftTypeId, statusByCell, today],
   );
   const bulkTargetDates = useMemo(
     () =>
@@ -470,7 +511,7 @@ export function useShiftManagerController(departmentCode: DepartmentCode, dayDat
       const context = contextWithStagedAssignments(currentContext, stagedCells);
       const params = { shiftTypeId: activeShiftTypeId, ...targets };
       const { proposals } = await autoAssignSolver({ context, params, variant });
-      const safeProposals = excludePublishedProposals(proposals, shiftByCell);
+      const safeProposals = excludePublishedProposals(proposals, statusByCell);
       setStagedCells((current) => {
         const next = applyAutoAssignProposals({
           stagedCells: current,
@@ -577,12 +618,19 @@ export function useShiftManagerController(departmentCode: DepartmentCode, dayDat
         expectedShiftId: value.expectedShiftId,
       };
     });
+    const publications = buildPublicationInputs({
+      stagedPublications,
+      stagedCells,
+      stagedRequirements,
+      shiftByCell,
+    });
     upsertMonthly.mutate(
-      { month, departmentCode, cells, requirements: stagedRequirementInputs },
+      { month, departmentCode, cells, requirements: stagedRequirementInputs, publications },
       {
         onSuccess: () => {
           setStagedCells(new Map());
           setStagedRequirements(new Map());
+          setStagedPublications(new Map());
           setShortageByCell(new Map());
           setAutoAssignMetrics(null);
         },
@@ -721,10 +769,28 @@ export function useShiftManagerController(departmentCode: DepartmentCode, dayDat
     setWorkflowExpanded,
     shortageByCell,
     stageCell,
-    hasStagedPublishedNotes: [...stagedCells.keys()].some((key) =>
-      isPublishedCell(shiftByCell, key),
-    ),
+    // 公開状態か公開中の内容が変わる保存（保存ボタンの文言を切り替える）
+    hasStagedPublicationChanges:
+      stagedPublications.size > 0 ||
+      [...stagedCells.keys(), ...stagedRequirements.keys()].some((key) =>
+        isPublishedCell(shiftByCell, key),
+      ),
+    // 公開状態や公開中の配置・必要人数は変えず、公開中の備考だけを変える保存か
+    hasOnlyStagedPublishedNotes:
+      stagedPublications.size === 0 &&
+      stagedRequirements.size === 0 &&
+      stagedCells.size > 0 &&
+      buildPublicationInputs({
+        stagedPublications,
+        stagedCells,
+        stagedRequirements,
+        shiftByCell,
+      }).length === 0 &&
+      [...stagedCells.keys()].some((key) => isPublishedCell(shiftByCell, key)),
     stagedCells,
+    stagedPublications,
+    statusByCell,
+    togglePublication,
     startAutoAssign,
     upsertMonthly,
     weekdayRequiredCount,

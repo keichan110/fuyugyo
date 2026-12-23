@@ -5,7 +5,7 @@ import type {
   ShiftViewItem,
 } from '../schema';
 import type { SavedRequirements, StagedRequirements } from './requirement-stage';
-import type { StagedCell } from './shift-manager-types';
+import type { StagedCell, StagedPublications } from './shift-manager-types';
 import { cellKey, isPublishedCell, splitCellKey } from './shift-manager-utils';
 
 /** 公開済み枠への提案を除き、残りの提案を元の順序のまま返す。 */
@@ -67,8 +67,8 @@ export function contextWithStagedAssignments(
 }
 
 /**
- * 稼働日の判定に使う枠を現在案へ置き換える。表示月は画面の月データに未保存の配置と必要人数を
- * 枠ごとに重ね、他の月はコンテキストの値を使う。
+ * 稼働日の判定に使う枠と公開中の枠を現在案へ置き換える。表示月は画面の月データに未保存の配置・
+ * 必要人数・公開状態を枠ごとに重ね、他の月はコンテキストの値を使う。
  */
 export function contextWithCurrentSlots(
   context: AutoAssignContext,
@@ -79,9 +79,17 @@ export function contextWithCurrentSlots(
     savedRequirements: SavedRequirements;
     stagedCells: ReadonlyMap<string, StagedCell>;
     stagedRequirements: StagedRequirements;
+    stagedPublications: StagedPublications;
   },
 ): AutoAssignContext {
-  const { month, savedShifts, savedRequirements, stagedCells, stagedRequirements } = plan;
+  const {
+    month,
+    savedShifts,
+    savedRequirements,
+    stagedCells,
+    stagedRequirements,
+    stagedPublications,
+  } = plan;
   const otherMonths = (slot: AutoAssignSlot) => !slot.date.startsWith(month);
   const toSlot = (key: string): AutoAssignSlot => {
     const [date, shiftTypeId] = splitCellKey(key);
@@ -102,8 +110,21 @@ export function contextWithCurrentSlots(
     else staffed.delete(key);
   }
 
+  // 公開中かどうかも手元のトグルに合わせ、ソルバーが対象外にする日を画面と一致させる
+  const publishedSlots = context.publishedSlots.filter(
+    (slot) =>
+      slot.departmentCode !== context.departmentCode ||
+      !stagedPublications.has(cellKey(slot.date, slot.shiftTypeId)),
+  );
+  for (const [key, { status }] of stagedPublications) {
+    if (status === 'PUBLISHED') {
+      publishedSlots.push({ ...toSlot(key), departmentCode: context.departmentCode });
+    }
+  }
+
   return {
     ...context,
+    publishedSlots,
     requiredSlots: [
       ...context.requiredSlots.filter(otherMonths),
       ...[...required].filter(([, count]) => count > 0).map(([key]) => toSlot(key)),

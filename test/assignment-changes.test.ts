@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { buildAssignmentChanges } from '../src/features/shifts/components/assignment-changes';
+import type { StagedPublication } from '../src/features/shifts/components/shift-manager-types';
 import type { ShiftViewItem } from '../src/features/shifts/schema';
 
 const day = '2026-11-10';
@@ -23,6 +24,7 @@ const base = {
   days: [day],
   shiftByCell: new Map([[key, saved]]),
   savedRequirements: new Map([[key, 2]]),
+  stagedPublications: new Map<string, StagedPublication>(),
 };
 
 describe('差分確認モーダルの集計', () => {
@@ -103,5 +105,29 @@ describe('差分確認モーダルの集計', () => {
     expect(
       buildAssignmentChanges({ ...base, stagedCells: new Map(), stagedRequirements: new Map() }),
     ).toEqual([]);
+  });
+});
+
+describe('公開状態の差分', () => {
+  const published = new Map<string, ShiftViewItem>([[key, { ...saved, status: 'PUBLISHED' }]]);
+
+  it('公開トグルだけの切り替えを差分にする', () => {
+    const [change] = buildAssignmentChanges({
+      ...base,
+      stagedCells: new Map(),
+      stagedRequirements: new Map(),
+      stagedPublications: new Map([[key, { status: 'PUBLISHED' }]]),
+    });
+    expect(change).toMatchObject({ publication: 'PUBLISHED', publishedContentChanged: false });
+  });
+
+  it('公開を維持したまま内容を変えた枠は公開中の内容の変更とする', () => {
+    const [change] = buildAssignmentChanges({
+      ...base,
+      shiftByCell: published,
+      stagedCells: new Map([[key, { instructorIds: ['a'], description: '元の備考' }]]),
+      stagedRequirements: new Map(),
+    });
+    expect(change).toMatchObject({ publication: null, publishedContentChanged: true });
   });
 });

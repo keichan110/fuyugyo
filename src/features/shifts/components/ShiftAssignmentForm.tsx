@@ -38,7 +38,7 @@ export function ShiftAssignmentForm({
   const weatherByDate = useWeatherByDate();
   const selectedCellDateColor = selectedCell ? getCalendarDayColor(selectedCell.date) : undefined;
   const selectedPublished = selectedCell
-    ? isPublishedCell(controller.shiftByCell, cellKey(selectedCell.date, selectedCell.shiftTypeId))
+    ? isPublishedCell(controller.statusByCell, cellKey(selectedCell.date, selectedCell.shiftTypeId))
     : false;
   return (
     <Card
@@ -70,9 +70,12 @@ export function ShiftAssignmentForm({
           </Stack>
           <Group gap="xs" wrap="nowrap">
             <Text size="sm">{controller.selectedAssignmentCount}名</Text>
-            {(controller.selectedStagedCell || controller.selectedStagedRequirement) && (
-              <AppBadge kind="pending">未保存</AppBadge>
-            )}
+            {(controller.selectedStagedCell ||
+              controller.selectedStagedRequirement ||
+              (selectedCell &&
+                controller.stagedPublications.has(
+                  cellKey(selectedCell.date, selectedCell.shiftTypeId),
+                ))) && <AppBadge kind="pending">未保存</AppBadge>}
             <CloseButton aria-label="編集フォームを閉じる" onClick={onClose} />
           </Group>
         </Group>
@@ -87,7 +90,7 @@ export function ShiftAssignmentForm({
       <Box className={classes.assignmentFormBody}>
         {selectedPublished && (
           <Text size="sm" c="dimmed" mb="sm">
-            公開済みの配置と必要人数を変更するには、公開を取り消してください。
+            公開トグルをオフにすると編集できます
           </Text>
         )}
         {controller.autoAssignMode && (

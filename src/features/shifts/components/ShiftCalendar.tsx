@@ -23,7 +23,7 @@ import {
 } from './calendar-events';
 import { CalendarAssignmentEvent } from './CalendarAssignmentEvent';
 import type { StagedRequirements } from './requirement-stage';
-import type { SelectedCell, StagedCell } from './shift-manager-types';
+import type { SelectedCell, StagedCell, StagedPublications } from './shift-manager-types';
 import { cellKey, isPublishedCell, weekdayLabel } from './shift-manager-utils';
 import { ShiftCalendarHeader } from './ShiftCalendarHeader';
 import { ShiftDateList } from './ShiftDateList';
@@ -45,6 +45,9 @@ type ShiftCalendarProps = {
   focusedInstructor: { id: string; name: string } | null;
   onClearInstructor: () => void;
   stagedCells: Map<string, StagedCell>;
+  stagedPublications: StagedPublications;
+  /** 手元の公開トグルを重ねた、枠ごとの公開状態 */
+  statusByCell: ReadonlyMap<string, Pick<ShiftViewItem, 'status'>>;
   selectedCell: SelectedCell | null;
   myInstructorId: string | null;
   onSelectCell: (cell: SelectedCell) => void;
@@ -83,6 +86,8 @@ export function ShiftCalendar({
   focusedInstructor,
   onClearInstructor,
   stagedCells,
+  stagedPublications,
+  statusByCell,
   selectedCell,
   myInstructorId,
   onSelectCell,
@@ -118,6 +123,8 @@ export function ShiftCalendar({
         shiftByCell,
         stagedCells,
         stagedRequirements,
+        stagedPublications,
+        statusByCell,
         requiredByDay,
         shortageByCell,
         compositionByDay,
@@ -132,6 +139,8 @@ export function ShiftCalendar({
       shortageByCell,
       stagedCells,
       stagedRequirements,
+      stagedPublications,
+      statusByCell,
     ],
   );
 
@@ -235,7 +244,7 @@ export function ShiftCalendar({
             selectedCell?.date === date && selectedCell.shiftTypeId === activeShiftTypeId;
           const autoAssignSelected = autoAssignMode && autoAssignDates.has(date);
           const calendarDayColor = getCalendarDayColor(date);
-          const published = isPublishedCell(shiftByCell, cellKey(date, activeShiftTypeId));
+          const published = isPublishedCell(statusByCell, cellKey(date, activeShiftTypeId));
           return {
             'data-shift-date': date,
             'data-published': published || undefined,
@@ -254,6 +263,7 @@ export function ShiftCalendar({
             'data-staged':
               stagedCells.has(cellKey(date, activeShiftTypeId)) ||
               stagedRequirements.has(cellKey(date, activeShiftTypeId)) ||
+              stagedPublications.has(cellKey(date, activeShiftTypeId)) ||
               undefined,
             'aria-label': outside
               ? '対象月外。日付の選択を解除'

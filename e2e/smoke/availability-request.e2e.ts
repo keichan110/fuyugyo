@@ -118,19 +118,22 @@ test.describe('シフト希望の回答依頼', () => {
       await page.clock.setFixedTime(`${businessDateOffset(-10)}T09:00:00+09:00`);
 
       await page.goto('/shifts/manage?department=ski');
-      await page
-        .getByRole('button', {
-          name: new RegExp(`${Number(BUSINESS_DATE.slice(5, 7))}/20.*の割り当てを編集`),
-        })
-        .click();
-      await page.getByRole('switch', { name: 'この枠をメンバーに公開' }).click();
-      const dialog = page.getByRole('dialog', { name: 'この枠を公開しますか？' });
+      await page.getByRole('button', { name: '希望・配置・公開の状況' }).click();
+      await page.getByRole('group', { name: '公開する' }).getByRole('button').click();
+      const dialog = page.getByRole('dialog', { name: 'シフトの公開範囲' });
+      await dialog.getByRole('button', { name: new RegExp(`^${display(BUSINESS_DATE)} `) }).click();
       await expect(dialog).toContainText('回答依頼の締切前です');
       await expect(dialog).toContainText(
         `スキーのシフト希望は対象期間 ${display(BUSINESS_DATE)}〜${display(BUSINESS_DATE)} を締切 ${display(businessDateOffset(-1))} まで受け付けています`,
       );
 
-      await dialog.getByRole('button', { name: '公開する', exact: true }).click();
+      await dialog.getByRole('button', { name: '公開範囲を更新' }).click();
+      await expect(dialog).toBeHidden();
+      await page
+        .getByRole('button', {
+          name: new RegExp(`${Number(BUSINESS_DATE.slice(5, 7))}/20.*の割り当てを編集`),
+        })
+        .click();
       await expect(page.getByRole('switch', { name: 'この枠をメンバーに公開' })).toBeChecked();
     },
   );

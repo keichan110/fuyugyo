@@ -109,12 +109,15 @@ test(
         0,
       );
 
+      // トグルは保存するまで反映されない
       await page.getByRole('switch', { name: 'この枠をメンバーに公開' }).click();
-      await page
-        .getByRole('dialog', { name: 'この枠を公開しますか？' })
-        .getByRole('button', { name: '公開する', exact: true })
-        .click();
       await expect(page.getByRole('switch', { name: 'この枠をメンバーに公開' })).toBeChecked();
+      expect(await readBusinessShifts()).toEqual([
+        { status: 'DRAFT', instructorId: E2E_LINKED_INSTRUCTOR_IDS.member },
+      ]);
+      await page.getByRole('button', { name: '一覧' }).click();
+      await page.getByRole('button', { name: '変更を保存' }).click();
+      await expect(page.getByRole('button', { name: '変更を保存' })).toBeHidden();
       expect(await readBusinessShifts()).toEqual([
         { status: 'PUBLISHED', instructorId: E2E_LINKED_INSTRUCTOR_IDS.member },
       ]);

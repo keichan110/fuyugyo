@@ -1,7 +1,7 @@
 import type { ShiftViewItem } from '../schema';
 import { deriveStaffingStatus, type StaffingStatus } from '../staffing';
 import type { StagedRequirements } from './requirement-stage';
-import type { StagedCell } from './shift-manager-types';
+import type { StagedCell, StagedPublications } from './shift-manager-types';
 import { cellKey } from './shift-manager-utils';
 
 /**
@@ -145,17 +145,19 @@ export function describePublicationProgress(
   return `${published}・${publishable}`;
 }
 
-/** 表示月・種別に、未保存の配置または必要人数の変更があるか。 */
+/** 表示月・種別に、未保存の配置・必要人数・公開状態の変更があるか。 */
 export function hasUnsavedMonthChanges(
   days: readonly string[],
   shiftTypeId: string,
   stagedCells: ReadonlyMap<string, StagedCell>,
   stagedRequirements: StagedRequirements,
+  stagedPublications: StagedPublications,
 ): boolean {
   return days.some(
     (date) =>
       stagedCells.has(cellKey(date, shiftTypeId)) ||
-      stagedRequirements.has(cellKey(date, shiftTypeId)),
+      stagedRequirements.has(cellKey(date, shiftTypeId)) ||
+      stagedPublications.has(cellKey(date, shiftTypeId)),
   );
 }
 

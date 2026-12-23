@@ -1,4 +1,4 @@
-import type { AutoAssignProposal } from '../schema';
+import type { AutoAssignProposal, ShiftViewItem } from '../schema';
 import type { ShiftManagerSelection } from './shift-manager-selection';
 
 export type SelectedCell = ShiftManagerSelection;
@@ -10,6 +10,16 @@ export type StagedCell = {
   expectedRevision?: number | null;
   expectedShiftId?: string | null;
 };
+
+/** 公開トグルのステージ状態（保存済みから切り替えた枠だけを持つ） */
+export type StagedPublication = {
+  status: ShiftViewItem['status'];
+  expectedRevision?: number | null;
+  expectedShiftId?: string | null;
+};
+
+/** cellKey → 公開トグルの未保存の切り替え */
+export type StagedPublications = ReadonlyMap<string, StagedPublication>;
 
 /** 対象月・勤務種別の変更をユーザー承認で確定するための保留アクション */
 export type PendingNavigation =

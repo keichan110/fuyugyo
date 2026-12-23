@@ -133,12 +133,11 @@ export async function captureChapter(chapter: string, browser: Browser, options:
         await screenshot('assignment');
         await expect(page.getByRole('switch', { name: 'この枠をメンバーに公開' })).toBeVisible();
         await page.getByRole('switch', { name: 'この枠をメンバーに公開' }).click();
-        await expect(page.getByRole('dialog', { name: 'この枠を公開しますか？' })).toBeVisible();
+        await expect(page.getByRole('button', { name: '変更を保存' })).toBeVisible();
         await screenshot('publication');
-        await page
-          .getByRole('dialog', { name: 'この枠を公開しますか？' })
-          .getByRole('button', { name: 'キャンセル' })
-          .click();
+        // 後続の画面は下書きを前提にするため、切り替えを戻して未保存をなくす
+        await page.getByRole('switch', { name: 'この枠をメンバーに公開' }).click();
+        await expect(page.getByRole('button', { name: '変更を保存' })).toBeHidden();
 
         await page.getByRole('button', { name: '希望・配置・公開の状況' }).click();
         const collect = page.getByRole('group', { name: '希望を集める' });

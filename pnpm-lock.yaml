@@ -5,7 +5,7 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  '@cloudflare/vite-plugin>ws': 8.23.2
+  '@cloudflare/vite-plugin>ws': 8.23.3
   miniflare>ws: 8.23.2
 
 importers:
@@ -3714,6 +3714,18 @@ packages:
       utf-8-validate:
         optional: true
 
+  ws@8.23.3:
+    resolution: {integrity: sha512-ezVYJPCegmCKBHT601xMRCmEkPIfkpOPwDjbAtrqG2JTYl5BlJgC5EUDoHRCq81oSMoqA0Tr0S4pns1xtL+PSg==}
+    engines: {node: '>=10.0.0'}
+    peerDependencies:
+      bufferutil: ^4.0.1
+      utf-8-validate: '>=5.0.2'
+    peerDependenciesMeta:
+      bufferutil:
+        optional: true
+      utf-8-validate:
+        optional: true
+
   yallist@3.1.1:
     resolution: {integrity: sha512-a4UGQaWPH59mOXUYnAG2ewncQS4i4F43Tv3JoAM+s2VDAmS9NsK8GpDMLrCHPksFT7h3K6TOoUNn2pb7RoXx4g==}
 
@@ -3887,7 +3899,7 @@ snapshots:
       unenv: 2.0.0-rc.24
       vite: 8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sugarss@5.0.1(postcss@8.5.35))(tsx@4.23.16)
       wrangler: 4.173.1(@types/node@26.6.12)(vitest@4.1.12)
-      ws: 8.23.2
+      ws: 8.23.3
     transitivePeerDependencies:
       - '@types/node'
       - bufferutil
@@ -7062,6 +7074,8 @@ snapshots:
   ws@8.23.1: {}
 
   ws@8.23.2: {}
+
+  ws@8.23.3: {}
 
   yallist@3.1.1: {}
 

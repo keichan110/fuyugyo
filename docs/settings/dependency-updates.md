@@ -4,11 +4,11 @@ Renovate の設定はルートの `renovate.json` で管理する。
 
 ## 更新方針
 
-- 通常の更新 PR は毎日 0:00〜6:59、lockfile maintenance は毎週月曜日の同時間帯（Asia/Tokyo）に作成する。実際の時刻は Renovate の実行タイミングに依存し、両者の実行順序は指定しない。通常更新でも lockfile は一緒に更新する。
+- 通常の更新 PR は時間帯を限定せずに作成し、lockfile maintenance は毎週月曜日の 0:00〜6:59（Asia/Tokyo）に作成する。実際の時刻は Renovate の実行タイミングに依存し、両者の実行順序は指定しない。通常更新でも lockfile は一緒に更新する。
 - 公開から7日経過したバージョンを対象にする。`pnpm-workspace.yaml` の `minimumReleaseAge: 10080` と合わせ、`trustPolicy: no-downgrade` は維持する。
 - TanStack・Mantine・Cloudflare・ESLint・Vitest は関連パッケージをグループ化する。原則として本番依存と開発依存、および minor と patch を分け、自動マージ対象と手動確認対象を混在させない。TanStack Router 本体・plugin・CLI は本番・開発依存をまたいでまとめ、patch は自動マージ、minor は手動確認する。TanStack Query は別グループにする。Cloudflare 関連は0.x 系も含め、minor・patch を分離せず同じ PR にまとめて手動確認する。vite-plugin の patch 更新が Wrangler の minor 更新を必要とする場合も、一緒に検証できるようにする。
 - 本番依存の patch、開発依存の minor/patch は必須チェック成功後に自動マージする。
-- major・0.x 系の全更新・本番依存の minor・Cloudflare 関連・GitHub Actions・lockfile 更新は手動確認する。0.x 系は Cloudflare 関連を除きグループから分離する。
+- major・0.x 系の全更新・本番依存の minor・Cloudflare 関連・GitHub Actions・lockfile 更新は手動確認する。major は Dependency Dashboard で承認するまで PR を作らず、minor・patch の PR 作成枠を塞がないようにする。0.x 系は Cloudflare 関連を除きグループから分離する。
 - GitHub Actions はコミット SHA で固定する。末尾のバージョンコメントも Renovate が更新する。
 - 自動マージは本番デプロイを実行しない。本番への反映は Release ワークフローを手動実行する。
 
@@ -25,7 +25,7 @@ Renovate の設定はルートの `renovate.json` で管理する。
 
 Renovate のセキュリティ専用更新は、`vulnerabilityAlerts.enabled: false` と `osvVulnerabilityAlerts: false` で無効にする。セキュリティ更新の処理が pnpm の `minimumReleaseAgeExclude` に例外を追加し、7日待機を回避するため。GitHub の脆弱性アラート経由と OSV 経由は別の設定なので、両方を明示する。
 
-脆弱性修正版も通常更新として、公開後7日の待機と日次スケジュールに従って取り込む。自動マージ条件は通常更新と同じ。間接依存は親パッケージの更新か週次の lockfile maintenance で更新する。Renovate の OSV 専用検知は使わず、実際に使用中の依存に残る脆弱性は `pnpm audit` で確認する。週次監査の追加は Issue #267 で対応する。
+脆弱性修正版も通常更新として、公開後7日の待機に従って取り込む。自動マージ条件は通常更新と同じ。間接依存は親パッケージの更新か週次の lockfile maintenance で更新する。Renovate の OSV 専用検知は使わず、実際に使用中の依存に残る脆弱性は `pnpm audit` で確認する。週次監査の追加は Issue #267 で対応する。
 
 既存の `[SECURITY]` PR は閉じて通常更新に切り替え、Renovate が追加した待機例外は削除する。緊急時に7日待機を外すかは個別に判断し、自動では追加しない。`pnpm audit --fix` も待機例外を追加することがあるため、監査のみを行う場合は `--fix` を付けない。
 

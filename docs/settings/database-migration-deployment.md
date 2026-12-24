@@ -41,7 +41,12 @@ pnpm exec wrangler queues list
 
 Workers Free の CPU 時間は1起動あたり10 ms。開発環境の計測は実環境と一致しないため、本番リリースの前に、検証用の Worker・D1・キュー・LINE 公式アカウントで50人規模のデータを配信し、Workers Logs で準備と送信の各起動の CPU 時間と `Exceeded CPU` がないことを確認する。超える場合はリリースせず、配信の設計を見直す。検証用のキューは本番と別のアカウントか別の名前にする（名前を変える場合は `wrangler.toml` の検証用の写しと、`src/features/line-webhook/weekly-schedule/api.ts`・`src/server/dead-letter.ts` の定数を合わせる）。
 
-失敗専用キューへの実転送は、自動テストでは確認できない。同じ隔離した検証環境で、検証用の写しの準備と送信の処理を一時的に例外が外へ出る状態（`queue()` の先頭で `throw` するなど）にしてデプロイし、依頼を1件ずつ投入する。両方が失敗専用キューへ移ることを確認するため、失敗専用キューの処理まで失敗しないよう、例外を投げるのは準備と送信のキュー名の場合だけにする。Sentry で `weekly-line-schedule.prepare` と `weekly-line-schedule.send` の通知が届くことを確認した後、一時的な変更を戻す。この変更はコミットしない。
+失敗専用キューへの実転送は、自動テストでは確認できない。同じ隔離した検証環境で、検証用の写しの準備と送信の処理を一時的に例外が外へ出る状態（`queue()` の先頭で `throw` するなど）にしてデプロイし、次の JSON を各キューに1件ずつ投入する。
+
+- 準備キュー `{"type":"weekly-line-schedule.prepare"}`
+- 送信キュー `{"type":"weekly-line-schedule.send"}`
+
+両方が失敗専用キューへ移ることを確認するため、失敗専用キューの処理まで失敗しないよう、例外を投げるのは準備と送信のキュー名の場合だけにする。Sentry で `weekly-line-schedule.prepare` と `weekly-line-schedule.send` の通知が届くことを確認した後、一時的な変更を戻す。この変更はコミットしない。
 
 ## リリース手順
 

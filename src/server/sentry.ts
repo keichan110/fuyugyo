@@ -16,6 +16,9 @@ export function workerSentryOptions(env: Env): Sentry.CloudflareOptions {
       httpBodies: [],
       urlQueryParams: false,
     },
+    // 同じ失敗が続いても件数を数えられるよう、SDK の連続重複除外を使わない。
+    // SDK のクライアントは起動をまたいで使い回されるため、除外すると後の失敗が記録されない
+    enableDedupe: false,
     // 外部 API へトレース情報を送らず、エラー通知だけを行う。
     tracePropagationTargets: [],
     beforeSend(event) {

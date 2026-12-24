@@ -63,22 +63,22 @@ queue = "fuyugyo-weekly-line-schedule-prepare"
 binding = "WEEKLY_SCHEDULE_SEND_QUEUE"
 queue = "fuyugyo-weekly-line-schedule-send"
 
-# 再試行はせず、処理を完了できなかった依頼は失敗専用キューに移す
+# 再試行はせず、処理を完了できなかった依頼は共通の失敗専用キューに移す
 [[queues.consumers]]
 queue = "fuyugyo-weekly-line-schedule-prepare"
 max_batch_size = 1
 max_retries = 0
-dead_letter_queue = "fuyugyo-weekly-line-schedule-failed"
+dead_letter_queue = "fuyugyo-failed"
 
 # 1起動で1人に送る
 [[queues.consumers]]
 queue = "fuyugyo-weekly-line-schedule-send"
 max_batch_size = 1
 max_retries = 0
-dead_letter_queue = "fuyugyo-weekly-line-schedule-failed"
+dead_letter_queue = "fuyugyo-failed"
 
 [[queues.consumers]]
-queue = "fuyugyo-weekly-line-schedule-failed"
+queue = "fuyugyo-failed"
 max_retries = 0
 
 [observability]

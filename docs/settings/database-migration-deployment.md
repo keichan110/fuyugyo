@@ -26,18 +26,22 @@ Required reviewers は public リポジトリなら利用できる。private に
 ```bash
 pnpm exec wrangler queues create fuyugyo-weekly-line-schedule-prepare
 pnpm exec wrangler queues create fuyugyo-weekly-line-schedule-send
-pnpm exec wrangler queues create fuyugyo-weekly-line-schedule-failed
+pnpm exec wrangler queues create fuyugyo-failed
 pnpm exec wrangler queues list
 ```
 
 - `production` の `CLOUDFLARE_API_TOKEN` には、Worker と D1 に加えて Queues の編集権限が必要。
 - producer・consumer・再試行と失敗専用キューの設定は `wrangler.toml` から `wrangler deploy` が反映する。管理画面では変更しない。
 - Workers Free のメッセージ保持期間は24時間、キューの操作は1日10,000回まで。依頼1件は登録・取得・削除の3操作のため、50人への配信は約150回になる。
-- 失敗専用キューに移った依頼は、件数を Sentry に通知して破棄する。再配信はしない。
+- `fuyugyo-failed` は全キュー共通の失敗専用キュー。移った依頼は、種別ごとの件数を Sentry に通知して破棄する。再配信はしない（通知の内容は [sentry-worker.md](./sentry-worker.md#失敗専用キューの通知)）。
+- キュー名の定数は、準備と送信が `src/features/line-webhook/weekly-schedule/api.ts`、失敗専用が `src/server/dead-letter.ts` にある。`wrangler.toml` と一致させる。
+- `production` の `CLOUDFLARE_API_TOKEN` の Queues 編集権限は、キューの作成後、リリースの実行前に確認する。
 
 ### 本番リリース前の確認
 
-Workers Free の CPU 時間は1起動あたり10 ms。開発環境の計測は実環境と一致しないため、本番リリースの前に、検証用の Worker・D1・キュー・LINE 公式アカウントで50人規模のデータを配信し、Workers Logs で準備と送信の各起動の CPU 時間と `Exceeded CPU` がないことを確認する。超える場合はリリースせず、配信の設計を見直す。検証用のキューは本番と別のアカウントか別の名前にする（名前を変える場合は `wrangler.toml` の検証用の写しと `src/features/line-webhook/weekly-schedule/api.ts` の定数を合わせる）。
+Workers Free の CPU 時間は1起動あたり10 ms。開発環境の計測は実環境と一致しないため、本番リリースの前に、検証用の Worker・D1・キュー・LINE 公式アカウントで50人規模のデータを配信し、Workers Logs で準備と送信の各起動の CPU 時間と `Exceeded CPU` がないことを確認する。超える場合はリリースせず、配信の設計を見直す。検証用のキューは本番と別のアカウントか別の名前にする（名前を変える場合は `wrangler.toml` の検証用の写しと、`src/features/line-webhook/weekly-schedule/api.ts`・`src/server/dead-letter.ts` の定数を合わせる）。
+
+失敗専用キューへの実転送は、自動テストでは確認できない。同じ隔離した検証環境で、検証用の写しの準備と送信の処理を一時的に例外が外へ出る状態（`queue()` の先頭で `throw` するなど）にしてデプロイし、依頼を1件ずつ投入する。両方が失敗専用キューへ移ることを確認するため、失敗専用キューの処理まで失敗しないよう、例外を投げるのは準備と送信のキュー名の場合だけにする。Sentry で `weekly-line-schedule.prepare` と `weekly-line-schedule.send` の通知が届くことを確認した後、一時的な変更を戻す。この変更はコミットしない。
 
 ## リリース手順
 

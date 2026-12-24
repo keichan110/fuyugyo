@@ -10,13 +10,13 @@ import { z } from 'zod';
 
 import {
   enqueueWeeklyLineSchedule,
-  WEEKLY_SCHEDULE_FAILED_QUEUE,
   WEEKLY_SCHEDULE_PREPARE_QUEUE,
   WEEKLY_SCHEDULE_SEND_QUEUE,
 } from '../src/features/line-webhook/weekly-schedule/api';
 import app from '../src/index';
 import { createDb } from '../src/server/db/client';
 import { instructors, shiftAssignments, shifts, shiftTypes, users } from '../src/server/db/schema';
+import { DEAD_LETTER_QUEUE, QUEUE_MESSAGE_TYPES } from '../src/server/dead-letter';
 import wranglerConfig from '../wrangler.toml?raw';
 
 const { captureException } = vi.hoisted(() => {
@@ -61,7 +61,13 @@ const pushSchema = z.object({
   ]),
 });
 const sendRequestsSchema = z.array(
-  z.object({ body: z.strictObject({ userId: z.string(), scheduledTime: z.number() }) }),
+  z.object({
+    body: z.strictObject({
+      type: z.literal(QUEUE_MESSAGE_TYPES.weeklyScheduleSend),
+      userId: z.string(),
+      scheduledTime: z.number(),
+    }),
+  }),
 );
 
 /** 配信枠の応答を決め、Push には指定の応答を順に返す。 */
@@ -195,10 +201,10 @@ describe('キューの設定', () => {
     for (const name of [WEEKLY_SCHEDULE_PREPARE_QUEUE, WEEKLY_SCHEDULE_SEND_QUEUE]) {
       expect(find(name)).toContain('max_batch_size = 1');
       expect(find(name)).toContain('max_retries = 0');
-      expect(find(name)).toContain(`dead_letter_queue = "${WEEKLY_SCHEDULE_FAILED_QUEUE}"`);
+      expect(find(name)).toContain(`dead_letter_queue = "${DEAD_LETTER_QUEUE}"`);
     }
-    expect(find(WEEKLY_SCHEDULE_FAILED_QUEUE)).toContain('max_retries = 0');
-    expect(find(WEEKLY_SCHEDULE_FAILED_QUEUE)).not.toContain('dead_letter_queue');
+    expect(find(DEAD_LETTER_QUEUE)).toContain('max_retries = 0');
+    expect(find(DEAD_LETTER_QUEUE)).not.toContain('dead_letter_queue');
   });
 });
 
@@ -212,7 +218,10 @@ describe('週末からの勤務予定の準備依頼', () => {
       await enqueueWeeklyLineSchedule(env.WEEKLY_SCHEDULE_PREPARE_QUEUE, new Date(SCHEDULED)),
     ).toBe(true);
 
-    expect(queueSend).toHaveBeenCalledExactlyOnceWith({ scheduledTime: SCHEDULED });
+    expect(queueSend).toHaveBeenCalledExactlyOnceWith({
+      type: QUEUE_MESSAGE_TYPES.weeklySchedulePrepare,
+      scheduledTime: SCHEDULED,
+    });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -246,8 +255,8 @@ describe('週末からの勤務予定の宛先選定', () => {
     expect(result.explicitAcks).toEqual(['m0']);
     const [batch = []] = queuedBatches();
     expect(batch.sort((left, right) => left.userId.localeCompare(right.userId))).toEqual([
-      { userId: 'u-a', scheduledTime: SCHEDULED },
-      { userId: 'u-b', scheduledTime: SCHEDULED },
+      { type: QUEUE_MESSAGE_TYPES.weeklyScheduleSend, userId: 'u-a', scheduledTime: SCHEDULED },
+      { type: QUEUE_MESSAGE_TYPES.weeklyScheduleSend, userId: 'u-b', scheduledTime: SCHEDULED },
     ]);
     // 準備では配信枠の2本だけを呼び、送信はしない
     expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -556,21 +565,54 @@ describe('依頼の期限と異常', () => {
     expect(JSON.stringify(consoleError.mock.calls)).toContain(kind);
     expect(JSON.stringify(consoleError.mock.calls)).not.toContain('secret');
   });
+});
 
-  it('失敗専用キューは内容を読まず、件数だけを通知して破棄する', async () => {
-    const result = await deliver(WEEKLY_SCHEDULE_FAILED_QUEUE, [
-      { userId: 'u-a', scheduledTime: SCHEDULED },
-      { scheduledTime: SCHEDULED },
+describe('失敗専用キューと未知のキュー', () => {
+  const { weeklySchedulePrepare, weeklyScheduleSend } = QUEUE_MESSAGE_TYPES;
+  /** 種別ごとの通知として期待する引数 */
+  const deadLetter = (messageType: string, messageCount: number) => [
+    new Error(`Operation failed: queue.dead-letter (${messageType})`),
+    {
+      tags: { endpoint: 'queue.dead-letter', failureKind: 'dead_letter', messageType },
+      extra: { messageCount },
+      fingerprint: ['queue-dead-letter', messageType],
+    },
+  ];
+
+  it('混在する依頼を種別ごとに1件ずつ件数付きで通知し、すべて破棄する', async () => {
+    const result = await deliver(DEAD_LETTER_QUEUE, [
+      { type: weeklySchedulePrepare, scheduledTime: SCHEDULED },
+      { type: weeklyScheduleSend, userId: 'secret-a', scheduledTime: SCHEDULED },
+      { type: weeklyScheduleSend, userId: 'secret-b', scheduledTime: SCHEDULED },
+      { userId: 'secret-c', scheduledTime: SCHEDULED },
+      { type: 'secret-type' },
+      'secret-text',
+      null,
     ]);
 
     expect(result.ackAll).toBe(true);
     expect(fetchMock).not.toHaveBeenCalled();
+    expect(captureException.mock.calls).toEqual([
+      deadLetter(weeklySchedulePrepare, 1),
+      deadLetter(weeklyScheduleSend, 2),
+      deadLetter('unknown', 4),
+    ]);
+    expect(JSON.stringify(captureException.mock.calls)).not.toContain('secret');
+    expect(JSON.stringify(consoleError.mock.calls)).not.toContain('secret');
+  });
+
+  it('処理先のないキューは、件数だけを通知して破棄する', async () => {
+    const result = await deliver('secret-queue', [{ userId: 'secret-a' }, {}]);
+
+    expect(result.ackAll).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
     expect(captureException).toHaveBeenCalledExactlyOnceWith(
-      new Error('Operation failed: line.weekly-schedule (dead_letter)'),
+      new Error('Operation failed: queue.router (unknown_queue)'),
       {
-        tags: { endpoint: 'line.weekly-schedule', failureKind: 'dead_letter' },
+        tags: { endpoint: 'queue.router', failureKind: 'unknown_queue' },
         extra: { messageCount: 2 },
       },
     );
+    expect(JSON.stringify(consoleError.mock.calls)).not.toContain('secret');
   });
 });

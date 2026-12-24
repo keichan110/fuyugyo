@@ -16,6 +16,7 @@ import { addDays } from '@/lib/date';
 import { scheduleToday } from '@/lib/schedule-date-range';
 import { createDb, type Database } from '@/server/db/client';
 import { users } from '@/server/db/schema';
+import { QUEUE_MESSAGE_TYPES } from '@/server/dead-letter';
 import type { LineMessage } from '@/server/line/message';
 import { fetchLineRemainingQuota, sendLinePush } from '@/server/line/push';
 import type { Env } from '@/server/types';
@@ -32,8 +33,6 @@ const PERIOD_DAYS = 7;
 export const WEEKLY_SCHEDULE_PREPARE_QUEUE = 'fuyugyo-weekly-line-schedule-prepare';
 /** 宛先ごとの送信依頼のキュー */
 export const WEEKLY_SCHEDULE_SEND_QUEUE = 'fuyugyo-weekly-line-schedule-send';
-/** 処理を完了できなかった依頼が移る、失敗専用のキュー */
-export const WEEKLY_SCHEDULE_FAILED_QUEUE = 'fuyugyo-weekly-line-schedule-failed';
 
 /** 予定時刻からこの時間を過ぎた依頼は処理しない */
 const EXPIRES_AFTER_MS = 2 * 60 * 60 * 1000;
@@ -132,8 +131,7 @@ function captureDeliveryFailure(
     | 'expired'
     | 'invalid_message'
     | 'prepare_failed'
-    | 'send_failed'
-    | 'dead_letter',
+    | 'send_failed',
   counts: Record<string, number>,
 ): void {
   console.error('[weekly-line-schedule] delivery failed', { kind: failureKind, ...counts });
@@ -166,7 +164,10 @@ export async function enqueueWeeklyLineSchedule(
   scheduledTime: Date,
 ): Promise<boolean> {
   try {
-    await queue.send({ scheduledTime: scheduledTime.getTime() });
+    await queue.send({
+      type: QUEUE_MESSAGE_TYPES.weeklySchedulePrepare,
+      scheduledTime: scheduledTime.getTime(),
+    });
     return true;
   } catch {
     captureDeliveryFailure('enqueue_failed', { requestCount: 1 });
@@ -198,7 +199,9 @@ async function prepareDelivery(env: Env, scheduledTime: number): Promise<void> {
     const chunk = recipients.slice(queuedCount, queuedCount + SEND_BATCH_SIZE);
     try {
       await env.WEEKLY_SCHEDULE_SEND_QUEUE.sendBatch(
-        chunk.map(({ userId }) => ({ body: { userId, scheduledTime } })),
+        chunk.map(({ userId }) => ({
+          body: { type: QUEUE_MESSAGE_TYPES.weeklyScheduleSend, userId, scheduledTime },
+        })),
       );
     } catch {
       // 登録済みの依頼は配信されるため、件数を分けて通知する
@@ -267,20 +270,15 @@ async function processRequest<T extends { scheduledTime: number }>(
 }
 
 /**
- * 週次配信の3つのキューを処理する。
+ * 週次配信の準備と送信のキューを処理する。
  *
  * 想定内の失敗も予期しない例外も、通知して ack する（再試行しない）。
- * CPU 時間の超過などで処理が打ち切られた依頼は失敗専用キューに移り、件数だけを通知して破棄する。
+ * CPU 時間の超過などで処理が打ち切られた依頼は、共通の失敗専用キューに移る。
  *
- * @param batch - 受け取った依頼
+ * @param batch - 準備か送信のキューから受け取った依頼
  * @param env - Worker のバインディング
  */
 export async function handleWeeklyScheduleQueue(batch: MessageBatch, env: Env): Promise<void> {
-  if (batch.queue === WEEKLY_SCHEDULE_FAILED_QUEUE) {
-    captureDeliveryFailure('dead_letter', { messageCount: batch.messages.length });
-    batch.ackAll();
-    return;
-  }
   const isPrepare = batch.queue === WEEKLY_SCHEDULE_PREPARE_QUEUE;
   for (const message of batch.messages) {
     try {

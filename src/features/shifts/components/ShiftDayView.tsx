@@ -65,11 +65,7 @@ export function ShiftDayView({
   onExit,
 }: Props) {
   const shiftTypeId = controller.activeShiftTypeId;
-  const published = isPublishedCell(controller.shiftByCell, cellKey(date, shiftTypeId));
-  // 表示中の日に未保存の変更があると、保存するまで公開できない
-  const unsaved =
-    controller.stagedCells.has(cellKey(date, shiftTypeId)) ||
-    controller.stagedRequirements.has(cellKey(date, shiftTypeId));
+  const published = isPublishedCell(controller.statusByCell, cellKey(date, shiftTypeId));
   // 選択状態が URL の日に追いつく前は、別の日の編集内容を見せない
   const ready = controller.selectedCell?.date === date;
 
@@ -171,11 +167,6 @@ export function ShiftDayView({
             </Tabs.Tab>
           </Tabs.List>
           <Tabs.Panel value="placement">
-            {published && (
-              <Text size="sm" c="dimmed" className={classes.statusMessage}>
-                公開済みの配置と必要人数を変更するには、公開を取り消してください。
-              </Text>
-            )}
             {ready && (
               <Box
                 component="fieldset"
@@ -202,15 +193,11 @@ export function ShiftDayView({
                   availabilities={controller.availabilities.data ?? NO_AVAILABILITIES}
                   focusedInstructorId={null}
                   onAnalyzeInstructor={onAnalyzeCandidate}
-                  publicationNote={
-                    unsaved && !published ? '一覧で保存すると公開できます' : undefined
-                  }
                   publicationSlot={
                     <ShiftPublicationControls
                       key={`single:${date}:${controller.departmentCode}:${shiftTypeId}`}
                       {...publicationProps}
                       date={date}
-                      compact
                     />
                   }
                 />

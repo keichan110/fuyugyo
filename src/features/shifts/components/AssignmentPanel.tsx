@@ -74,8 +74,6 @@ type AssignmentPanelProps = {
   compact?: boolean;
   /** compact のとき、必要人数・充足の右に並べる公開操作。 */
   publicationSlot?: ReactNode;
-  /** compact のとき、公開操作の下に添える案内。 */
-  publicationNote?: string | undefined;
 };
 
 /**
@@ -102,7 +100,6 @@ export function AssignmentPanel({
   onAnalyzeInstructor,
   compact = false,
   publicationSlot,
-  publicationNote,
 }: AssignmentPanelProps) {
   const editData = useShiftAssignmentEditor({ date, departmentCode, shiftTypeId });
 
@@ -292,11 +289,6 @@ export function AssignmentPanel({
             <StaffingCount assigned={selectedSet.size} required={requiredCount} />
             <Box className={dayClasses.publicationSlot}>{publicationSlot}</Box>
           </Group>
-          {publicationNote && (
-            <Text size="xs" c="dimmed" ta="right" px={14} pb={6}>
-              {publicationNote}
-            </Text>
-          )}
         </>
       ) : (
         <NumberInput

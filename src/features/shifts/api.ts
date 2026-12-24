@@ -55,6 +55,7 @@ import { jsonBody, parseDepartmentCode } from '@/server/validate';
 import { groupShiftsByWorkingDay, summarizeShifts } from './aggregators';
 import {
   buildShiftPublicationNotificationStatements,
+  type FinalShiftSlot,
   type PublishingShift,
 } from './publication-notifications/api';
 import {
@@ -1823,8 +1824,8 @@ export const shiftsRoute = new Hono<{
     },
   )
   /**
-   * 月内の配置・備考・必要人数の差分を原子的に保存する。
-   * 公開済みの枠は備考だけ更新できる。何も残らない下書きだけ削除する。
+   * 月内の配置・備考・必要人数・公開状態の差分を、通知とともに原子的に保存する。
+   * 公開状態を指定しない公開済みの枠は備考だけ更新できる。何も残らない下書きだけ削除する。
    */
   .put(
     '/assignments',
@@ -1837,7 +1838,7 @@ export const shiftsRoute = new Hono<{
       const db = createDb(c.env.DB);
 
       // 全セル・必要人数の日付が実在する暦日で、かつ対象月内にあることを検証
-      for (const item of [...input.cells, ...input.requirements]) {
+      for (const item of [...input.cells, ...input.requirements, ...input.publications]) {
         if (!isValidCalendarDate(item.date)) {
           throw new HTTPException(400, {
             message: `セルの日付 ${item.date} は実在しない日付です`,
@@ -1857,22 +1858,31 @@ export const shiftsRoute = new Hono<{
       const requirementsByKey = new Map(
         input.requirements.map((item) => [`${item.date}:${item.shiftTypeId}`, item]),
       );
+      const publicationsByKey = new Map(
+        input.publications.map((item) => [`${item.date}:${item.shiftTypeId}`, item]),
+      );
       if (
         cellsByKey.size !== input.cells.length ||
-        requirementsByKey.size !== input.requirements.length
+        requirementsByKey.size !== input.requirements.length ||
+        publicationsByKey.size !== input.publications.length
       ) {
         throw new HTTPException(400, { message: '同じ枠が重複しています' });
       }
 
-      if (input.cells.length === 0 && input.requirements.length === 0) {
+      if (
+        input.cells.length === 0 &&
+        input.requirements.length === 0 &&
+        input.publications.length === 0
+      ) {
         return c.json({ upsertedCount: 0, deletedCount: 0 });
       }
 
-      // 利用可否の検証対象は cells と requirements の和集合
+      // 利用可否の検証対象は cells・requirements・publications の和集合
       const shiftTypeIds = [
         ...new Set([
           ...input.cells.map((cell) => cell.shiftTypeId),
           ...input.requirements.map((requirement) => requirement.shiftTypeId),
+          ...input.publications.map((publication) => publication.shiftTypeId),
         ]),
       ];
       const availableRows = await db
@@ -1928,12 +1938,17 @@ export const shiftsRoute = new Hono<{
       }
 
       // 公開済みの配置差分は、新規割り当ての検証より先に競合として扱う。
-      const keys = new Set([...cellsByKey.keys(), ...requirementsByKey.keys()]);
+      // 公開状態を指定した枠は、保存後の状態が明示されているため対象にしない。
+      const keys = new Set([
+        ...cellsByKey.keys(),
+        ...requirementsByKey.keys(),
+        ...publicationsByKey.keys(),
+      ]);
       for (const key of keys) {
         const saved = savedByKey.get(key);
         const cell = cellsByKey.get(key);
         const requirement = requirementsByKey.get(key);
-        if (saved?.status !== 'PUBLISHED') continue;
+        if (saved?.status !== 'PUBLISHED' || publicationsByKey.has(key)) continue;
         checkShiftRevision(saved, cell?.expectedRevision, cell?.expectedShiftId);
         checkShiftRevision(saved, requirement?.expectedRevision, requirement?.expectedShiftId);
         const savedIds = existingInstructorIdsByShiftId.get(saved.id) ?? new Set<string>();
@@ -2006,22 +2021,43 @@ export const shiftsRoute = new Hono<{
       // D1 の batch API は全ステートメントが単一トランザクションで実行される。
       const batchOps: BatchItem<'sqlite'>[] = [];
 
+      // 公開通知の組み立てに使う、今回の保存で通知に影響する枠
+      const publishing: PublishingShift[] = [];
+      const unpublishing: string[] = [];
+      const finalSlots: FinalShiftSlot[] = [];
+
       for (const key of keys) {
         const cell = cellsByKey.get(key);
         const requirement = requirementsByKey.get(key);
-        const item = cell ?? requirement;
+        const publication = publicationsByKey.get(key);
+        const item = cell ?? requirement ?? publication;
         if (!item) continue;
         const saved = savedByKey.get(key);
-        checkShiftRevision(saved, cell?.expectedRevision, cell?.expectedShiftId);
-        checkShiftRevision(saved, requirement?.expectedRevision, requirement?.expectedShiftId);
-        const uniqueIds = cell
-          ? [...new Set(cell.instructorIds)]
-          : [...(existingInstructorIdsByShiftId.get(saved?.id ?? '') ?? [])];
+        for (const expected of [cell, requirement, publication]) {
+          checkShiftRevision(saved, expected?.expectedRevision, expected?.expectedShiftId);
+        }
+        const savedIds = existingInstructorIdsByShiftId.get(saved?.id ?? '') ?? new Set<string>();
+        const uniqueIds = cell ? [...new Set(cell.instructorIds)] : [...savedIds];
         const description = cell ? cell.description?.trim() || null : (saved?.description ?? null);
         const requiredCount = requirement
           ? requirement.requiredCount
           : (saved?.requiredCount ?? null);
-        if (saved?.status === 'PUBLISHED' && description === saved.description) continue;
+        const savedStatus = saved?.status ?? 'DRAFT';
+        const status = publication?.status ?? savedStatus;
+        const instructorsChanged =
+          uniqueIds.length !== savedIds.size || uniqueIds.some((id) => !savedIds.has(id));
+        // 備考は通知の対象にしないため、配置と必要人数の変更だけを区別する
+        const assignmentChanged =
+          instructorsChanged || requiredCount !== (saved?.requiredCount ?? null);
+        // 公開を維持し、内容も変わらない公開済みの枠は書き込まない
+        if (
+          savedStatus === 'PUBLISHED' &&
+          status === 'PUBLISHED' &&
+          !assignmentChanged &&
+          description === (saved?.description ?? null)
+        ) {
+          continue;
+        }
 
         const guard = guardShiftWrite(
           db,
@@ -2033,29 +2069,62 @@ export const shiftsRoute = new Hono<{
           saved,
         );
         batchOps.push(guard.operation);
-        if (saved?.status === 'PUBLISHED') {
-          batchOps.push(db.update(shifts).set({ description }).where(eq(shifts.id, guard.id)));
-          upsertedCount++;
-          continue;
-        }
-        if (uniqueIds.length === 0 && !description && requiredCount === null) {
+        // 公開する枠は、配置0名・備考と必要人数なしでも行を残す
+        if (
+          status === 'DRAFT' &&
+          uniqueIds.length === 0 &&
+          !description &&
+          requiredCount === null
+        ) {
           batchOps.push(db.delete(shifts).where(eq(shifts.id, guard.id)));
           if (saved) deletedCount++;
-          continue;
-        }
-        batchOps.push(
-          db.update(shifts).set({ description, requiredCount }).where(eq(shifts.id, guard.id)),
-        );
-        if (cell) {
+        } else {
           batchOps.push(
-            db.delete(shiftAssignments).where(eq(shiftAssignments.shiftId, guard.id)),
-            ...uniqueIds.map((instructorId) =>
-              db.insert(shiftAssignments).values({ shiftId: guard.id, instructorId }),
-            ),
+            db
+              .update(shifts)
+              .set({ description, requiredCount, status })
+              .where(eq(shifts.id, guard.id)),
           );
+          // 公開済みの枠は、担当者が変わらなければ割り当ての行を作り直さない
+          if (cell && (savedStatus === 'DRAFT' || instructorsChanged)) {
+            batchOps.push(
+              db.delete(shiftAssignments).where(eq(shiftAssignments.shiftId, guard.id)),
+              ...uniqueIds.map((instructorId) =>
+                db.insert(shiftAssignments).values({ shiftId: guard.id, instructorId }),
+              ),
+            );
+          }
+          upsertedCount++;
         }
-        upsertedCount++;
+
+        // 公開を維持した内容変更は、通知上は取り消しと再公開の両方として扱う
+        const republishes =
+          savedStatus === 'PUBLISHED' && status === 'PUBLISHED' && assignmentChanged;
+        if (status === 'PUBLISHED' && (savedStatus === 'DRAFT' || republishes)) {
+          // guard が成功した枠の更新世代は、既存枠なら確認した世代の次、新規枠は初期値になる
+          publishing.push({ id: guard.id, revision: saved ? saved.revision + 1 : 0 });
+          finalSlots.push({
+            id: guard.id,
+            date: item.date,
+            shiftTypeId: item.shiftTypeId,
+            instructorIds: uniqueIds,
+          });
+        }
+        if (savedStatus === 'PUBLISHED' && (status === 'DRAFT' || republishes)) {
+          unpublishing.push(guard.id);
+        }
       }
+
+      // 通知は枠・配置の更新の後ろに並べ、同じ batch で確定する
+      batchOps.push(
+        ...(await buildShiftPublicationNotificationStatements(db, {
+          departmentCode: input.departmentCode,
+          month: input.month,
+          publishing,
+          unpublishing,
+          finalSlots,
+        })),
+      );
 
       try {
         await runBatch(db, batchOps);

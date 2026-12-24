@@ -199,6 +199,7 @@ function summarizeMonthlyWorkflow(controller: Controller) {
     controller.activeShiftTypeId,
     controller.stagedCells,
     controller.stagedRequirements,
+    controller.stagedPublications,
   );
 
   const assign: Metric = staffing

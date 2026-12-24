@@ -1,7 +1,7 @@
 import type { ShiftViewItem } from '../schema';
 import { deriveStaffingStatus, type StaffingStatus } from '../staffing';
 import type { StagedRequirements } from './requirement-stage';
-import type { StagedCell } from './shift-manager-types';
+import type { StagedCell, StagedPublications } from './shift-manager-types';
 import { cellKey } from './shift-manager-utils';
 
 /**
@@ -59,7 +59,7 @@ export type PublicationDay = { date: string; published: boolean; staffing: Staff
 
 /**
  * 保存済みのシフトと必要人数から、日ごとの公開状況と充足状況を作る。
- * 未保存の変更は反映しない（公開は保存済みの枠にしか効かないため）。
+ * 未保存の変更は反映しない（状況の集計は保存済みデータを使うため）。
  */
 export function buildPublicationDays({
   days,
@@ -132,7 +132,7 @@ export function describePublicationProgress(
   progress: PublicationProgress,
   hasUnsaved: boolean,
 ): string {
-  if (hasUnsaved) return '未保存の変更があります。下書きを保存すると公開できます';
+  if (hasUnsaved) return '未保存の変更があります。保存すると公開範囲を変更できます';
   if (progress.allPublished) return 'すべて公開済みです';
   const published =
     progress.lastPublishedDate === null
@@ -145,17 +145,19 @@ export function describePublicationProgress(
   return `${published}・${publishable}`;
 }
 
-/** 表示月・種別に、未保存の配置または必要人数の変更があるか。 */
+/** 表示月・種別に、未保存の配置・必要人数・公開状態の変更があるか。 */
 export function hasUnsavedMonthChanges(
   days: readonly string[],
   shiftTypeId: string,
   stagedCells: ReadonlyMap<string, StagedCell>,
   stagedRequirements: StagedRequirements,
+  stagedPublications: StagedPublications,
 ): boolean {
   return days.some(
     (date) =>
       stagedCells.has(cellKey(date, shiftTypeId)) ||
-      stagedRequirements.has(cellKey(date, shiftTypeId)),
+      stagedRequirements.has(cellKey(date, shiftTypeId)) ||
+      stagedPublications.has(cellKey(date, shiftTypeId)),
   );
 }
 

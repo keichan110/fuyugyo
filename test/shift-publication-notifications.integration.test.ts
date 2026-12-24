@@ -801,3 +801,289 @@ describe('公開と通知の原子性', () => {
     ]);
   });
 });
+
+describe('保存による公開状態の一括確定', () => {
+  /** 保存 API の枠指定を、現在保存されている版を付けて作る。 */
+  async function slot(date: string, typeId: string) {
+    const rows = await db.select().from(shifts);
+    const row = rows.find(
+      (item) =>
+        item.departmentCode === 'ski' &&
+        item.shiftTypeId === typeId &&
+        item.date.toISOString().startsWith(date),
+    );
+    return {
+      date,
+      shiftTypeId: typeId,
+      expectedRevision: row?.revision ?? null,
+      expectedShiftId: row?.id ?? null,
+    };
+  }
+
+  function saveBody(parts: { cells?: object[]; requirements?: object[]; publications?: object[] }) {
+    return { month: '2027-01', departmentCode: 'ski', cells: [], ...parts };
+  }
+
+  async function findShift(date: string) {
+    const rows = await db.select().from(shifts);
+    return rows.find((row) => row.date.toISOString().startsWith(date));
+  }
+
+  async function assignedTo(shiftId: string): Promise<string[]> {
+    const rows = await db
+      .select()
+      .from(shiftAssignments)
+      .where(eq(shiftAssignments.shiftId, shiftId));
+    return rows.map((row) => row.instructorId).sort();
+  }
+
+  async function notificationBody(userId: string): Promise<string | undefined> {
+    const rows = await savedNotifications();
+    return rows.find((row) => row.userId === userId)?.body;
+  }
+
+  it('複数日の公開・取り消し・公開中の内容変更を1回で確定し、通知を保存後の担当者に揃える', async () => {
+    const ctx = await setup();
+    const { instructorIds, shiftTypeId } = ctx;
+    const otherTypeId = await ctx.addType('団体', 2);
+    await ctx.seed(first, [instructorIds.alice, instructorIds.bob]);
+    await ctx.seed(first, [instructorIds.bob], { typeId: otherTypeId });
+    await ctx.seed(second, [instructorIds.bob]);
+    expect((await ctx.publish([first, second])).status).toBe(200);
+    expect((await ctx.publish([first], 'PUBLISHED', 'ski', otherTypeId)).status).toBe(200);
+    await ctx.seed(third, [instructorIds.alice]);
+    const bobBefore = (await savedNotifications()).find((row) => row.userId === ctx.bob.id);
+    if (!bobBefore) throw new Error('通知がない');
+    await readNotification(bobBefore.id, ctx.bob.token);
+
+    // 1/10 は公開のまま alice と bob を担当外と操作者へ入れ替え、1/11 は取り消し、1/12 は公開する
+    const response = await put(
+      'shifts/assignments',
+      ctx.operator.token,
+      saveBody({
+        cells: [
+          {
+            ...(await slot(first, shiftTypeId)),
+            instructorIds: [instructorIds.outsider, instructorIds.operator],
+            description: '変更後',
+          },
+        ],
+        publications: [
+          { ...(await slot(first, shiftTypeId)), status: 'PUBLISHED' },
+          { ...(await slot(second, shiftTypeId)), status: 'DRAFT' },
+          { ...(await slot(third, shiftTypeId)), status: 'PUBLISHED' },
+        ],
+      }),
+    );
+
+    expect(response.status).toBe(200);
+    const saved = (await db.select().from(shifts)).filter((row) => row.shiftTypeId === shiftTypeId);
+    expect(
+      saved
+        .sort((left, right) => left.date.getTime() - right.date.getTime())
+        .map((row) => row.status),
+    ).toEqual(['PUBLISHED', 'DRAFT', 'PUBLISHED']);
+    const slotOne = saved.find((row) => row.date.toISOString().startsWith(first));
+    expect(await assignedTo(slotOne?.id ?? '')).toEqual(
+      [instructorIds.outsider, instructorIds.operator].sort(),
+    );
+    // 外れた alice は 1/12 の公開通知だけ、bob は残る団体レッスンの行だけ
+    expect(await notificationBody(ctx.alice.id)).toBe('2027-01-12 / スキー / 一般');
+    expect(await notificationBody(ctx.bob.id)).toBe('2027-01-10 / スキー / 団体');
+    // 追加された担当者には、保存後の内容で公開を通知する
+    expect(await notificationBody(ctx.outsider.id)).toBe('2027-01-10 / スキー / 一般');
+    expect(await notificationBody(ctx.operator.id)).toBe('2027-01-10 / スキー / 一般');
+  });
+
+  it('公開を維持して内容を変えると、変わらない担当者にも新しい未読通知を届ける', async () => {
+    const ctx = await setup();
+    const { instructorIds, shiftTypeId } = ctx;
+    await ctx.seed(first, [instructorIds.alice]);
+    expect((await ctx.publish([first])).status).toBe(200);
+    const [before] = await savedNotifications();
+    if (!before) throw new Error('通知がない');
+    await readNotification(before.id, ctx.alice.token);
+
+    const response = await put(
+      'shifts/assignments',
+      ctx.operator.token,
+      saveBody({
+        requirements: [{ ...(await slot(first, shiftTypeId)), requiredCount: 3 }],
+        publications: [{ ...(await slot(first, shiftTypeId)), status: 'PUBLISHED' }],
+      }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(await findShift(first)).toMatchObject({ requiredCount: 3, status: 'PUBLISHED' });
+    const after = await savedNotifications();
+    expect(after).toHaveLength(1);
+    expect(after[0]?.id).not.toBe(before.id);
+    expect(after[0]?.readAt).toBeNull();
+  });
+
+  it('公開済みの備考だけの変更は通知を変えない', async () => {
+    const ctx = await setup();
+    const { instructorIds, shiftTypeId } = ctx;
+    await ctx.seed(first, [instructorIds.alice]);
+    expect((await ctx.publish([first])).status).toBe(200);
+    const before = await savedNotifications();
+
+    const response = await put(
+      'shifts/assignments',
+      ctx.operator.token,
+      saveBody({
+        cells: [
+          {
+            ...(await slot(first, shiftTypeId)),
+            instructorIds: [instructorIds.alice],
+            description: '備考のみ',
+          },
+        ],
+        publications: [{ ...(await slot(first, shiftTypeId)), status: 'PUBLISHED' }],
+      }),
+    );
+
+    expect(response.status).toBe(200);
+    expect((await findShift(first))?.description).toBe('備考のみ');
+    expect(await savedNotifications()).toEqual(before);
+  });
+
+  it('枠がない日は、配置0名でも配置ありでも公開した枠として作る', async () => {
+    const ctx = await setup();
+    const { instructorIds, shiftTypeId } = ctx;
+
+    const response = await put(
+      'shifts/assignments',
+      ctx.operator.token,
+      saveBody({
+        cells: [{ ...(await slot(second, shiftTypeId)), instructorIds: [instructorIds.alice] }],
+        publications: [
+          { ...(await slot(first, shiftTypeId)), status: 'PUBLISHED' },
+          { ...(await slot(second, shiftTypeId)), status: 'PUBLISHED' },
+        ],
+      }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(await findShift(first)).toMatchObject({ status: 'PUBLISHED' });
+    const created = await findShift(second);
+    expect(created).toMatchObject({ status: 'PUBLISHED', revision: 0 });
+    const [notification] = await savedNotifications();
+    expect(notification).toMatchObject({
+      userId: ctx.alice.id,
+      body: '2027-01-11 / スキー / 一般',
+      eventKey: eventKeyOf([
+        [(await findShift(first))?.id ?? '', 0],
+        [created?.id ?? '', 0],
+      ]),
+    });
+  });
+
+  it('何も残らない公開済みの枠を非公開にすると削除し、通知も消す', async () => {
+    const ctx = await setup();
+    const { instructorIds, shiftTypeId } = ctx;
+    await ctx.seed(first, [instructorIds.alice]);
+    expect((await ctx.publish([first])).status).toBe(200);
+
+    const response = await put(
+      'shifts/assignments',
+      ctx.operator.token,
+      saveBody({
+        cells: [{ ...(await slot(first, shiftTypeId)), instructorIds: [] }],
+        publications: [{ ...(await slot(first, shiftTypeId)), status: 'DRAFT' }],
+      }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(await findShift(first)).toBeUndefined();
+    expect(await savedNotifications()).toEqual([]);
+  });
+
+  it('1枠でも版が古ければ、配置・公開状態・通知を何も変えない', async () => {
+    const ctx = await setup();
+    const { instructorIds, shiftTypeId } = ctx;
+    await ctx.seed(first, [instructorIds.alice]);
+    await ctx.seed(second, [instructorIds.bob]);
+    expect((await ctx.publish([first])).status).toBe(200);
+    const body = saveBody({
+      cells: [{ ...(await slot(first, shiftTypeId)), instructorIds: [instructorIds.bob] }],
+      publications: [
+        { ...(await slot(first, shiftTypeId)), status: 'PUBLISHED' },
+        { ...(await slot(second, shiftTypeId)), status: 'PUBLISHED', expectedRevision: 99 },
+      ],
+    });
+    const before = await snapshot();
+
+    expect((await put('shifts/assignments', ctx.operator.token, body)).status).toBe(409);
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it('確認後の書き込み直前に別の更新が入ると、保存全体を戻して409を返す', async () => {
+    const ctx = await setup();
+    const { instructorIds, shiftTypeId } = ctx;
+    await ctx.seed(first, [instructorIds.alice]);
+    const secondId = await ctx.seed(second, [instructorIds.bob]);
+    const body = saveBody({
+      publications: [
+        { ...(await slot(first, shiftTypeId)), status: 'PUBLISHED' },
+        { ...(await slot(second, shiftTypeId)), status: 'PUBLISHED' },
+      ],
+    });
+    const interrupted = interruptBeforeBatch(env.DB, async () => {
+      await db.update(shifts).set({ revision: 5 }).where(eq(shifts.id, secondId));
+    });
+
+    const response = await put('shifts/assignments', ctx.operator.token, body, interrupted.db);
+
+    expect(response.status).toBe(409);
+    expect((await findShift(first))?.status).toBe('DRAFT');
+    expect(await savedNotifications()).toEqual([]);
+  });
+
+  it('通知の書き込みに失敗すると、必要人数・配置・公開状態もまとめて元に戻す', async () => {
+    const ctx = await setup();
+    const { instructorIds, shiftTypeId } = ctx;
+    await ctx.seed(first, [instructorIds.alice]);
+    const body = saveBody({
+      cells: [{ ...(await slot(first, shiftTypeId)), instructorIds: [instructorIds.bob] }],
+      requirements: [{ ...(await slot(first, shiftTypeId)), requiredCount: 2 }],
+      publications: [{ ...(await slot(first, shiftTypeId)), status: 'PUBLISHED' }],
+    });
+    const before = await snapshot();
+    await env.DB.prepare(
+      `CREATE TRIGGER test_fail_save_notification BEFORE INSERT ON notifications
+       BEGIN SELECT RAISE(ABORT, 'test_notification_failure'); END`,
+    ).run();
+    try {
+      const response = await put('shifts/assignments', ctx.operator.token, body);
+
+      expect(response.status).toBe(500);
+      expect(await snapshot()).toEqual(before);
+    } finally {
+      await env.DB.prepare('DROP TRIGGER test_fail_save_notification').run();
+    }
+  });
+
+  it('公開指定の重複・対象月外・複数種別は400、空の保存は何もしない', async () => {
+    const ctx = await setup();
+    const { shiftTypeId } = ctx;
+    const otherTypeId = await ctx.addType('団体', 2);
+    const publication = { ...(await slot(first, shiftTypeId)), status: 'PUBLISHED' };
+
+    for (const publications of [
+      [publication, publication],
+      [{ ...publication, date: '2027-02-01' }],
+      [publication, { ...publication, date: second, shiftTypeId: otherTypeId }],
+    ]) {
+      const response = await put(
+        'shifts/assignments',
+        ctx.operator.token,
+        saveBody({ publications }),
+      );
+      expect(response.status).toBe(400);
+    }
+    const empty = await put('shifts/assignments', ctx.operator.token, saveBody({}));
+    expect(await empty.json()).toEqual({ upsertedCount: 0, deletedCount: 0 });
+    expect(await db.select().from(shifts)).toEqual([]);
+  });
+});

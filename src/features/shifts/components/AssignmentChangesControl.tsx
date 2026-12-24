@@ -27,6 +27,7 @@ export function AssignmentChangesControl({ controller, label = '差分' }: Props
         stagedCells: controller.stagedCells,
         savedRequirements: controller.savedRequirements,
         stagedRequirements: controller.stagedRequirements,
+        stagedPublications: controller.stagedPublications,
       }).filter((change) => change.shiftTypeId === controller.activeShiftTypeId),
     [
       controller.days,
@@ -35,6 +36,7 @@ export function AssignmentChangesControl({ controller, label = '差分' }: Props
       controller.stagedCells,
       controller.savedRequirements,
       controller.stagedRequirements,
+      controller.stagedPublications,
     ],
   );
   const names = new Map(controller.nameById);
@@ -68,6 +70,12 @@ export function AssignmentChangesControl({ controller, label = '差分' }: Props
                 <Text size="sm" fw={600}>
                   {shortDateLabel(change.date)}
                 </Text>
+                {change.publication && (
+                  <Text size="sm">
+                    {change.publication === 'PUBLISHED' ? '非公開 → 公開' : '公開済み → 非公開'}
+                  </Text>
+                )}
+                {change.publishedContentChanged && <Text size="sm">公開中の内容の変更</Text>}
                 <SavedAssignmentChanges
                   addedIds={change.addedIds}
                   removedIds={change.removedIds}

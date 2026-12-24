@@ -9,6 +9,7 @@ import {
 
 import { solveAutoAssignments } from '../src/features/shifts/auto-assign-solver';
 import { listOperatingDays } from '../src/features/shifts/operating-streaks';
+import type { AutoAssignContext } from '../src/features/shifts/schema';
 
 describe('applyAutoAssignProposals', () => {
   const proposal = (date: string) => ({
@@ -217,6 +218,7 @@ describe('稼働日の判定に使う枠の現在案', () => {
         ]),
         stagedCells,
         stagedRequirements,
+        stagedPublications: new Map(),
       }),
     );
 
@@ -246,5 +248,51 @@ describe('稼働日の判定に使う枠の現在案', () => {
         '2025-12-28',
       ]);
     }
+  });
+});
+
+describe('ソルバーへ渡す公開枠の現在案', () => {
+  const published = (date: string): AutoAssignContext['publishedSlots'][number] => ({
+    date,
+    shiftTypeId: 'lesson',
+    departmentCode: 'ski',
+  });
+
+  it('手元のトグルで公開中の枠を差し替え、他部門の公開枠は保つ', () => {
+    const otherDepartment: AutoAssignContext['publishedSlots'][number] = {
+      date: '2026-01-03',
+      shiftTypeId: 'lesson',
+      departmentCode: 'snowboard',
+    };
+    const result = contextWithCurrentSlots(
+      {
+        departmentCode: 'ski',
+        period: { from: '2026-01-01', to: '2026-01-31' },
+        instructors: [],
+        frames: [],
+        availabilities: [],
+        existingAssignments: [],
+        requiredSlots: [],
+        staffedSlots: [],
+        departmentWorkDays: [],
+        publishedSlots: [published('2026-01-03'), published('2026-01-04'), otherDepartment],
+      },
+      {
+        month: '2026-01',
+        savedShifts: [],
+        savedRequirements: new Map(),
+        stagedCells: new Map(),
+        stagedRequirements: new Map(),
+        stagedPublications: new Map([
+          ['2026-01-03:lesson', { status: 'DRAFT' }],
+          ['2026-01-05:lesson', { status: 'PUBLISHED' }],
+        ]),
+      },
+    );
+    expect(result.publishedSlots).toEqual([
+      published('2026-01-04'),
+      otherDepartment,
+      published('2026-01-05'),
+    ]);
   });
 });

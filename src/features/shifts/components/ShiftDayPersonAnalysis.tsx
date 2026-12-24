@@ -191,7 +191,7 @@ function SelectedPersonAnalysis({
   const ready = controller.selectedCell?.date === date;
   const action = personAssignmentAction({
     assignedInSlot,
-    published: isPublishedCell(controller.shiftByCell, key),
+    published: isPublishedCell(controller.statusByCell, key),
     conflictLabel: controller.conflictLabelById.get(person.id),
     busy: controller.autoAssignMode || controller.isAutoAssigning,
   });

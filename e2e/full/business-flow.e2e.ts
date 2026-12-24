@@ -15,6 +15,12 @@ import { blockExternalRequests } from '../fixtures/network.ts';
 import { expect, test } from '../fixtures/test.ts';
 import { E2E_LINKED_INSTRUCTOR_IDS } from '../fixtures/users.ts';
 
+/**
+ * 公開トグルは「公開」の文字の位置を押す。
+ * WebKit では透明な input が全体に広がり、中央がスイッチとの境目に当たるとクリックできないため。
+ */
+const ON_PUBLICATION_LABEL = { position: { x: 8, y: 10 } };
+
 test.use({ storageState: authStatePath('manager') });
 test.beforeEach(async () => resetBusinessData());
 
@@ -109,12 +115,17 @@ test(
         0,
       );
 
-      await page.getByRole('switch', { name: 'この枠をメンバーに公開' }).click();
+      // トグルは保存するまで反映されない
       await page
-        .getByRole('dialog', { name: 'この枠を公開しますか？' })
-        .getByRole('button', { name: '公開する', exact: true })
-        .click();
+        .getByRole('switch', { name: 'この枠をメンバーに公開' })
+        .click(ON_PUBLICATION_LABEL);
       await expect(page.getByRole('switch', { name: 'この枠をメンバーに公開' })).toBeChecked();
+      expect(await readBusinessShifts()).toEqual([
+        { status: 'DRAFT', instructorId: E2E_LINKED_INSTRUCTOR_IDS.member },
+      ]);
+      await page.getByRole('button', { name: '一覧' }).click();
+      await page.getByRole('button', { name: '変更を保存' }).click();
+      await expect(page.getByRole('button', { name: '変更を保存' })).toBeHidden();
       expect(await readBusinessShifts()).toEqual([
         { status: 'PUBLISHED', instructorId: E2E_LINKED_INSTRUCTOR_IDS.member },
       ]);

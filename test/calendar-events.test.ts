@@ -58,6 +58,8 @@ function build(
     shiftByCell,
     stagedCells,
     stagedRequirements: noStagedRequirements,
+    stagedPublications: new Map(),
+    statusByCell: shiftByCell,
     requiredByDay: overrides.required ? new Map(overrides.required) : null,
     shortageByCell: noShortage,
     compositionByDay: null,

@@ -69,7 +69,7 @@ export function personAssignmentAction(params: {
   if (params.published) {
     return {
       kind,
-      disabledReason: '公開済みのため編集できません。変更するには公開を取り消してください。',
+      disabledReason: '公開中のため編集できません。公開トグルをオフにすると編集できます。',
     };
   }
   if (params.busy) return { kind, disabledReason: '自動配置の実行中は編集できません。' };

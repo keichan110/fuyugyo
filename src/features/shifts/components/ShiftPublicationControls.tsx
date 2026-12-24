@@ -18,8 +18,8 @@ import {
   summarizePublicationChanges,
 } from './publication-plan';
 import type { StagedRequirements } from './requirement-stage';
-import type { StagedCell } from './shift-manager-types';
-import { cellKey, monthLastDate } from './shift-manager-utils';
+import type { StagedCell, StagedPublications } from './shift-manager-types';
+import { cellKey, isPublishedCell, monthLastDate } from './shift-manager-utils';
 import { hasUnsavedMonthChanges, resolveInitialThrough } from './shift-workflow';
 
 /** 公開操作の共通の対象（月・部門・勤務種別）と、保存済み・未保存の状態。 */
@@ -32,6 +32,11 @@ export type PublicationScopeProps = {
   shiftByCell: ReadonlyMap<string, ShiftViewItem>;
   stagedCells: ReadonlyMap<string, StagedCell>;
   stagedRequirements: StagedRequirements;
+  stagedPublications: StagedPublications;
+  /** 手元の公開トグルを重ねた、枠ごとの公開状態 */
+  statusByCell: ReadonlyMap<string, Pick<ShiftViewItem, 'status'>>;
+  /** 枠の公開トグルを切り替える（保存するまで手元に保持する） */
+  onToggle: (date: string, shiftTypeId: string) => void;
   disabled: boolean;
 };
 
@@ -39,12 +44,24 @@ type Props = PublicationScopeProps;
 
 type MonthDraft = { through: string | null; saved: ReadonlyMap<string, ShiftViewItem> };
 
-/**
- * 選択枠の公開トグルを表示する。
- * `compact` はスマホの日の画面向けで、補足文を省いてスイッチだけを一行に収める。
- */
-export function ShiftPublicationControls(props: Props & { date: string; compact?: boolean }) {
-  return <SinglePublicationControl {...props} />;
+/** 選択枠の公開トグルを表示する。切り替えは通信せず、未保存の変更として保持する。 */
+export function ShiftPublicationControls({
+  shiftTypeId,
+  date,
+  statusByCell,
+  onToggle,
+  disabled,
+}: Props & { date: string }) {
+  return (
+    <Switch
+      label="公開"
+      labelPosition="left"
+      checked={isPublishedCell(statusByCell, cellKey(date, shiftTypeId))}
+      disabled={disabled}
+      onChange={() => onToggle(date, shiftTypeId)}
+      aria-label="この枠をメンバーに公開"
+    />
+  );
 }
 
 type MonthlyProps = Props & {
@@ -70,6 +87,7 @@ export function MonthlyPublicationControl({
   shiftByCell,
   stagedCells,
   stagedRequirements,
+  stagedPublications,
   disabled,
 }: MonthlyProps) {
   const [draft, setDraft] = useState<MonthDraft | null>(null);
@@ -83,7 +101,13 @@ export function MonthlyPublicationControl({
       )
     : null;
   const changes = input && draft ? summarizePublicationChanges(input, draft.saved) : null;
-  const hasUnsaved = hasUnsavedMonthChanges(days, shiftTypeId, stagedCells, stagedRequirements);
+  const hasUnsaved = hasUnsavedMonthChanges(
+    days,
+    shiftTypeId,
+    stagedCells,
+    stagedRequirements,
+    stagedPublications,
+  );
   const open = () => {
     publication.reset();
     const through = resolveInitialThrough(suggestedThrough, days, shiftTypeId, shiftByCell);
@@ -320,108 +344,6 @@ function PublicationCalendar({
           ? `公開期間：${formatPublicationDate(days[0] ?? `${month}-01`)} 〜 ${formatPublicationDate(through)}`
           : '表示月のすべての枠を非公開にします'}
       </Text>
-    </>
-  );
-}
-
-/** 選択枠の公開状態を一行で示し、切り替えは確認後に反映する。 */
-function SinglePublicationControl({
-  month,
-  departmentCode,
-  shiftTypeId,
-  shiftTypeName,
-  date,
-  shiftByCell,
-  stagedCells,
-  stagedRequirements,
-  disabled,
-  compact = false,
-}: Props & { date: string; compact?: boolean }) {
-  const [confirmation, setConfirmation] = useState<PublishShiftsInput | null>(null);
-  const publication = usePublishShifts();
-  const shift = shiftByCell.get(cellKey(date, shiftTypeId));
-  const published = shift?.status === 'PUBLISHED';
-  const hasUnsaved =
-    stagedCells.has(cellKey(date, shiftTypeId)) ||
-    stagedRequirements.has(cellKey(date, shiftTypeId));
-  const open = () => {
-    publication.reset();
-    setConfirmation({
-      month,
-      departmentCode,
-      shiftTypeId,
-      status: published ? 'DRAFT' : 'PUBLISHED',
-      dates: [
-        { date, expectedRevision: shift?.revision ?? null, expectedShiftId: shift?.id ?? null },
-      ],
-    });
-  };
-  const close = () => {
-    if (!publication.isPending) setConfirmation(null);
-  };
-  const changes = confirmation ? summarizePublicationChanges(confirmation, shiftByCell) : null;
-  return (
-    <>
-      <Group justify="space-between" wrap="nowrap" gap="xs">
-        <Switch
-          label={published ? '公開済み' : '非公開'}
-          labelPosition="left"
-          checked={published}
-          disabled={disabled || hasUnsaved || publication.isPending}
-          onChange={open}
-          aria-label="この枠をメンバーに公開"
-          title={compact && hasUnsaved && !published ? '一覧で保存すると公開できます' : undefined}
-        />
-        {!compact && (
-          <Text size="xs" c="dimmed">
-            {published ? '配置と必要人数は変更不可' : 'メンバーには非表示'}
-          </Text>
-        )}
-      </Group>
-      {hasUnsaved && !compact && !published && (
-        <Text size="xs" c="dimmed">
-          公開するには先に保存してください。
-        </Text>
-      )}
-      <Modal
-        opened={confirmation !== null}
-        onClose={close}
-        title={
-          confirmation?.status === 'PUBLISHED'
-            ? 'この枠を公開しますか？'
-            : '公開を取り消して編集しますか？'
-        }
-        centered
-        {...closeControlProps(publication.isPending)}
-      >
-        {confirmation && changes && (
-          <Stack gap="md">
-            <Text>
-              {formatPublicationDate(date)} / {DEPARTMENT_LABELS[departmentCode]} / {shiftTypeName}
-            </Text>
-            <PublicationSummary {...changes} />
-            <PublicationConflictWarning
-              departmentCode={departmentCode}
-              dates={listNewlyPublishedDates(confirmation, shiftByCell)}
-            />
-            {publication.isError && <ErrorAlert>{publication.error.message}</ErrorAlert>}
-            <Group justify="flex-end">
-              <AppButton intent="secondary" disabled={publication.isPending} onClick={close}>
-                キャンセル
-              </AppButton>
-              <AppButton
-                intent={confirmation.status === 'PUBLISHED' ? 'primary' : 'danger'}
-                loading={publication.isPending}
-                onClick={() =>
-                  publication.mutate(confirmation, { onSuccess: () => setConfirmation(null) })
-                }
-              >
-                {confirmation.status === 'PUBLISHED' ? '公開する' : '公開を取り消す'}
-              </AppButton>
-            </Group>
-          </Stack>
-        )}
-      </Modal>
     </>
   );
 }

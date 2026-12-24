@@ -13,5 +13,5 @@ overrides:
   # miniflare は最新版でも ws 8.21.0、@cloudflare/vite-plugin は 1.72.0 まで 8.22.0 に固定している。
   # 各パッケージが ws 8.23.0 以上に追従したら削除する。
   '@cloudflare/vite-plugin>ws': 8.23.3
-  'miniflare>ws': 8.23.2
+  'miniflare>ws': 8.23.3
 trustPolicy: no-downgrade

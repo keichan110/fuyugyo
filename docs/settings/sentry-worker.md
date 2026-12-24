@@ -1,6 +1,6 @@
 # Worker の Sentry 通知
 
-Worker の fetch・scheduled を `@sentry/cloudflare` の `withSentry` で監視する。SPA の設定は [sentry-browser.md](./sentry-browser.md) を参照。
+Worker の fetch・scheduled・queue を `@sentry/cloudflare` の `withSentry` で監視する。SPA の設定は [sentry-browser.md](./sentry-browser.md) を参照。
 
 ## 設定
 
@@ -19,6 +19,8 @@ Worker の fetch・scheduled を `@sentry/cloudflare` の `withSentry` で監視
 - LINE の token・profile API の非 2xx。エンドポイントと HTTP ステータスだけを付ける。token API の 400 `invalid_grant` は使用済み・期限切れ認証コードとして除外し、他の認証設定エラーや 5xx は通知する。
 - 天気取得の失敗と、失敗ログの D1 保存エラー。HTTP ステータスが得られた場合はタグに付ける。
 - ハンドラ外へ伝播する例外は SDK のラッパーが捕捉する。Cron は処理完了後に通知を flush する。
+
+SDK の連続重複除外（Dedupe）は、Worker 全体で無効にしている（`enableDedupe: false`）。同じ失敗が続いても件数を数えるためで、キュー以外の障害でも同一イベントの記録数が増える場合がある。
 
 ## 送信データ
 
@@ -87,7 +89,7 @@ HTTP 200・304 と、地点未登録・Expires 前による取得不要は `ok`�
 
 ### 週次 LINE 配信の監視
 
-`weekly-line-schedule` の Cron Monitor が確認するのは、準備依頼をキューに1件登録するところまで。対象者の選定と送信はキューの処理で行うため、その失敗は Issue として通知する（タグ `endpoint: line.weekly-schedule`）。Issue Alert がこのタグの新規・再発も通知することを確認する。利用者の識別子と例外の本文は含めず、件数だけを付ける。
+`weekly-line-schedule` の Cron Monitor が確認するのは、準備依頼をキューに1件登録するところまで。対象者の選定と送信はキューの処理で行うため、その失敗は Issue として通知する（タグ `endpoint: line.weekly-schedule`。処理が打ち切られた依頼は後述の「失敗専用キューの通知」）。Issue Alert がこのタグの新規・再発も通知することを確認する。利用者の識別子と例外の本文は含めず、件数だけを付ける。
 
 | `failureKind`        | 内容                                                                   |
 | -------------------- | ---------------------------------------------------------------------- |
@@ -100,7 +102,22 @@ HTTP 200・304 と、地点未登録・Expires 前による取得不要は `ok`�
 | `invalid_message`    | 依頼の形式が違う                                                       |
 | `prepare_failed`     | 準備中の予期しない例外                                                 |
 | `send_failed`        | 送信中の予期しない例外                                                 |
-| `dead_letter`        | CPU 時間の超過などで完了しなかった依頼が失敗専用キューに移った         |
+
+### 失敗専用キューの通知
+
+CPU 時間の超過などで完了しなかった依頼は、全キュー共通の `fuyugyo-failed` に移る。Worker は種別ごとに1件のイベントを送り、依頼を破棄する。タグは `endpoint: queue.dead-letter`、`failureKind: dead_letter`、`messageType` で、issue は種別ごとに分かれる。本文や利用者の識別子は含めない。
+
+| `messageType`                  | 影響                                                                             |
+| ------------------------------ | -------------------------------------------------------------------------------- |
+| `weekly-line-schedule.prepare` | 対象者の選定と送信依頼の登録が完了していない。その週の全員に届かない可能性がある |
+| `weekly-line-schedule.send`    | 個別の送信が完了していない。件数分の宛先に届いていない可能性がある               |
+| `unknown`                      | 種別がないか未登録の依頼。どの処理の依頼かは通知からは分からない                 |
+
+件数は extra の `messageCount` で、イベントごとの値になる。issue のイベント数は依頼の件数ではないため、件数は対象期間の全イベントの `messageCount` を合計する。
+
+処理先のないキューから依頼を受けた場合は、`endpoint: queue.router`、`failureKind: unknown_queue` で件数（`messageCount`）を通知して破棄する。`wrangler.toml` と定数のキュー名の不一致を確認する。
+
+Issue Alert が `endpoint` の `queue.dead-letter` と `queue.router` の新規・再発も通知することを確認する。
 
 ### 通知の削除監視
 

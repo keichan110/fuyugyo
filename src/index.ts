@@ -20,7 +20,11 @@ import { instructorsRoute } from '@/features/instructors/api';
 import { invitationsRoute } from '@/features/invitations/api';
 import { liffRoute } from '@/features/liff/api';
 import { lineWebhookRoute } from '@/features/line-webhook/api';
-import { handleWeeklyScheduleQueue } from '@/features/line-webhook/weekly-schedule/api';
+import {
+  handleWeeklyScheduleQueue,
+  WEEKLY_SCHEDULE_PREPARE_QUEUE,
+  WEEKLY_SCHEDULE_SEND_QUEUE,
+} from '@/features/line-webhook/weekly-schedule/api';
 import { managerManualRoute } from '@/features/manual/api';
 import { notificationsRoute } from '@/features/notifications/api';
 import { postingsRoute } from '@/features/postings/api';
@@ -31,6 +35,7 @@ import { shiftsRoute } from '@/features/shifts/api';
 import { usersRoute } from '@/features/users/api';
 import { weatherRoute } from '@/features/weather/api';
 import { createDb } from '@/server/db/client';
+import { DEAD_LETTER_QUEUE, handleDeadLetterQueue, handleUnknownQueue } from '@/server/dead-letter';
 import { runScheduledJob, selectDueJobs } from '@/server/scheduler';
 import { captureServerError, workerSentryOptions } from '@/server/sentry';
 import type { Env } from '@/server/types';
@@ -112,9 +117,22 @@ function scheduled(
   return task;
 }
 
-/** キューのハンドラ。キューを使うのは週次の LINE 配信だけ。`scheduled` と同じく完了を待たせる。 */
+/** キュー名ごとの処理に振り分ける。 */
+async function routeQueue(batch: MessageBatch, env: Env): Promise<void> {
+  switch (batch.queue) {
+    case WEEKLY_SCHEDULE_PREPARE_QUEUE:
+    case WEEKLY_SCHEDULE_SEND_QUEUE:
+      return handleWeeklyScheduleQueue(batch, env);
+    case DEAD_LETTER_QUEUE:
+      return handleDeadLetterQueue(batch);
+    default:
+      return handleUnknownQueue(batch);
+  }
+}
+
+/** キューのハンドラ。`scheduled` と同じく完了を待たせる。 */
 function queue(batch: MessageBatch, env: Env, ctx: ExecutionContext): Promise<void> {
-  const task = handleWeeklyScheduleQueue(batch, env);
+  const task = routeQueue(batch, env);
   ctx.waitUntil(task);
   return task;
 }

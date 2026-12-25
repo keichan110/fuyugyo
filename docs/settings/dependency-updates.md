@@ -5,18 +5,17 @@ Renovate の設定はルートの `renovate.json` で管理する。
 ## 更新方針
 
 - 通常の更新 PR は時間帯を限定せずに作成し、lockfile maintenance は毎週月曜日の 0:00〜6:59（Asia/Tokyo）に作成する。実際の時刻は Renovate の実行タイミングに依存し、両者の実行順序は指定しない。通常更新でも lockfile は一緒に更新する。
-- 公開から7日経過したバージョンを対象にする。`pnpm-workspace.yaml` の `minimumReleaseAge: 10080` と合わせ、`trustPolicy: no-downgrade` は維持する。
-- 1時間あたりの PR 作成数は制限しない。同時に開く PR は5件までとし、major は開いている Renovate の PR が2件未満のときだけ作る。止まった major があっても、通常更新の枠を残すため。
+- 公開から7日経過したバージョンを対象にする。`pnpm-workspace.yaml` の `minimumReleaseAge: 10080` と合わせ、`trustPolicy: no-downgrade` は維持する。lockfile maintenance は公開日時を Renovate が判定できず保留されるため、Renovate 側の待機だけを外し、pnpm の7日待機で守る。
+- 1時間あたりの PR 作成数は制限しない。同時に開く PR は5件までとし、major は開いている Renovate の PR が2件未満のときだけ作る。止まった major があっても、通常更新の枠を残すため。開いている PR が5件になると新しい更新は止まるので、CI に落ちた PR は直すか閉じる。
 - main が進むと、自動マージ対象の PR は最新の main に付け直して CI を再実行する（`rebaseWhen` は標準の `auto`）。`ws` の overrides のような lockfile の適用漏れは main の CI では検出できないため、`conflicted` にはしない。
-- 関連パッケージはグループ化する。`ws` の overrides は親パッケージをまたいで同時に更新する。
+- 関連パッケージはグループ化する。`ws` の overrides は、更新候補を親パッケージをまたいで1つの PR にまとめる。
 - 次の更新は、必須チェックの成功後に自動マージする。
   - npm・pnpm・Node の minor と patch（0.x 系・Cloudflare 関連・Drizzle・overrides を含む）
   - Vitest・ESLint・TypeScript・Prettier・globals の major
-  - 公式の GitHub Actions（`actions/*`）の major 以外
   - lockfile maintenance
 - 次の更新は PR だけ自動で作り、手動でマージする。
   - 上記の開発ツール以外の major
-  - `actions/*` 以外の GitHub Actions
+  - GitHub Actions のすべての更新。タグの付け替えには7日待機が効かず、リリース用の処理は PR の CI で動かないため
 - 見た目の崩れは CI でほとんど検出できない。Mantine や recharts などの更新を含むリリースの前には、画面を確認する。
 - GitHub Actions はコミット SHA で固定する。末尾のバージョンコメントも Renovate が更新する。
 - 自動マージは本番デプロイを実行しない。本番への反映は Release ワークフローを手動実行する。実行前に main の CI が成功していることを確認する。

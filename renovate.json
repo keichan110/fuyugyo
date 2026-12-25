@@ -20,7 +20,8 @@
   "lockFileMaintenance": {
     "enabled": true,
     "schedule": ["* 0-6 * * 1"],
-    "automerge": true
+    "automerge": true,
+    "minimumReleaseAge": null
   },
   "packageRules": [
     {
@@ -81,9 +82,9 @@
       "groupName": null
     },
     {
-      "description": "更新種別の判定前に Cloudflare の minor・patch 分離を無効にする",
+      "description": "更新種別の判定前に Cloudflare と overrides の ws の minor・patch 分離を無効にする",
       "matchManagers": ["npm"],
-      "matchPackageNames": ["wrangler", "@cloudflare/*"],
+      "matchPackageNames": ["wrangler", "@cloudflare/*", "ws"],
       "separateMinorPatch": false
     },
     {
@@ -165,24 +166,23 @@
       "groupName": "Drizzle"
     },
     {
-      "description": "GitHub Actions をコミット SHA で固定する",
+      "description": "GitHub Actions をコミット SHA で固定する。タグの付け替えには7日待機が効かず、リリース用の処理は PR の CI で動かないため、すべて手動マージする",
       "matchManagers": ["github-actions"],
       "pinDigests": true
     },
     {
-      "description": "公式 Actions の major 以外は自動マージする。v4 のようなタグの更新は digest として扱われる",
+      "description": "公式 Actions の major 以外をまとめる。v4 のようなタグの更新は digest として扱われる",
       "matchManagers": ["github-actions"],
       "matchPackageNames": ["actions/*"],
       "matchUpdateTypes": ["minor", "patch", "digest"],
-      "groupName": "GitHub Actions",
-      "automerge": true
+      "groupName": "GitHub Actions"
     },
     {
-      "description": "公式 Actions の major をまとめる。リリース用の処理は PR の CI で動かないため手動マージする",
+      "description": "公式 Actions の major をまとめる",
       "matchManagers": ["github-actions"],
       "matchPackageNames": ["actions/*"],
       "matchUpdateTypes": ["major"],
-      "groupName": "GitHub Actions"
+      "groupName": "GitHub Actions major"
     }
   ]
 }

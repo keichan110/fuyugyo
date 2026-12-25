@@ -6,11 +6,20 @@ Renovate の設定はルートの `renovate.json` で管理する。
 
 - 通常の更新 PR は時間帯を限定せずに作成し、lockfile maintenance は毎週月曜日の 0:00〜6:59（Asia/Tokyo）に作成する。実際の時刻は Renovate の実行タイミングに依存し、両者の実行順序は指定しない。通常更新でも lockfile は一緒に更新する。
 - 公開から7日経過したバージョンを対象にする。`pnpm-workspace.yaml` の `minimumReleaseAge: 10080` と合わせ、`trustPolicy: no-downgrade` は維持する。
-- TanStack・Mantine・Cloudflare・ESLint・Vitest は関連パッケージをグループ化する。原則として本番依存と開発依存、および minor と patch を分け、自動マージ対象と手動確認対象を混在させない。TanStack Router 本体・plugin・CLI は本番・開発依存をまたいでまとめ、patch は自動マージ、minor は手動確認する。TanStack Query は別グループにする。Cloudflare 関連は0.x 系も含め、minor・patch を分離せず同じ PR にまとめて手動確認する。vite-plugin の patch 更新が Wrangler の minor 更新を必要とする場合も、一緒に検証できるようにする。
-- 本番依存の patch、開発依存の minor/patch は必須チェック成功後に自動マージする。
-- major・0.x 系の全更新・本番依存の minor・Cloudflare 関連・GitHub Actions・lockfile 更新は手動確認する。major は Dependency Dashboard で承認するまで PR を作らず、minor・patch の PR 作成枠を塞がないようにする。0.x 系は Cloudflare 関連を除きグループから分離する。
+- 1時間あたりの PR 作成数は制限しない。同時に開く PR は5件までとし、major は開いている Renovate の PR が2件未満のときだけ作る。止まった major があっても、通常更新の枠を残すため。
+- main が進むと、自動マージ対象の PR は最新の main に付け直して CI を再実行する（`rebaseWhen` は標準の `auto`）。`ws` の overrides のような lockfile の適用漏れは main の CI では検出できないため、`conflicted` にはしない。
+- 関連パッケージはグループ化する。`ws` の overrides は親パッケージをまたいで同時に更新する。
+- 次の更新は、必須チェックの成功後に自動マージする。
+  - npm・pnpm・Node の minor と patch（0.x 系・Cloudflare 関連・Drizzle・overrides を含む）
+  - Vitest・ESLint・TypeScript・Prettier・globals の major
+  - 公式の GitHub Actions（`actions/*`）の major 以外
+  - lockfile maintenance
+- 次の更新は PR だけ自動で作り、手動でマージする。
+  - 上記の開発ツール以外の major
+  - `actions/*` 以外の GitHub Actions
+- 見た目の崩れは CI でほとんど検出できない。Mantine や recharts などの更新を含むリリースの前には、画面を確認する。
 - GitHub Actions はコミット SHA で固定する。末尾のバージョンコメントも Renovate が更新する。
-- 自動マージは本番デプロイを実行しない。本番への反映は Release ワークフローを手動実行する。
+- 自動マージは本番デプロイを実行しない。本番への反映は Release ワークフローを手動実行する。実行前に main の CI が成功していることを確認する。
 
 ## 導入手順
 

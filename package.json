@@ -65,7 +65,7 @@
   "devDependencies": {
     "@cloudflare/vite-plugin": "1.72.3",
     "@cloudflare/vitest-plugin": "1.13.0",
-    "@cloudflare/workers-types": "4.20260702.1",
+    "@cloudflare/workers-types": "5.20261217.1",
     "@eslint/js": "9.39.5",
     "@faker-js/faker": "^10.5.0",
     "@ianvs/prettier-plugin-sort-imports": "4.7.1",

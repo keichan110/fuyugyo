@@ -5,6 +5,7 @@ import { authStatePath } from '../fixtures/auth-state.ts';
 import { resetPublicationDraft, resetSmokeAssignment } from '../fixtures/business-data.ts';
 import { BUSINESS_DATE, businessDateOffset } from '../fixtures/business-date.ts';
 import { expect, test } from '../fixtures/test.ts';
+import { openWorkflowStatus } from '../fixtures/workflow-status.ts';
 
 /**
  * 公開トグルは「公開」の文字の位置を押す。
@@ -359,7 +360,7 @@ test.describe('シフト管理（手動割当）', () => {
           name: new RegExp(`${Number(BUSINESS_DATE.slice(5, 7))}月${blankDay}日.*の割り当てを編集`),
         })
         .click();
-      await page.getByRole('button', { name: '希望・配置・公開の状況' }).click();
+      await openWorkflowStatus(page);
       const bulkButton = page.getByRole('button', { name: '必要人数を一括設定' });
       const bulk = page.getByRole('dialog', { name: '必要人数を一括設定' });
       const bulkTargetCount = async () => {

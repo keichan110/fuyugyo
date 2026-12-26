@@ -44,7 +44,7 @@ importers:
         version: 9.9.1(@mantine/core@9.9.1(@mantine/hooks@9.9.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@mantine/dates@9.9.1(@mantine/core@9.9.1(@mantine/hooks@9.9.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@mantine/hooks@9.9.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(dayjs@1.11.23)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@mantine/hooks@9.9.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(dayjs@1.11.23)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@sentry/cloudflare':
         specifier: ^11.11.0
-        version: 11.28.0(@cloudflare/workers-types@4.20260702.1)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sugarss@5.0.1(postcss@8.5.35))(tsx@4.23.16))(wrangler@4.176.0(@types/node@26.6.12)(vitest@4.1.12))
+        version: 11.28.0(@cloudflare/workers-types@5.20261217.1)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sugarss@5.0.1(postcss@8.5.35))(tsx@4.23.16))(wrangler@4.176.0(@types/node@26.6.12)(vitest@4.1.12))
       '@sentry/react':
         specifier: ^11.11.0
         version: 11.28.0(react@19.3.1)
@@ -62,7 +62,7 @@ importers:
         version: 1.11.23
       drizzle-orm:
         specifier: 0.45.4
-        version: 0.45.4(@cloudflare/workers-types@4.20260702.1)(@libsql/client@0.18.0)(@opentelemetry/api@1.10.0)
+        version: 0.45.4(@cloudflare/workers-types@5.20261217.1)(@libsql/client@0.18.0)(@opentelemetry/api@1.10.0)
       embla-carousel:
         specifier: ^8.6.0
         version: 8.6.0
@@ -95,8 +95,8 @@ importers:
         specifier: 1.13.0
         version: 1.13.0(@types/node@26.6.12)(vitest@4.1.12)
       '@cloudflare/workers-types':
-        specifier: 4.20260702.1
-        version: 4.20260702.1
+        specifier: 5.20261217.1
+        version: 5.20261217.1
       '@eslint/js':
         specifier: 9.39.5
         version: 9.39.5
@@ -371,14 +371,14 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@cloudflare/workers-types@4.20260702.1':
-    resolution: {integrity: sha512-mOhf5TUEB1m2vPrxtqoIGfz0fUC9xyxRDx5gWHy5s+OCo6dcV+g7wI1R7gYCMFohhqF/2y2xeKVwMwCJjfn/WA==}
-
   '@cloudflare/workers-types@5.20261210.1':
     resolution: {integrity: sha512-Vd0mQBI15mjxeXNt8Md6pALkdVQmVoMzN96TEFQscaku8O//kbYFBQI9KDLMPFNZs2sEFutGhwWgYiS0sfgsGg==}
 
   '@cloudflare/workers-types@5.20261216.1':
     resolution: {integrity: sha512-/mL94z0tfDmCqzcRegW8hJ/O8R8qMXXcTISmmmbWWVg7+t3m9O7s4h9o+NeIES5ZQH1i7C/rx6jg4Z4W5AgATw==}
+
+  '@cloudflare/workers-types@5.20261217.1':
+    resolution: {integrity: sha512-0Mav2trcrOoKasQhMZ23WjvmwMMRGfM2obbKsn24dWEq6i/75pZHy/4qNLkqrPQZjNG1N02o3zZokwbw74Zdqg==}
 
   '@cloudflare/workers-utils@0.67.0':
     resolution: {integrity: sha512-7ZCqJV2qiOYJ91rF+2GZXSlT9IJnTEnVsYUhgujRsnd1OYw3Eq2FBlpsSxHVTG2TWF1vS+0OReZWUStmkPkV8w==}
@@ -3937,11 +3937,11 @@ snapshots:
   '@cloudflare/workerd-windows-64@1.20261216.1':
     optional: true
 
-  '@cloudflare/workers-types@4.20260702.1': {}
-
   '@cloudflare/workers-types@5.20261210.1': {}
 
   '@cloudflare/workers-types@5.20261216.1': {}
+
+  '@cloudflare/workers-types@5.20261217.1': {}
 
   '@cloudflare/workers-utils@0.67.0(vitest@4.1.12)':
     dependencies:
@@ -5262,7 +5262,7 @@ snapshots:
       oxc-parser: 0.152.0
       sentry: 0.50.0
 
-  '@sentry/cloudflare@11.28.0(@cloudflare/workers-types@4.20260702.1)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sugarss@5.0.1(postcss@8.5.35))(tsx@4.23.16))(wrangler@4.176.0(@types/node@26.6.12)(vitest@4.1.12))':
+  '@sentry/cloudflare@11.28.0(@cloudflare/workers-types@5.20261217.1)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sugarss@5.0.1(postcss@8.5.35))(tsx@4.23.16))(wrangler@4.176.0(@types/node@26.6.12)(vitest@4.1.12))':
     dependencies:
       '@opentelemetry/api': 1.10.0
       '@sentry/bundler-plugins': 11.28.0
@@ -5272,7 +5272,7 @@ snapshots:
       '@sentry/server-utils': 11.28.0
       magic-string: 0.30.21
     optionalDependencies:
-      '@cloudflare/workers-types': 4.20260702.1
+      '@cloudflare/workers-types': 5.20261217.1
       vite: 8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sugarss@5.0.1(postcss@8.5.35))(tsx@4.23.16)
       wrangler: 4.176.0(@types/node@26.6.12)(vitest@4.1.12)
     transitivePeerDependencies:
@@ -5882,9 +5882,9 @@ snapshots:
       esbuild: 0.25.12
       tsx: 4.23.16
 
-  drizzle-orm@0.45.4(@cloudflare/workers-types@4.20260702.1)(@libsql/client@0.18.0)(@opentelemetry/api@1.10.0):
+  drizzle-orm@0.45.4(@cloudflare/workers-types@5.20261217.1)(@libsql/client@0.18.0)(@opentelemetry/api@1.10.0):
     optionalDependencies:
-      '@cloudflare/workers-types': 4.20260702.1
+      '@cloudflare/workers-types': 5.20261217.1
       '@libsql/client': 0.18.0
       '@opentelemetry/api': 1.10.0
 

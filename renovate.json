@@ -1,9 +1,9 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "timezone": "Asia/Tokyo",
-  "schedule": ["* 0-6 * * *"],
   "minimumReleaseAge": "7 days",
-  "updateNotScheduled": false,
+  "prHourlyLimit": 0,
+  "prConcurrentLimit": 5,
   "dependencyDashboard": {
     "enabled": true
   },
@@ -20,20 +20,13 @@
   "lockFileMaintenance": {
     "enabled": true,
     "schedule": ["* 0-6 * * 1"],
-    "automerge": false
+    "automerge": true,
+    "minimumReleaseAge": null
   },
   "packageRules": [
     {
-      "description": "本番依存の minor と patch は自動マージする",
-      "matchManagers": ["npm"],
-      "matchDepTypes": ["dependencies"],
-      "matchUpdateTypes": ["minor", "patch"],
-      "automerge": true
-    },
-    {
-      "description": "開発依存の minor と patch は自動マージする",
-      "matchManagers": ["npm"],
-      "matchDepTypes": ["devDependencies"],
+      "description": "npm・pnpm・Node の minor と patch は、overrides も含めて自動マージする",
+      "matchManagers": ["npm", "nodenv"],
       "matchUpdateTypes": ["minor", "patch"],
       "automerge": true
     },
@@ -56,25 +49,14 @@
       "groupName": "TanStack Router"
     },
     {
-      "description": "TanStack Router 関連の minor は開発依存も含めて手動確認する",
-      "matchManagers": ["npm"],
-      "matchPackageNames": [
-        "@tanstack/react-router",
-        "@tanstack/router-plugin",
-        "@tanstack/router-cli"
-      ],
-      "matchUpdateTypes": ["minor"],
-      "automerge": false
-    },
-    {
-      "description": "本番依存と開発依存を分け、手動確認が必要な更新との混在を防ぐ",
+      "description": "関連パッケージを本番依存と開発依存に分けてまとめる",
       "matchManagers": ["npm"],
       "matchPackageNames": ["@mantine/*", "postcss-preset-mantine"],
       "matchUpdateTypes": ["minor", "patch"],
       "groupName": "Mantine {{depType}}"
     },
     {
-      "description": "本番依存と開発依存を分け、手動確認が必要な更新との混在を防ぐ",
+      "description": "関連パッケージを本番依存と開発依存に分けてまとめる",
       "matchManagers": ["npm"],
       "matchPackageNames": [
         "eslint",
@@ -87,7 +69,7 @@
       "groupName": "ESLint {{depType}}"
     },
     {
-      "description": "本番依存と開発依存を分け、手動確認が必要な更新との混在を防ぐ",
+      "description": "関連パッケージを本番依存と開発依存に分けてまとめる",
       "matchManagers": ["npm"],
       "matchPackageNames": ["vitest", "@vitest/*"],
       "matchUpdateTypes": ["minor", "patch"],
@@ -100,45 +82,72 @@
       "groupName": null
     },
     {
-      "description": "更新種別の判定前に Cloudflare の minor・patch 分離を無効にする",
+      "description": "更新種別の判定前に Cloudflare と overrides の ws の minor・patch 分離を無効にする",
       "matchManagers": ["npm"],
-      "matchPackageNames": ["wrangler", "@cloudflare/*"],
+      "matchPackageNames": ["wrangler", "@cloudflare/*", "ws"],
       "separateMinorPatch": false
     },
     {
-      "description": "Cloudflare 関連は0.x 系も含めてまとめ、全更新を手動確認する",
+      "description": "Cloudflare 関連の minor と patch は 0.x 系も含めてまとめる",
       "matchManagers": ["npm"],
       "matchPackageNames": ["wrangler", "@cloudflare/*"],
       "matchUpdateTypes": ["minor", "patch"],
-      "groupName": "Cloudflare",
-      "automerge": false
+      "groupName": "Cloudflare"
     },
     {
-      "description": "major は必ず手動確認する",
+      "description": "overrides の ws は適用漏れを防ぐため、親パッケージをまたいで同時に更新する",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["ws"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "ws overrides"
+    },
+    {
+      "description": "major は PR を自動作成して手動マージする。通常更新の枠を残すため、作成は同時2件までにする",
       "matchUpdateTypes": ["major"],
       "automerge": false,
-      "groupName": null
+      "groupName": null,
+      "prConcurrentLimit": 2
+    },
+    {
+      "description": "本番のコードに入らず、CI で動作を確認できる開発ツールは major も自動マージする",
+      "matchManagers": ["npm"],
+      "matchPackageNames": [
+        "vitest",
+        "@vitest/coverage-istanbul",
+        "eslint",
+        "@eslint/js",
+        "typescript",
+        "prettier",
+        "globals"
+      ],
+      "matchUpdateTypes": ["major"],
+      "automerge": true
+    },
+    {
+      "description": "Vitest とカバレッジは版を揃える必要があるため、major をまとめる",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["vitest", "@vitest/coverage-istanbul"],
+      "matchUpdateTypes": ["major"],
+      "groupName": "Vitest"
+    },
+    {
+      "description": "ESLint 本体と標準ルールの major をまとめる",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["eslint", "@eslint/js"],
+      "matchUpdateTypes": ["major"],
+      "groupName": "ESLint"
     },
     {
       "description": "react と react-dom は版の完全一致が必要なため、型定義も含めて major を含む全更新をまとめる",
       "matchManagers": ["npm"],
-      "matchPackageNames": [
-        "react",
-        "react-dom",
-        "@types/react",
-        "@types/react-dom"
-      ],
+      "matchPackageNames": ["react", "react-dom", "@types/react", "@types/react-dom"],
       "matchUpdateTypes": ["major", "minor", "patch"],
       "groupName": "React"
     },
     {
       "description": "Sentry SDK は同じ版で揃える前提のため、major を含む全更新をまとめる",
       "matchManagers": ["npm"],
-      "matchPackageNames": [
-        "@sentry/cloudflare",
-        "@sentry/react",
-        "@sentry/bundler-plugins"
-      ],
+      "matchPackageNames": ["@sentry/cloudflare", "@sentry/react", "@sentry/bundler-plugins"],
       "matchUpdateTypes": ["major", "minor", "patch"],
       "groupName": "Sentry"
     },
@@ -157,10 +166,23 @@
       "groupName": "Drizzle"
     },
     {
-      "description": "GitHub Actions をコミット SHA で固定し、更新は手動確認する",
+      "description": "GitHub Actions をコミット SHA で固定する。タグの付け替えには7日待機が効かず、リリース用の処理は PR の CI で動かないため、すべて手動マージする",
       "matchManagers": ["github-actions"],
-      "pinDigests": true,
-      "automerge": false
+      "pinDigests": true
+    },
+    {
+      "description": "公式 Actions の major 以外をまとめる。v4 のようなタグの更新は digest として扱われる",
+      "matchManagers": ["github-actions"],
+      "matchPackageNames": ["actions/*"],
+      "matchUpdateTypes": ["minor", "patch", "digest"],
+      "groupName": "GitHub Actions"
+    },
+    {
+      "description": "公式 Actions の major をまとめる",
+      "matchManagers": ["github-actions"],
+      "matchPackageNames": ["actions/*"],
+      "matchUpdateTypes": ["major"],
+      "groupName": "GitHub Actions major"
     }
   ]
 }

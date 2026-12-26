@@ -36,7 +36,7 @@
     "node": ">=26.0.0"
   },
   "dependencies": {
-    "@cloudflare/puppeteer": "^2.0.1",
+    "@cloudflare/puppeteer": "^3.0.0",
     "@line/liff": "^2.32.1",
     "@mantine/carousel": "9.9.1",
     "@mantine/charts": "9.9.1",

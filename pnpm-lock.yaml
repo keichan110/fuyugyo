@@ -19,29 +19,29 @@ importers:
         specifier: ^2.32.1
         version: 2.32.1
       '@mantine/carousel':
-        specifier: 9.4.2
-        version: 9.4.2(@mantine/core@9.4.2(@mantine/hooks@9.4.2(react@19.2.9))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@mantine/hooks@9.4.2(react@19.2.9))(embla-carousel-react@8.6.0(react@19.2.9))(embla-carousel@8.6.0)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
+        specifier: 9.9.1
+        version: 9.9.1(@mantine/core@9.9.1(@mantine/hooks@9.9.1(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@mantine/hooks@9.9.1(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(embla-carousel-react@8.6.0(react@19.2.9))(embla-carousel@8.6.0)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
       '@mantine/charts':
-        specifier: 9.4.2
-        version: 9.4.2(@mantine/core@9.4.2(@mantine/hooks@9.4.2(react@19.2.9))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@mantine/hooks@9.4.2(react@19.2.9))(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(recharts@3.11.3(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react-is@16.13.1)(react@19.2.9)(redux@5.0.1))
+        specifier: 9.9.1
+        version: 9.9.1(@mantine/core@9.9.1(@mantine/hooks@9.9.1(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@mantine/hooks@9.9.1(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(recharts@3.11.3(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react-is@16.13.1)(react@19.2.9)(redux@5.0.1))
       '@mantine/core':
         specifier: ^9.4.1
-        version: 9.4.2(@mantine/hooks@9.4.2(react@19.2.9))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
+        version: 9.9.1(@mantine/hooks@9.9.1(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
       '@mantine/dates':
-        specifier: 9.4.2
-        version: 9.4.2(@mantine/core@9.4.2(@mantine/hooks@9.4.2(react@19.2.9))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@mantine/hooks@9.4.2(react@19.2.9))(dayjs@1.11.23)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
+        specifier: 9.9.1
+        version: 9.9.1(@mantine/core@9.9.1(@mantine/hooks@9.9.1(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@mantine/hooks@9.9.1(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(dayjs@1.11.23)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
       '@mantine/form':
-        specifier: 9.4.2
-        version: 9.4.2(react@19.2.9)
+        specifier: 9.9.1
+        version: 9.9.1(react@19.2.9)
       '@mantine/hooks':
         specifier: ^9.4.1
-        version: 9.4.2(react@19.2.9)
+        version: 9.9.1(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
       '@mantine/notifications':
-        specifier: 9.4.2
-        version: 9.4.2(@mantine/core@9.4.2(@mantine/hooks@9.4.2(react@19.2.9))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@mantine/hooks@9.4.2(react@19.2.9))(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
+        specifier: 9.9.1
+        version: 9.9.1(@mantine/core@9.9.1(@mantine/hooks@9.9.1(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@mantine/hooks@9.9.1(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
       '@mantine/schedule':
-        specifier: 9.4.2
-        version: 9.4.2(@mantine/core@9.4.2(@mantine/hooks@9.4.2(react@19.2.9))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@mantine/dates@9.4.2(@mantine/core@9.4.2(@mantine/hooks@9.4.2(react@19.2.9))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@mantine/hooks@9.4.2(react@19.2.9))(dayjs@1.11.23)(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@mantine/hooks@9.4.2(react@19.2.9))(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
+        specifier: 9.9.1
+        version: 9.9.1(@mantine/core@9.9.1(@mantine/hooks@9.9.1(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@mantine/dates@9.9.1(@mantine/core@9.9.1(@mantine/hooks@9.9.1(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@mantine/hooks@9.9.1(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(dayjs@1.11.23)(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@mantine/hooks@9.9.1(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(dayjs@1.11.23)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
       '@sentry/cloudflare':
         specifier: ^11.11.0
         version: 11.11.0(@cloudflare/workers-types@4.20260702.1)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sugarss@5.0.1(postcss@8.5.35))(tsx@4.23.16))(wrangler@4.176.0(@types/node@26.6.12)(vitest@4.1.12))
@@ -1450,70 +1450,72 @@ packages:
   '@line/liff@2.32.1':
     resolution: {integrity: sha512-HVuHpf1REQztfkEHmuJ3gXBmx/8PdVIuDXwshZs0CvUasmRh6N/eEug0wnrZbpXgtw0LahdkqKwXkB3465Y5uA==}
 
-  '@mantine/carousel@9.4.2':
-    resolution: {integrity: sha512-nj2VzIxp6pniEbWAvTjoy+HKIS1AZR9uD+ekxbb/T++uI+BTcZFSIqAO/0lvnYhrFIm8nWiqgfshCpwvlFdPlA==}
+  '@mantine/carousel@9.9.1':
+    resolution: {integrity: sha512-mggabDfmek9pzn4o7ZbHpfgDTcmKgDd1kW1d75MnlyDw1uCebA8DpGOVA4AyoCNvWKvkseJOqFImo9zI4H7nhw==}
     peerDependencies:
-      '@mantine/core': 9.4.2
-      '@mantine/hooks': 9.4.2
+      '@mantine/core': 9.9.1
+      '@mantine/hooks': 9.9.1
       embla-carousel: '>=8.0.0'
       embla-carousel-react: '>=8.0.0'
       react: ^19.2.0
       react-dom: ^19.2.0
 
-  '@mantine/charts@9.4.2':
-    resolution: {integrity: sha512-TGS6D517wyyiisFVZFJCnFiO+Ngi8HnF8R22SsNhH2qPhGx/VlLgvVtXPYRuICDX7xEvOOouelVzCnw/+Qb+wQ==}
+  '@mantine/charts@9.9.1':
+    resolution: {integrity: sha512-zDDBs2XYVeTkTJOmQVLujA2B6MNQ4R8EX087YUT6v6HIH5+M+rooUO65zoqVzBeThA8Z+nopqSJTIlHO7UcfuA==}
     peerDependencies:
-      '@mantine/core': 9.4.2
-      '@mantine/hooks': 9.4.2
+      '@mantine/core': 9.9.1
+      '@mantine/hooks': 9.9.1
       react: ^19.2.0
       react-dom: ^19.2.0
       recharts: '>=3.2.1'
 
-  '@mantine/core@9.4.2':
-    resolution: {integrity: sha512-bEcFalEvbcT8x03GF0eUeWVLF8lGADdfG8jjrPfn+JdK4Sd33ZFdvTZxY/hhkzRi/JsMdhZj8GU0cGkXc0yPzg==}
+  '@mantine/core@9.9.1':
+    resolution: {integrity: sha512-lYIznzrcdky/bdUKU4ThX7ixaMioqwNIVkSr11SAQZF6OSbHJO2N3IFttT4b+7RI4tAFAKF4AAQFt9rnvl35bw==}
     peerDependencies:
-      '@mantine/hooks': 9.4.2
+      '@mantine/hooks': 9.9.1
       react: ^19.2.0
       react-dom: ^19.2.0
 
-  '@mantine/dates@9.4.2':
-    resolution: {integrity: sha512-Tm5EbrrsBh5rQr2fvMbg/AEOat+YanO9vueVDoqkHZ537rl1n+eJdwbT6wxauCt6oNO5TxP+nssXqhk3e5NMgw==}
+  '@mantine/dates@9.9.1':
+    resolution: {integrity: sha512-mMBpIS+8xA8A2EycAR/JBpvCnOC25Lm91nd28oHTm//x9nFh0d09o08Qg3+do9W2n/Rk/CtRqTyum7RDXFZeTQ==}
     peerDependencies:
-      '@mantine/core': 9.4.2
-      '@mantine/hooks': 9.4.2
+      '@mantine/core': 9.9.1
+      '@mantine/hooks': 9.9.1
       dayjs: '>=1.0.0'
       react: ^19.2.0
       react-dom: ^19.2.0
 
-  '@mantine/form@9.4.2':
-    resolution: {integrity: sha512-rpj43qFQEhas/T5qD0fp2ErCNATV544BuHColyrkko/2UcVf57LUJ52N8KZxT3/mKTQmNqprOJReHrbc42Z59Q==}
+  '@mantine/form@9.9.1':
+    resolution: {integrity: sha512-9vkUKdKi4cKkhuJJSc2C1/O88APE8AbtTiPsQsNoqtYktRjz2h1EewoZbXlnpaZygcu1RCFsRExTsi0WvAjj+w==}
     peerDependencies:
       react: ^19.2.0
 
-  '@mantine/hooks@9.4.2':
-    resolution: {integrity: sha512-1SUuhnbvcV7EfwYN2FcdI9nX2TXhQQMefR7uWsigdor+2Twk0yEKMKct8t9gw6PQtkWF9GZxkg8aJRA3KmhaSA==}
+  '@mantine/hooks@9.9.1':
+    resolution: {integrity: sha512-kugNec0Gd0Q5o0sRAQjPRHX+ItbYf42KkjaWS4b8WzQB9BCznpWaZvBjenOF6eTgwjnId0rjiI8GmSVE04yMMw==}
     peerDependencies:
-      react: ^19.2.0
-
-  '@mantine/notifications@9.4.2':
-    resolution: {integrity: sha512-mun6pEiZq8Lq52h1TH0CbsEapidGXakIyqlGppXpzvOeBiYGH2NLhwd2QUnwKDmm1FuAzY0TGT7vGqNz1/b0oA==}
-    peerDependencies:
-      '@mantine/core': 9.4.2
-      '@mantine/hooks': 9.4.2
       react: ^19.2.0
       react-dom: ^19.2.0
 
-  '@mantine/schedule@9.4.2':
-    resolution: {integrity: sha512-V3GBG8Ajg3A+bfHHU13IrWZTMP2nso+XEBBEBnxT58xHh4tcquyE0QDzY/o/kJDMw2+bpDJctUBl1hhejfrnGg==}
+  '@mantine/notifications@9.9.1':
+    resolution: {integrity: sha512-nEzq7fzAeqhiwQ38bfZe2jt83FKeUoshbhX/3e3ic5lzrmunmkDyGB64lPe1I5Gll2Qy7Vw1bSsz9ncPeMzCCQ==}
     peerDependencies:
-      '@mantine/core': 9.4.2
-      '@mantine/dates': 9.4.2
-      '@mantine/hooks': 9.4.2
+      '@mantine/core': 9.9.1
+      '@mantine/hooks': 9.9.1
       react: ^19.2.0
       react-dom: ^19.2.0
 
-  '@mantine/store@9.4.2':
-    resolution: {integrity: sha512-vUxo4sg+UzUbvoG5VcwLvfF9XaOcruh2LsyZA4M361YlvDU/WNFeKcByjlxiz+FMZdJK5kyUFuajhEMmYCIIiw==}
+  '@mantine/schedule@9.9.1':
+    resolution: {integrity: sha512-W5gZKPeplqMBdZmszcvgRMUaKKasx7WGB2dmQqR/tedgk9ShBooURLlfq8LjqBOabVrEXyPMtq4cwaU/HsmeZw==}
+    peerDependencies:
+      '@mantine/core': 9.9.1
+      '@mantine/dates': 9.9.1
+      '@mantine/hooks': 9.9.1
+      dayjs: '>=1.0.0'
+      react: ^19.2.0
+      react-dom: ^19.2.0
+
+  '@mantine/store@9.9.1':
+    resolution: {integrity: sha512-noGmLp+t7TGoYGsOBYgdmpf319OnQSZoAmTVGIn2cFZICQwlmBujO7J3xsuKa6k+9nsI0tiFQwF/YecqF4ISow==}
     peerDependencies:
       react: ^19.2.0
 
@@ -5017,27 +5019,28 @@ snapshots:
       tslib: 2.9.1
       whatwg-fetch: 3.6.20
 
-  '@mantine/carousel@9.4.2(@mantine/core@9.4.2(@mantine/hooks@9.4.2(react@19.2.9))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@mantine/hooks@9.4.2(react@19.2.9))(embla-carousel-react@8.6.0(react@19.2.9))(embla-carousel@8.6.0)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)':
+  '@mantine/carousel@9.9.1(@mantine/core@9.9.1(@mantine/hooks@9.9.1(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@mantine/hooks@9.9.1(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(embla-carousel-react@8.6.0(react@19.2.9))(embla-carousel@8.6.0)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)':
     dependencies:
-      '@mantine/core': 9.4.2(@mantine/hooks@9.4.2(react@19.2.9))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
-      '@mantine/hooks': 9.4.2(react@19.2.9)
+      '@mantine/core': 9.9.1(@mantine/hooks@9.9.1(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
+      '@mantine/hooks': 9.9.1(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
       embla-carousel: 8.6.0
       embla-carousel-react: 8.6.0(react@19.2.9)
       react: 19.2.9
       react-dom: 19.2.9(react@19.2.9)
 
-  '@mantine/charts@9.4.2(@mantine/core@9.4.2(@mantine/hooks@9.4.2(react@19.2.9))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@mantine/hooks@9.4.2(react@19.2.9))(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(recharts@3.11.3(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react-is@16.13.1)(react@19.2.9)(redux@5.0.1))':
+  '@mantine/charts@9.9.1(@mantine/core@9.9.1(@mantine/hooks@9.9.1(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@mantine/hooks@9.9.1(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(recharts@3.11.3(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react-is@16.13.1)(react@19.2.9)(redux@5.0.1))':
     dependencies:
-      '@mantine/core': 9.4.2(@mantine/hooks@9.4.2(react@19.2.9))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
-      '@mantine/hooks': 9.4.2(react@19.2.9)
+      '@mantine/core': 9.9.1(@mantine/hooks@9.9.1(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
+      '@mantine/hooks': 9.9.1(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
+      es-toolkit: 1.54.0
       react: 19.2.9
       react-dom: 19.2.9(react@19.2.9)
       recharts: 3.11.3(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react-is@16.13.1)(react@19.2.9)(redux@5.0.1)
 
-  '@mantine/core@9.4.2(@mantine/hooks@9.4.2(react@19.2.9))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)':
+  '@mantine/core@9.9.1(@mantine/hooks@9.9.1(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)':
     dependencies:
       '@floating-ui/react': 0.27.20(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
-      '@mantine/hooks': 9.4.2(react@19.2.9)
+      '@mantine/hooks': 9.9.1(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
       clsx: 2.1.1
       react: 19.2.9
       react-dom: 19.2.9(react@19.2.9)
@@ -5047,45 +5050,47 @@ snapshots:
     transitivePeerDependencies:
       - '@types/react'
 
-  '@mantine/dates@9.4.2(@mantine/core@9.4.2(@mantine/hooks@9.4.2(react@19.2.9))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@mantine/hooks@9.4.2(react@19.2.9))(dayjs@1.11.23)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)':
+  '@mantine/dates@9.9.1(@mantine/core@9.9.1(@mantine/hooks@9.9.1(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@mantine/hooks@9.9.1(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(dayjs@1.11.23)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)':
     dependencies:
-      '@mantine/core': 9.4.2(@mantine/hooks@9.4.2(react@19.2.9))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
-      '@mantine/hooks': 9.4.2(react@19.2.9)
+      '@mantine/core': 9.9.1(@mantine/hooks@9.9.1(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
+      '@mantine/hooks': 9.9.1(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
       clsx: 2.1.1
       dayjs: 1.11.23
       react: 19.2.9
       react-dom: 19.2.9(react@19.2.9)
 
-  '@mantine/form@9.4.2(react@19.2.9)':
+  '@mantine/form@9.9.1(react@19.2.9)':
     dependencies:
       '@standard-schema/spec': 1.1.0
       fast-deep-equal: 3.1.3
       klona: 2.0.6
       react: 19.2.9
 
-  '@mantine/hooks@9.4.2(react@19.2.9)':
+  '@mantine/hooks@9.9.1(react-dom@19.2.9(react@19.2.9))(react@19.2.9)':
     dependencies:
       react: 19.2.9
+      react-dom: 19.2.9(react@19.2.9)
 
-  '@mantine/notifications@9.4.2(@mantine/core@9.4.2(@mantine/hooks@9.4.2(react@19.2.9))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@mantine/hooks@9.4.2(react@19.2.9))(react-dom@19.2.9(react@19.2.9))(react@19.2.9)':
+  '@mantine/notifications@9.9.1(@mantine/core@9.9.1(@mantine/hooks@9.9.1(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@mantine/hooks@9.9.1(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(react-dom@19.2.9(react@19.2.9))(react@19.2.9)':
     dependencies:
-      '@mantine/core': 9.4.2(@mantine/hooks@9.4.2(react@19.2.9))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
-      '@mantine/hooks': 9.4.2(react@19.2.9)
-      '@mantine/store': 9.4.2(react@19.2.9)
+      '@mantine/core': 9.9.1(@mantine/hooks@9.9.1(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
+      '@mantine/hooks': 9.9.1(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
+      '@mantine/store': 9.9.1(react@19.2.9)
       react: 19.2.9
       react-dom: 19.2.9(react@19.2.9)
       react-transition-group: 4.4.5(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
 
-  '@mantine/schedule@9.4.2(@mantine/core@9.4.2(@mantine/hooks@9.4.2(react@19.2.9))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@mantine/dates@9.4.2(@mantine/core@9.4.2(@mantine/hooks@9.4.2(react@19.2.9))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@mantine/hooks@9.4.2(react@19.2.9))(dayjs@1.11.23)(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@mantine/hooks@9.4.2(react@19.2.9))(react-dom@19.2.9(react@19.2.9))(react@19.2.9)':
+  '@mantine/schedule@9.9.1(@mantine/core@9.9.1(@mantine/hooks@9.9.1(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@mantine/dates@9.9.1(@mantine/core@9.9.1(@mantine/hooks@9.9.1(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@mantine/hooks@9.9.1(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(dayjs@1.11.23)(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@mantine/hooks@9.9.1(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(dayjs@1.11.23)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)':
     dependencies:
-      '@mantine/core': 9.4.2(@mantine/hooks@9.4.2(react@19.2.9))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
-      '@mantine/dates': 9.4.2(@mantine/core@9.4.2(@mantine/hooks@9.4.2(react@19.2.9))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@mantine/hooks@9.4.2(react@19.2.9))(dayjs@1.11.23)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
-      '@mantine/hooks': 9.4.2(react@19.2.9)
+      '@mantine/core': 9.9.1(@mantine/hooks@9.9.1(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
+      '@mantine/dates': 9.9.1(@mantine/core@9.9.1(@mantine/hooks@9.9.1(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@mantine/hooks@9.9.1(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(dayjs@1.11.23)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
+      '@mantine/hooks': 9.9.1(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
+      dayjs: 1.11.23
       react: 19.2.9
       react-dom: 19.2.9(react@19.2.9)
       rrule: 2.8.1
 
-  '@mantine/store@9.4.2(react@19.2.9)':
+  '@mantine/store@9.9.1(react@19.2.9)':
     dependencies:
       react: 19.2.9
 

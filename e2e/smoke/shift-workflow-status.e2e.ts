@@ -9,6 +9,7 @@ import {
 } from '../fixtures/business-data.ts';
 import { BUSINESS_DATE, businessDateOffset } from '../fixtures/business-date.ts';
 import { expect, test } from '../fixtures/test.ts';
+import { openWorkflowStatus } from '../fixtures/workflow-status.ts';
 
 /** 閉じた状態の3項目が同じ行に収まり、シェブロンに重ならないことを確かめる。 */
 async function expectSummaryFitsOneRow(page: Page) {
@@ -48,8 +49,7 @@ test.describe('シフト管理の状況エリア', () => {
       await expect(trigger).toContainText(/配置(不足あり)?\d+\/\d+/);
       await expect(trigger).toContainText(/公開\d+\/\d+/);
 
-      await trigger.click();
-      await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+      await openWorkflowStatus(page);
       const assign = page.getByRole('group', { name: '配置する' });
       const publish = page.getByRole('group', { name: '公開する' });
 
@@ -89,7 +89,7 @@ test.describe('シフト管理の状況エリア', () => {
       await page.goto('/shifts/manage?department=ski');
 
       const trigger = page.getByRole('button', { name: '希望・配置・公開の状況' });
-      await trigger.click();
+      await openWorkflowStatus(page);
       await page.getByRole('button', { name: '自動配置' }).click();
       await expect(page.getByText('配置案の対象 1日', { exact: true })).toBeVisible();
       await page.getByRole('button', { name: '配置案をつくる' }).click();
@@ -157,7 +157,7 @@ test.describe('シフト管理の状況エリア', () => {
 
       const trigger = page.getByRole('button', { name: '希望・配置・公開の状況' });
       await expect(trigger).toContainText(/希望\d+\/\d+/);
-      await trigger.click();
+      await openWorkflowStatus(page);
       await page.getByRole('button', { name: '回答状況を見る' }).click();
       const dialog = page.getByRole('dialog', { name: '勤務可否の回答状況' });
       await expect(dialog.getByRole('table')).toBeVisible();

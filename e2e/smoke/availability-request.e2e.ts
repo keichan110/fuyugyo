@@ -8,6 +8,7 @@ import {
 } from '../fixtures/business-data.ts';
 import { BUSINESS_DATE, businessDateOffset } from '../fixtures/business-date.ts';
 import { expect, test } from '../fixtures/test.ts';
+import { openWorkflowStatus } from '../fixtures/workflow-status.ts';
 
 /** 画面表示用の YYYY/MM/DD。 */
 const display = (date: string) => date.replaceAll('-', '/');
@@ -55,7 +56,7 @@ test.describe('シフト希望の回答依頼', () => {
     const trigger = page.getByRole('button', { name: '希望・配置・公開の状況' });
     await expect(trigger).toHaveAttribute('aria-expanded', 'false');
     await expect(trigger).toContainText('募集なし');
-    await trigger.click();
+    await openWorkflowStatus(page);
     const summary = page.getByRole('group', { name: '希望を集める' });
     await expect(summary).toContainText('募集していません');
 
@@ -118,7 +119,7 @@ test.describe('シフト希望の回答依頼', () => {
       await page.clock.setFixedTime(`${businessDateOffset(-10)}T09:00:00+09:00`);
 
       await page.goto('/shifts/manage?department=ski');
-      await page.getByRole('button', { name: '希望・配置・公開の状況' }).click();
+      await openWorkflowStatus(page);
       await page.getByRole('group', { name: '公開する' }).getByRole('button').click();
       const dialog = page.getByRole('dialog', { name: 'シフトの公開範囲' });
       await dialog.getByRole('button', { name: new RegExp(`^${display(BUSINESS_DATE)} `) }).click();

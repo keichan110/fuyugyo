@@ -52,12 +52,25 @@ function ShiftManagePage() {
     select: (state) => state.location.state.shiftPersonEntryOwner,
   });
   const hasPersonMarker = parsedSearch.analysis === 'person';
+  // 画面の search は遷移の完了後に変わるが、location は先に変わる。離れる途中かどうかの判断に使う
+  const isLeavingPersonEntry = useRouterState({
+    select: (state) => parseShiftManagerSearch(state.location.search).analysis !== 'person',
+  });
   const ownsPersonEntry = hasPersonMarker && historyOwner === entryOwner;
   const isPersonEntry = dayDate !== undefined && ownsPersonEntry;
   useEffect(() => {
+    // 「一覧」などで離れる途中に置換すると、移動先を上書きして日の画面へ引き戻してしまう
+    if (isLeavingPersonEntry) return;
     if (!hasPersonMarker || ownsPersonEntry || !department || !parsedSearch.date) return;
     void navigate({ search: { department, date: parsedSearch.date }, replace: true });
-  }, [hasPersonMarker, ownsPersonEntry, department, parsedSearch.date, navigate]);
+  }, [
+    isLeavingPersonEntry,
+    hasPersonMarker,
+    ownsPersonEntry,
+    department,
+    parsedSearch.date,
+    navigate,
+  ]);
   useEffect(() => {
     const pending = pendingDayRef.current;
     if (pending === null || isPersonEntry || !department) return;
@@ -105,7 +118,12 @@ function ShiftManagePage() {
             if (openedFromListRef.current) {
               openedFromListRef.current = false;
               // 候補者から人別分析を開いていれば、その履歴の分も戻って一覧へ出る
-              router.history.go(isPersonEntry ? -2 : -1);
+              // 開いた直後は画面の search が追いついていないため、押した時点の location で判断する
+              const { search: current, state } = router.state.location;
+              const hasOwnEntry =
+                parseShiftManagerSearch(current).analysis === 'person' &&
+                state.shiftPersonEntryOwner === entryOwner;
+              router.history.go(hasOwnEntry ? -2 : -1);
               return;
             }
             // URL を直接開いた場合は戻り先がないため、日付を除いた同じ部門の一覧を開く

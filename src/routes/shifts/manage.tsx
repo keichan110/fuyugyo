@@ -52,12 +52,25 @@ function ShiftManagePage() {
     select: (state) => state.location.state.shiftPersonEntryOwner,
   });
   const hasPersonMarker = parsedSearch.analysis === 'person';
+  // 画面の search は遷移の完了後に変わるが、location は先に変わる。離れる途中かどうかの判断に使う
+  const isLeavingPersonEntry = useRouterState({
+    select: (state) => parseShiftManagerSearch(state.location.search).analysis !== 'person',
+  });
   const ownsPersonEntry = hasPersonMarker && historyOwner === entryOwner;
   const isPersonEntry = dayDate !== undefined && ownsPersonEntry;
   useEffect(() => {
+    // 「一覧」などで離れる途中に置換すると、移動先を上書きして日の画面へ引き戻してしまう
+    if (isLeavingPersonEntry) return;
     if (!hasPersonMarker || ownsPersonEntry || !department || !parsedSearch.date) return;
     void navigate({ search: { department, date: parsedSearch.date }, replace: true });
-  }, [hasPersonMarker, ownsPersonEntry, department, parsedSearch.date, navigate]);
+  }, [
+    isLeavingPersonEntry,
+    hasPersonMarker,
+    ownsPersonEntry,
+    department,
+    parsedSearch.date,
+    navigate,
+  ]);
   useEffect(() => {
     const pending = pendingDayRef.current;
     if (pending === null || isPersonEntry || !department) return;

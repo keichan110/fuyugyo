@@ -338,6 +338,41 @@ test.describe('シフト管理（手動割当）', () => {
   );
 
   test(
+    'スマホで一覧から開いた日の候補者分析から、「一覧」1回で一覧へ戻り、再読み込みでは同じ日に残る',
+    { tag: '@smoke' },
+    async ({ page }) => {
+      await resetPublicationDraft();
+      await page.setViewportSize({ width: 375, height: 667 });
+      await page.clock.setFixedTime(`${BUSINESS_DATE}T09:00:00+09:00`);
+      const dayUrl = `/shifts/manage?department=ski&date=${BUSINESS_DATE}`;
+      const analyze = page.getByRole('button', { name: '鈴木 次郎の分析を表示' }).first();
+      const openDay = page.getByRole('button', {
+        name: new RegExp(
+          `${Number(BUSINESS_DATE.slice(5, 7))}/${Number(BUSINESS_DATE.slice(8))}（.*の割り当てを編集`,
+        ),
+      });
+      await page.goto('/shifts/manage?department=ski');
+      await openDay.click();
+      await analyze.click();
+      await expect(page).toHaveURL(`${dayUrl}&analysis=person`);
+      await page.getByRole('button', { name: '一覧' }).click();
+      await expect(page).toHaveURL('/shifts/manage?department=ski');
+      await expect(openDay).toBeVisible();
+
+      // 再読み込みでは分析の目印だけを外し、同じ日の画面を開き直す
+      await openDay.click();
+      await analyze.click();
+      await expect(page).toHaveURL(`${dayUrl}&analysis=person`);
+      await page.reload();
+      await expect(page).toHaveURL(dayUrl);
+      await expect(page.getByRole('tab', { name: '配置' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
+    },
+  );
+
+  test(
     '公開トグルの保存前の状態が、トグル・必要人数の一括設定・スマホの人別分析に反映される',
     {
       tag: '@smoke',
@@ -410,10 +445,10 @@ test.describe('シフト管理（手動割当）', () => {
       await analyze.click();
       await expect(removeButton).toBeDisabled();
 
-      // 候補者から分析を開いた直後の「一覧」は配置へ戻るため、もう一度押して一覧へ出る
+      // 候補者から分析を開いていても、「一覧」は1回で一覧へ出る
       await page.getByRole('button', { name: '一覧' }).click();
-      await expect(placementTab).toHaveAttribute('aria-selected', 'true');
-      await page.getByRole('button', { name: '一覧' }).click();
+      await expect(page).toHaveURL('/shifts/manage?department=ski');
+      await expect(page.getByRole('heading', { name: 'スキーのシフト管理' })).toBeVisible();
       await unsavedBar.getByRole('button', { name: '変更を保存' }).click();
       await expect(unsavedBar).toBeHidden();
       await page.goto(`/shifts/manage?department=ski&date=${BUSINESS_DATE}`);

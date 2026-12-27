@@ -118,7 +118,12 @@ function ShiftManagePage() {
             if (openedFromListRef.current) {
               openedFromListRef.current = false;
               // 候補者から人別分析を開いていれば、その履歴の分も戻って一覧へ出る
-              router.history.go(isPersonEntry ? -2 : -1);
+              // 開いた直後は画面の search が追いついていないため、押した時点の location で判断する
+              const { search: current, state } = router.state.location;
+              const hasOwnEntry =
+                parseShiftManagerSearch(current).analysis === 'person' &&
+                state.shiftPersonEntryOwner === entryOwner;
+              router.history.go(hasOwnEntry ? -2 : -1);
               return;
             }
             // URL を直接開いた場合は戻り先がないため、日付を除いた同じ部門の一覧を開く

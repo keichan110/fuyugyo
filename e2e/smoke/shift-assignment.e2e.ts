@@ -359,6 +359,20 @@ test.describe('シフト管理（手動割当）', () => {
       await expect(page).toHaveURL('/shifts/manage?department=ski');
       await expect(openDay).toBeVisible();
 
+      // 分析を開く遷移はログイン確認の応答を待つ。応答前に押しても1回で一覧へ戻る
+      await openDay.click();
+      await expect(analyze).toBeVisible();
+      await page.route('**/api/auth/me', async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        await route.fallback();
+      });
+      await analyze.click();
+      await expect(page).toHaveURL(`${dayUrl}&analysis=person`);
+      await page.getByRole('button', { name: '一覧' }).click();
+      await expect(page).toHaveURL('/shifts/manage?department=ski');
+      await expect(openDay).toBeVisible();
+      await page.unroute('**/api/auth/me');
+
       // 再読み込みでは分析の目印だけを外し、同じ日の画面を開き直す
       await openDay.click();
       await analyze.click();

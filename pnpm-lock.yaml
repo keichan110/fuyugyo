@@ -70,8 +70,8 @@ importers:
         specifier: ^8.6.0
         version: 8.6.0(react@19.3.1)
       hono:
-        specifier: 4.13.27
-        version: 4.13.27
+        specifier: 4.13.28
+        version: 4.13.28
       jose:
         specifier: 6.3.1
         version: 6.3.1
@@ -2734,8 +2734,8 @@ packages:
   hermes-parser@0.25.1:
     resolution: {integrity: sha512-6pEjquH3rqaI6cYAXYPcz9MS4rY6R4ngRgrgfDshRptUZIc3lw0MCIJIGDj9++mfySOuPTHB4nrSW99BCvOPIA==}
 
-  hono@4.13.27:
-    resolution: {integrity: sha512-5C6wX4P3eIpQpE7bLNu5ED904q9OrKPP4DkXBlu/PAW20332ttTi/bbZF9j5PC60g7jkSxe6BOzkB6XLciq2mQ==}
+  hono@4.13.28:
+    resolution: {integrity: sha512-LasKPaq2ZPkVTAOZj374th7lD1UXJx3Pl6dBmGzMi1KAoLd9JIiRABP8mlA3oKKF5JQmVD3EtBMUjVY6CtCwtw==}
     engines: {node: '>=16.9.0'}
 
   html-escaper@2.0.2:
@@ -6161,7 +6161,7 @@ snapshots:
     dependencies:
       hermes-estree: 0.25.1
 
-  hono@4.13.27: {}
+  hono@4.13.28: {}
 
   html-escaper@2.0.2: {}
 

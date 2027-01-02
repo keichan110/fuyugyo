@@ -9,6 +9,10 @@ auditConfig:
     - GHSA-67mh-4wv8-2f99
 minimumReleaseAge: 10080
 overrides:
+  # glob・minimatch の DoS と除外パターンの不具合の修正版に上げる。
+  # @sentry/bundler-plugins は 11.30.0 でも脆弱性のある glob 14 系（^14.0.6）を指定している。
+  # glob 15.0.14 以上を指定する版が出たら削除する。
+  '@sentry/bundler-plugins>glob': ^15.0.14
   # GHSA-37g9-w4hg-h9qr（pong 応答によるメモリ枯渇）の修正版に上げる。
   # miniflare は最新版でも ws 8.21.0、@cloudflare/vite-plugin は 1.72.0 まで 8.22.0 に固定している。
   # 各パッケージが ws 8.23.0 以上に追従したら削除する。
